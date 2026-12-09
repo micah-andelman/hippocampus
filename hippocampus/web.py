@@ -22,6 +22,7 @@ STATIC = {
     "/app.js": ("app.js", "text/javascript"),
     "/style.css": ("style.css", "text/css"),
     "/brain3d.js": ("brain3d.js", "text/javascript"),
+    "/brain.bin": ("brain.bin", "application/octet-stream"),
 }
 HERE = Path(__file__).parent
 # the bundled three.js files: only what is actually in the folder can be asked for

@@ -3,7 +3,7 @@
 A local tool that lets people see, search and review what Claude Code remembers about them.
 
 - Python: standard library only, on purpose: no install step can fail and nothing phones home. Do not add dependencies.
-- Browser: no build step and no CDN. The one library is three.js, copied unchanged into `hippocampus/vendor` (see `VERSION.txt` there). `brain3d.js` is the GPU layer (surface, glow, links); `app.js` does everything else and must still draw a plain brain when WebGL is missing (`/?plain` forces that).
+- Browser: no build step and no CDN. The one library is three.js, copied unchanged into `hippocampus/vendor` (see `VERSION.txt` there). `brain3d.js` is the GPU layer (surface, glow, links); `app.js` does everything else and must still draw a plain brain when WebGL is missing (`/?plain` forces that). The brain shape is `hippocampus/brain.bin`, a packed copy of FreeSurfer fsaverage5 made by `tools/make_brain.py` (credit in `vendor/NOTICE-brain.txt`).
 - Entry points: `python run.py <command>` from a clone, or the `hippocampus` command once installed.
 - Tests: `python -X utf8 -m unittest discover -s tests`. They use temp folders and never touch real memory. CI runs them on Linux, macOS and Windows.
 - Layout: `hippocampus/config.py` finds the memory folder, `store.py` reads and writes memory files, `index.py` + `search.py` are the SQLite full-text index, `review.py` is the health check, `setup.py` is `setup` and `doctor`, `server.py` is the MCP server, `web.py` + `page.html` + `app.js` + `brain3d.js` + `style.css` are the app, `demo.py` is the made-up data.

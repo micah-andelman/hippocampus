@@ -21,8 +21,9 @@
   </nav>
   <label class="search">
     <span class="sr">Search memories</span>
-    <input id="q" type="search" placeholder="Search memories. Enter also searches past sessions" autocomplete="off">
+    <input id="q" type="search" placeholder="Search memories" autocomplete="off" aria-describedby="q-tip">
     <span class="count" id="match-count" aria-live="polite"></span>
+    <span class="tip" id="q-tip">Press Enter to search past sessions too</span>
   </label>
   <label class="folder" id="folder-box" hidden>
     <span class="sr">Memory folder</span>

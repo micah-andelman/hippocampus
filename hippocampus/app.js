@@ -1,23 +1,23 @@
 'use strict';
 /* Hippocampus: one canvas, four layouts of the same memories (brain, graph, timeline) plus plain sheets. */
 
-const COLORS = ['#e0a15e', '#ef6f6c', '#5cc8c2', '#b08cf0', '#6aa9ff', '#a8d672'];
+const COLORS = ['#d4a94f', '#cf6a56', '#62b0a2', '#9f84c0', '#6c98c9', '#a9b86f'];   // pigments: ochre, madder, verdigris, mauve, smalt, sage
 const REGIONS = ['stem', 'frontal', 'cerebellum', 'temporal', 'parietal', 'occipital'];
 const REGION_NAME = { stem: 'brain stem', frontal: 'frontal lobe', cerebellum: 'cerebellum',
                       temporal: 'temporal lobe', parietal: 'parietal lobe', occipital: 'occipital lobe' };
-const UNFILED = '#9aa3b5';
+const UNFILED = '#a39e94';
 const STAGE_VIEWS = ['brain', 'graph', 'timeline'];
 const HINTS = {
   brain: 'Drag to turn. Scroll to zoom. Click a point to read it.',
   graph: 'Lines are links between memories. Drag to move, scroll to zoom.',
-  timeline: 'Placed by the latest date each memory mentions. Red rings may be out of date.',
+  timeline: 'Placed by the latest date each memory mentions. Red rings may be out of date. Scroll to widen, drag to slide.',
 };
 const TOUR = [
   { view: 'brain', title: 'Brain', text: 'Every bright point is one memory, and each section of MEMORY.md has its own lobe. Drag to turn it, scroll to zoom, click a point to read it.' },
   { view: 'graph', title: 'Graph', text: 'The same memories, arranged by what links to what. Memories that mention each other end up side by side.' },
   { view: 'timeline', title: 'Timeline', text: 'Each memory is placed by the latest date it mentions. A red ring marks one that may be out of date.' },
   { view: 'list', title: 'List', text: 'Everything in one table. Click a column heading to sort by it.' },
-  { view: 'brain', point: 'tools', title: 'Search, Inbox and Health', text: 'Search filters as you type, and Enter also searches your past sessions. Inbox holds what Claude has suggested until you approve it. Health lists what needs fixing.' },
+  { view: 'brain', point: 'tools', title: 'Search, Inbox and Health', text: 'Search filters as you type, and Enter also searches your past sessions. Click the glowing hippocampus for a summary of everything. Inbox holds what Claude has suggested until you approve it. Health lists what needs fixing.' },
 ];
 let tourStep = -1, tourOffered = false;
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -62,7 +62,9 @@ function niceDate(iso) {
   return new Date(iso + 'T12:00:00').toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
 }
 
-/* ---------- the brain: a surface of points, sculpted from a few rounded forms and then folded ---------- */
+/* ---------- the brain ----------
+   The cerebrum is a real one: the average surface of 40 people's MRI scans (brain.bin, see tools/make_brain.py).
+   The cerebellum and stem beneath it are modelled. +x is the forehead, +y is up, z runs from ear to ear. */
 function noise3(x, y, z) {                               // smooth noise in 0..1
   const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z);
   const fx = x - xi, fy = y - yi, fz = z - zi;
@@ -77,106 +79,224 @@ function noise3(x, y, z) {                               // smooth noise in 0..1
              mix(mix(h(xi, yi, zi + 1), h(xi + 1, yi, zi + 1), u), mix(h(xi, yi + 1, zi + 1), h(xi + 1, yi + 1, zi + 1), u), v), w);
 }
 const smooth = (lo, hi, v) => { const t = clamp((v - lo) / (hi - lo), 0, 1); return t * t * (3 - 2 * t); };
-/* How raised the surface is at a point: 1 on a fold, 0 in the groove between two folds. */
+/* How raised the modelled parts are at a point: 1 on a fold, 0 in the groove between two. */
 function foldHeight(kind, x, y, z) {
-  if (kind === 2) return 0.72 + 0.28 * Math.abs(Math.sin(Math.atan2(z, x + 0.2) * 7));          // stem: long fibres
-  if (kind === 1) return smooth(0.0, 0.42, Math.abs(Math.sin(y * 58 + 2.6 * noise3(x * 3, y * 3, z * 3))));   // cerebellum: fine leaves
-  // bands that follow the contour lines of a smooth field wind like the folds of a cortex (or of brain coral)
-  const wx = x * 2.5 + 0.9 * noise3(x * 5.1 + 7, y * 5.1, z * 5.1), wy = y * 2.5 + 0.9 * noise3(x * 5.1, y * 5.1 + 19, z * 5.1);
-  const wz = z * 2.5 + 0.9 * noise3(x * 5.1, y * 5.1, z * 5.1 + 31);
-  return smooth(0.05, 0.34, Math.abs(Math.sin(noise3(wx, wy, wz) * 35.0)));       // wide folds, narrow grooves                                  // cortex: winding grooves
+  if (kind === 2) return 0.72 + 0.28 * Math.abs(Math.sin(Math.atan2(z, x + 0.22) * 7));          // stem: long fibres
+  return smooth(0.0, 0.42, Math.abs(Math.sin(y * 64 + 2.6 * noise3(x * 3, y * 3, z * 3))));       // cerebellum: fine leaves
 }
-/* The shape: rounded forms blended into one surface. Each function says roughly how far a point is outside (+) or inside (-).
-   +x is the forehead, +y is up, z runs from ear to ear. */
-const ball = (x, y, z, cx, cy, cz, rx, ry, rz) => {    // (plain sqrt: Math.hypot is several times slower, and this runs millions of times)
+const ball = (x, y, z, cx, cy, cz, rx, ry, rz) => {    // roughly how far a point is outside (+) or inside (-) a rounded form
   const a = (x - cx) / rx, b = (y - cy) / ry, c = (z - cz) / rz;
   return (Math.sqrt(a * a + b * b + c * c) - 1) * (rx < ry ? (rx < rz ? rx : rz) : (ry < rz ? ry : rz));
 };
 const blend = (a, b, k) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - h * h * k / 4; };
-const carve = (a, b, k) => -blend(-a, -b, k);
-const hit = { kind: 0, cortex: 0, temporal: 0 };          // what the last call to shape() found
-function shape(x, y, z) {
-  x /= 0.92; y /= 1.07;                                    // a real brain is shorter and taller than the forms below
-  const az = Math.abs(z);
-  // one half of the cerebrum: a long body, a blunt forehead end, a narrower back, a crown, and a flat underside
-  let c = ball(x, y, az, -0.05, 0.24, 0.27, 0.88, 0.55, 0.40);
-  c = blend(c, ball(x, y, az, 0.50, 0.21, 0.25, 0.46, 0.37, 0.34), 0.14);
-  c = blend(c, ball(x, y, az, -0.64, 0.13, 0.21, 0.38, 0.35, 0.28), 0.14);
-  c = blend(c, ball(x, y, az, -0.25, 0.43, 0.26, 0.55, 0.41, 0.36), 0.14);
-  c = carve(c, -(y + 0.13), 0.10);
-  // the temporal lobe hangs below and points forward, leaving a groove where it meets the rest
-  const t = ball(x, y + 0.16 * (x - 0.12), az, 0.10, -0.19, 0.43, 0.55, 0.205, 0.24);
-  let d = carve(blend(c, t, 0.03), 0.02 - az, 0.05);      // and the two halves stay apart
-  hit.kind = 0; hit.cortex = c; hit.temporal = t;
-  const cb = ball(x, y, az, -0.57, -0.33, 0.18, 0.31, 0.205, 0.32);                 // cerebellum, tucked under the back
-  if (cb < d) { d = cb; hit.kind = 1; }
-  const h = clamp(((x + 0.10) * -0.11 + (y + 0.10) * -0.52) / 0.2825, 0, 1);        // stem: a short tapering column
-  const sx = x + 0.10 + 0.11 * h, sy = y + 0.10 + 0.52 * h;
-  let st = Math.sqrt(sx * sx + sy * sy + z * z) - (0.135 - 0.045 * h);
-  st = blend(st, ball(x, y, z, -0.04, -0.31, 0, 0.17, 0.15, 0.18), 0.05);           // with the bulge of the pons
+const MM = 0.0113, MID = -17, HIGH = 16, LIFT = 0.085;     // the scan is in millimetres: this turns them into the units used here
+const hit = { kind: 1 };                                  // what the last call to under() found
+function under(x, y, z) {                                 // the cerebellum (1) and the stem (2), worked out in millimetres
+  const f = x / MM + MID, u = (y - LIFT) / MM + HIGH, s = z / MM;
+  let d = ball(f, u, Math.abs(s), -57, -35, 19, 31, 20, 32);
+  hit.kind = 1;
+  const h = clamp(((f + 20) * -12 + (u + 14) * -44) / 2080, 0, 1);                  // stem: a short tapering column
+  const px = f + 20 + 12 * h, py = u + 14 + 44 * h;
+  let st = Math.sqrt(px * px + py * py + s * s) - (11.5 - 4 * h);
+  st = blend(st, ball(f, u, s, -19, -32, 0, 13, 13, 15), 5);                        // with the bulge of the pons
   if (st < d) { d = st; hit.kind = 2; }
-  return d;
+  return d * MM;
+}
+function lobeOf(x, y, z) {                                // which lobe of the cerebrum a point belongs to
+  const f = x / MM + MID + 7 * (noise3(x * 5 + 5, y * 5, z * 5) - 0.5), u = (y - LIFT) / MM + HIGH, s = Math.abs(z / MM);
+  const fissure = f > -45 ? -10 + (10 - f) * 0.6 : 23 + (f + 45) * 0.9;             // the long groove above the temporal lobe
+  if (f > -68 && f < 32 && u < fissure && (f < 0 || s > 22) && (f < 10 || u < -12)) return 'temporal';
+  if (f < -68 - 0.2 * u) return 'occipital';
+  const central = u >= 20 ? -8 - 0.55 * (u - 20) : -8 + 0.4 * (20 - u);             // the groove between frontal and parietal
+  return f > central ? 'frontal' : 'parietal';
 }
 
-function makeBrain(count) {
-  const rnd = rng(11);
-  const pos = new Float32Array(count * 3), nrm = new Float32Array(count * 3);
-  const region = new Float32Array(count), shade = new Float32Array(count), grow = new Float32Array(count), seed = new Float32Array(count);
-  // find the small boxes of space the surface passes through, then scatter points only in those
-  const CELL = 0.045, X0 = -1.03, Y0 = -1.0, Z0 = -0.80, NX = 45, NY = 44, NZ = 36, cells = [];
-  for (let ix = 0; ix < NX; ix++) for (let iy = 0; iy < NY; iy++) for (let iz = 0; iz < NZ; iz++) {
-    if (Math.abs(shape(X0 + (ix + 0.5) * CELL, Y0 + (iy + 0.5) * CELL, Z0 + (iz + 0.5) * CELL)) < 0.07) cells.push(ix, iy, iz);
+/* The hippocampus, which the app is named after: a small curled form deep in each temporal lobe. It is modelled too,
+   and it is the heart of the picture: the brain grows out of it and every memory is tied back to it. */
+// its path in millimetres: how far forward, how far up, how far out to the side, and how thick. First the hippocampus
+// itself (a broad head at the front, tapering to a tail that climbs at the back), then the fornix, the thin arch
+// of fibres that leaves the tail, sweeps up and forward under the middle of the brain, and dives to its end.
+const CORE_PATH = [[-8, -22, 24, 6.5], [-13, -20, 27, 8.5], [-19, -17, 29, 7.5], [-25, -14, 30, 6.0], [-31, -10, 29, 5.2], [-36, -5, 27, 4.4],
+  [-40, 1, 23, 3.6], [-42, 8, 18, 2.8], [-41, 15, 12, 1.7], [-35, 22, 7, 1.4], [-25, 26, 4, 1.3], [-13, 25, 3, 1.3], [-3, 18, 3, 1.3],
+  [1, 7, 3, 1.3], [-1, -4, 4, 1.3], [-5, -12, 5, 2.2]];
+const CORE_BODY = 7 / 15;                                 // up to here along the path is the hippocampus proper
+function coreAt(t, side) {                                // a point along the path (0 at the head) and the thickness there
+  const n = CORE_PATH.length - 1, at = clamp(t, 0, 1) * n, k = Math.min(n - 1, Math.floor(at)), u = at - k;
+  const P = (q) => CORE_PATH[clamp(q, 0, n)];
+  const curve = (c) => {                                  // a smooth line through the path's points
+    const a = P(k - 1)[c], b = P(k)[c], d = P(k + 1)[c], e = P(k + 2)[c];
+    return 0.5 * (2 * b + (d - a) * u + (2 * a - 5 * b + 4 * d - e) * u * u + (3 * b - a - 3 * d + e) * u * u * u);
+  };
+  return { x: (curve(0) - MID) * MM, y: (curve(1) - HIGH) * MM + LIFT, z: (side ? -1 : 1) * curve(2) * MM, r: Math.max(0.8, curve(3)) * 1.1 * MM };
+}
+const CORE = [coreAt(0.2, 0), coreAt(0.2, 1)], CORE_COLOR = '#ffd49a';
+let coreDots = [];
+function makeCore(count) {
+  const rnd = rng(23), pos = new Float32Array(count * 3), seed = new Float32Array(count), along = new Float32Array(count);
+  coreDots = [];
+  for (let i = 0; i < count; i++) {
+    const t = rnd() < 0.8 ? rnd() * CORE_BODY : CORE_BODY + rnd() * (1 - CORE_BODY), c = coreAt(t, i % 2);
+    const r = c.r * (t < 0.16 ? 1 + 0.18 * Math.sin(t * 150) : 1) * (0.45 + 0.55 * Math.sqrt(rnd()));   // the head is knuckled
+    const a = rnd() * 6.2832, h = rnd() * 2 - 1, w = Math.sqrt(1 - h * h);
+    pos[i * 3] = c.x + r * w * Math.cos(a); pos[i * 3 + 1] = c.y + 0.8 * r * h; pos[i * 3 + 2] = c.z + r * w * Math.sin(a);
+    seed[i] = rnd(); along[i] = t;
+    if (i % 14 === 0) coreDots.push({ x: pos[i * 3], y: pos[i * 3 + 1], z: pos[i * 3 + 2] });
   }
-  const sample = [], every = Math.max(1, Math.floor(count / 9500)), E = 0.004, BAND = 0.03;
-  let n = 0, guard = 0;
-  while (n < count && guard++ < count * 30) {
-    const cell = Math.floor(rnd() * (cells.length / 3)) * 3;
-    let x = X0 + (cells[cell] + rnd()) * CELL, y = Y0 + (cells[cell + 1] + rnd()) * CELL, z = Z0 + (cells[cell + 2] + rnd()) * CELL;
-    const f = shape(x, y, z);
-    if (Math.abs(f) > BAND) continue;
-    const kind = hit.kind, cortex = hit.cortex, temporal = hit.temporal;
-    let nx = (shape(x + E, y, z) - f) / E, ny = (shape(x, y + E, z) - f) / E, nz = (shape(x, y, z + E) - f) / E;
-    const g = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
-    if (Math.abs(f) / g > BAND) continue;                 // an even layer either side of the surface, so points spread evenly
-    nx /= g; ny /= g; nz /= g;
-    x -= nx * f / g; y -= ny * f / g; z -= nz * f / g;    // drop the point onto the surface
-    const f2 = shape(x, y, z);
-    x -= nx * f2 / g; y -= ny * f2 / g; z -= nz * f2 / g;
-    if (kind === 0 && Math.abs(z) < 0.04 && Math.abs(nz) > 0.6) continue;         // the hidden faces between the halves
-    const base = foldHeight(kind, x, y, z);
-    let name = kind === 1 ? 'cerebellum' : 'stem', h = base;
-    if (kind === 0) {
-      const wobble = 0.16 * (noise3(x * 4 + 5, y * 4, z * 4) - 0.5);
-      const central = x - (-0.13 + 0.42 * (0.72 - y)) + wobble;                   // the groove between frontal and parietal lobes
-      if (temporal < cortex + 0.012) name = 'temporal';
-      else name = central > 0 ? 'frontal' : x + wobble < -0.63 ? 'occipital' : 'parietal';
-      if (name !== 'temporal' && y > 0.02) h = Math.min(h, smooth(0.0, 0.015, Math.abs(central)));
-      if (Math.abs(cortex) < 0.07 && Math.abs(temporal) < 0.07) h = Math.min(h, smooth(0.0, 0.045, Math.abs(temporal - cortex)));
+  window.brainCore = { count, pos, seed, along, at: CORE[0] };
+}
+
+/* The skin of the modelled parts: every small box the surface passes through gets one corner point; neighbours are joined up. */
+function skinUnder() {
+  const C = 0.02, X0 = -0.95, Y0 = -0.82, Z0 = -0.62, NX = 60, NY = 46, NZ = 63;
+  const at = (i, j, k) => i + NX * (j + NY * k);
+  const f = new Float32Array(NX * NY * NZ);
+  for (let k = 0; k < NZ; k++) for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) f[at(i, j, k)] = under(X0 + i * C, Y0 + j * C, Z0 + k * C);
+  const EDGES = [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]];
+  const cell = new Int32Array(NX * NY * NZ).fill(-1), pos = [], corner = new Float32Array(8);
+  for (let k = 0; k < NZ - 1; k++) for (let j = 0; j < NY - 1; j++) for (let i = 0; i < NX - 1; i++) {
+    let inside = 0;
+    for (let c = 0; c < 8; c++) { corner[c] = f[at(i + (c & 1), j + ((c >> 1) & 1), k + (c >> 2))]; if (corner[c] < 0) inside++; }
+    if (inside === 0 || inside === 8) continue;
+    let sx = 0, sy = 0, sz = 0, n = 0;
+    for (const [a, b] of EDGES) {
+      if ((corner[a] < 0) === (corner[b] < 0)) continue;
+      const t = corner[a] / (corner[a] - corner[b]);
+      sx += (a & 1) + ((b & 1) - (a & 1)) * t; sy += ((a >> 1) & 1) + (((b >> 1) & 1) - ((a >> 1) & 1)) * t; sz += (a >> 2) + ((b >> 2) - (a >> 2)) * t; n++;
     }
-    // fold the surface: raise the folds, leave the grooves low, and tilt the normal to match
-    const depth = kind === 0 ? 0.034 : kind === 1 ? 0.014 : 0.006;
-    let ax = -nz, ay = 0, az = nx;                         // a direction along the surface
-    const al = Math.hypot(ax, az);
-    if (al < 0.05) { ax = 1; az = 0; } else { ax /= al; az /= al; }
-    const bx = ny * az - nz * ay, by = nz * ax - nx * az, bz = nx * ay - ny * ax;   // and the one across it
-    const e = 0.012;
-    const da = (foldHeight(kind, x + ax * e, y + ay * e, z + az * e) - base) / e;
-    const db = (foldHeight(kind, x + bx * e, y + by * e, z + bz * e) - base) / e;
-    let mx = nx - depth * 2.2 * (da * ax + db * bx), my = ny - depth * 2.2 * (da * ay + db * by), mz = nz - depth * 2.2 * (da * az + db * bz);
-    const ml = Math.hypot(mx, my, mz) || 1; mx /= ml; my /= ml; mz /= ml;
-    x += nx * depth * (h - 0.7); y += ny * depth * (h - 0.7); z += nz * depth * (h - 0.7);
-    pos[n * 3] = x; pos[n * 3 + 1] = y; pos[n * 3 + 2] = z;
-    nrm[n * 3] = mx; nrm[n * 3 + 1] = my; nrm[n * 3 + 2] = mz;
-    region[n] = REGIONS.indexOf(name); shade[n] = h; seed[n] = rnd();
-    grow[n] = Math.hypot(x + 0.19, y + 0.67, z);          // distance from the foot of the stem
-    if (n % every === 0 && h > 0.55) sample.push({ x, y, z, region: name, t: 0, i: n });
-    n++;
+    cell[at(i, j, k)] = pos.length / 3;
+    pos.push(X0 + (i + sx / n) * C, Y0 + (j + sy / n) * C, Z0 + (k + sz / n) * C);
   }
-  let far = 0;
-  for (let i = 0; i < n; i++) far = Math.max(far, grow[i]);
-  for (let i = 0; i < n; i++) grow[i] /= far;
-  for (const p of sample) p.t = grow[p.i];
-  window.brainCloud = { count: n, pos, nrm, region, shade, grow, seed };
+  const index = [];
+  const quad = (a, b, c, d) => { if (a >= 0 && b >= 0 && c >= 0 && d >= 0) index.push(a, b, c, a, c, d); };
+  for (let k = 1; k < NZ - 1; k++) for (let j = 1; j < NY - 1; j++) for (let i = 1; i < NX - 1; i++) {
+    const here = f[at(i, j, k)] < 0;
+    if (here !== (f[at(i + 1, j, k)] < 0)) quad(cell[at(i, j - 1, k - 1)], cell[at(i, j, k - 1)], cell[at(i, j, k)], cell[at(i, j - 1, k)]);
+    if (here !== (f[at(i, j + 1, k)] < 0)) quad(cell[at(i - 1, j, k - 1)], cell[at(i, j, k - 1)], cell[at(i, j, k)], cell[at(i - 1, j, k)]);
+    if (here !== (f[at(i, j, k + 1)] < 0)) quad(cell[at(i - 1, j - 1, k)], cell[at(i, j - 1, k)], cell[at(i, j, k)], cell[at(i - 1, j, k)]);
+  }
+  return { pos, index };
+}
+
+/* The whole skin: the scanned cerebrum (if the file arrived) and the modelled parts, as one set of triangles. */
+function makeBrainMesh(scan) {
+  const low = skinUnder();
+  let n0 = 0, t0 = 0, step = 0, sp = null, sd = null, si = null;
+  if (scan && scan.byteLength > 16 && new Uint32Array(scan, 0, 1)[0] === 0x4E524248) {            // "HBRN"
+    const view = new DataView(scan);
+    n0 = view.getUint32(4, true); t0 = view.getUint32(8, true); step = view.getFloat32(12, true);
+    sp = new Int16Array(scan, 16, n0 * 3); sd = new Int8Array(scan, 16 + n0 * 6, n0);
+    si = new Uint16Array(scan, 16 + n0 * 7 + (n0 % 2), t0 * 3);
+  }
+  const count = n0 + low.pos.length / 3;
+  const pos = new Float32Array(count * 3), nrm = new Float32Array(count * 3), kind = new Float32Array(count), crease = new Float32Array(count);
+  const w1 = new Float32Array(count * 3), w2 = new Float32Array(count * 3);    // how much of each region a point is
+  const index = new Uint32Array(t0 * 3 + low.index.length);
+  for (let v = 0; v < n0; v++) {                           // the scan lists right, forward, up
+    pos[v * 3] = (sp[v * 3 + 1] * step - MID) * MM; pos[v * 3 + 1] = (sp[v * 3 + 2] * step - HIGH) * MM + LIFT; pos[v * 3 + 2] = sp[v * 3] * step * MM;
+    crease[v] = 1 - smooth(-0.35, 0.85, sd[v] / 60);       // 1 on the crown of a fold, 0 deep in a groove
+  }
+  index.set(si || [], 0);
+  pos.set(low.pos, n0 * 3);
+  for (let i = 0; i < low.index.length; i++) index[t0 * 3 + i] = low.index[i] + n0;
+  for (let t = 0; t < t0; t++) {                           // the scan brings no normals: each point takes its triangles' average
+    const a = index[t * 3] * 3, b = index[t * 3 + 1] * 3, c = index[t * 3 + 2] * 3;
+    const ux = pos[b] - pos[a], uy = pos[b + 1] - pos[a + 1], uz = pos[b + 2] - pos[a + 2], vx = pos[c] - pos[a], vy = pos[c + 1] - pos[a + 1], vz = pos[c + 2] - pos[a + 2];
+    const cx = uy * vz - uz * vy, cy = uz * vx - ux * vz, cz = ux * vy - uy * vx;
+    for (const q of [a, b, c]) { nrm[q] += cx; nrm[q + 1] += cy; nrm[q + 2] += cz; }
+  }
+  const E = 0.004;
+  for (let v = 0; v < count; v++) {
+    const x = pos[v * 3], y = pos[v * 3 + 1], z = pos[v * 3 + 2];
+    let name;
+    if (v < n0) name = lobeOf(x, y, z);
+    else {
+      const d = under(x, y, z);
+      kind[v] = hit.kind; crease[v] = 1; name = hit.kind === 1 ? 'cerebellum' : 'stem';
+      nrm[v * 3] = under(x + E, y, z) - d; nrm[v * 3 + 1] = under(x, y + E, z) - d; nrm[v * 3 + 2] = under(x, y, z + E) - d;
+    }
+    const g = Math.sqrt(nrm[v * 3] ** 2 + nrm[v * 3 + 1] ** 2 + nrm[v * 3 + 2] ** 2) || 1;
+    nrm[v * 3] /= g; nrm[v * 3 + 1] /= g; nrm[v * 3 + 2] /= g;
+    const r = REGIONS.indexOf(name);
+    (r < 3 ? w1 : w2)[v * 3 + (r % 3)] = 1;
+  }
+  window.brainMesh = { pos, nrm, kind, crease, w1, w2, index };
+}
+
+/* The particles: spread evenly over the skin, each one knowing its region, how raised its fold is and which way it faces. */
+function makeBrain(count, scan) {
+  makeBrainMesh(scan);
+  const { pos: P, nrm: N, kind: K, crease: H, index: I } = window.brainMesh, tris = I.length / 3;
+  const rnd = rng(11);
+  const pos = new Float32Array(count * 3), nrm = new Float32Array(count * 3), bump = new Float32Array(count * 3);
+  const region = new Float32Array(count), shade = new Float32Array(count), seed = new Float32Array(count);
+  const area = new Float32Array(tris);
+  let total = 0;
+  for (let t = 0; t < tris; t++) {
+    const a = I[t * 3], b = I[t * 3 + 1], c = I[t * 3 + 2];
+    const ux = P[b * 3] - P[a * 3], uy = P[b * 3 + 1] - P[a * 3 + 1], uz = P[b * 3 + 2] - P[a * 3 + 2], vx = P[c * 3] - P[a * 3], vy = P[c * 3 + 1] - P[a * 3 + 1], vz = P[c * 3 + 2] - P[a * 3 + 2];
+    const cx = uy * vz - uz * vy, cy = uz * vx - ux * vz, cz = ux * vy - uy * vx;
+    // what lies deep in a groove is hardly seen, so it gets few particles
+    total += (area[t] = Math.sqrt(cx * cx + cy * cy + cz * cz) / 2 * (0.12 + 0.88 * (H[a] + H[b] + H[c]) / 3));
+  }
+  // each triangle gets its fair share, and no two particles may sit closer than R: that is what makes the spread look combed
+  const sample = [], every = Math.max(1, Math.floor(count / 9500)), share = 3 * count / total;
+  const R = 0.8 * Math.sqrt(total / count), R2 = R * R, inv = 1 / R, MASK = (1 << 21) - 1;
+  const head = new Int32Array(MASK + 1).fill(-1), next = new Int32Array(count);
+  const slot = (i, j, k) => (Math.imul(i | (j << 10) | (k << 20), 0x9E3779B1) >>> 11) & MASK;
+  // memories keep clear of the hippocampus, so that seen from the side nothing sits in front of it
+  const clear = Array.from({ length: 12 }, (_, i) => coreAt(i / 11 * CORE_BODY, 0));
+  const covers = (x, y) => clear.some((c) => (c.x - x) ** 2 + (c.y - y) ** 2 < (c.r + 0.055) ** 2);
+  let n = 0, owed = 0;
+  for (let t = 0; t < tris; t++) {
+    owed += area[t] * share;
+    while (owed >= 1 && n < count) {
+      owed -= 1;
+      const ia = I[t * 3], ib = I[t * 3 + 1], ic = I[t * 3 + 2], a = ia * 3, b = ib * 3, c = ic * 3;
+      let u = rnd(), v = rnd();
+      if (u + v > 1) { u = 1 - u; v = 1 - v; }
+      const w = 1 - u - v;
+      let x = P[a] * w + P[b] * u + P[c] * v, y = P[a + 1] * w + P[b + 1] * u + P[c + 1] * v, z = P[a + 2] * w + P[b + 2] * u + P[c + 2] * v;
+      let nx = N[a] * w + N[b] * u + N[c] * v, ny = N[a + 1] * w + N[b + 1] * u + N[c + 1] * v, nz = N[a + 2] * w + N[b + 2] * u + N[c + 2] * v;
+      const nl = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1; nx /= nl; ny /= nl; nz /= nl;
+      const kind = K[ia];
+      let name, h, mx = nx, my = ny, mz = nz;
+      if (kind === 0) {                                    // the scan: its folds are real, so nothing is added
+        h = H[ia] * w + H[ib] * u + H[ic] * v;
+        name = lobeOf(x, y, z);
+      } else {                                             // the modelled parts: fold the surface and tilt the light to match
+        const off = under(x, y, z);
+        x -= nx * off; y -= ny * off; z -= nz * off;
+        h = foldHeight(kind, x, y, z); name = kind === 1 ? 'cerebellum' : 'stem';
+        const depth = kind === 1 ? 0.012 : 0.005;
+        let ax = -nz, ay = 0, az = nx;
+        const al = Math.sqrt(ax * ax + az * az);
+        if (al < 0.05) { ax = 1; az = 0; } else { ax /= al; az /= al; }
+        const bx = ny * az - nz * ay, by = nz * ax - nx * az, bz = nx * ay - ny * ax, e = 0.012;
+        const da = (foldHeight(kind, x + ax * e, y + ay * e, z + az * e) - h) / e, db = (foldHeight(kind, x + bx * e, y + by * e, z + bz * e) - h) / e;
+        mx = nx - depth * 2.2 * (da * ax + db * bx); my = ny - depth * 2.2 * (da * ay + db * by); mz = nz - depth * 2.2 * (da * az + db * bz);
+        const ml = Math.sqrt(mx * mx + my * my + mz * mz) || 1; mx /= ml; my /= ml; mz /= ml;
+        x += nx * depth * (h - 0.7); y += ny * depth * (h - 0.7); z += nz * depth * (h - 0.7);
+      }
+      const ci = Math.floor((x + 1.5) * inv), cj = Math.floor((y + 1.5) * inv), ck = Math.floor((z + 1.5) * inv);
+      let crowded = false;
+      for (let dk = -1; dk <= 1 && !crowded; dk++) for (let dj = -1; dj <= 1 && !crowded; dj++) for (let di = -1; di <= 1 && !crowded; di++)
+        for (let q = head[slot(ci + di, cj + dj, ck + dk)]; q >= 0; q = next[q]) {
+          const qx = pos[q * 3] - x, qy = pos[q * 3 + 1] - y, qz = pos[q * 3 + 2] - z;
+          if (qx * qx + qy * qy + qz * qz < R2) { crowded = true; break; }
+        }
+      if (crowded) continue;
+      const home = slot(ci, cj, ck);
+      next[n] = head[home]; head[home] = n;
+      pos[n * 3] = x; pos[n * 3 + 1] = y; pos[n * 3 + 2] = z;
+      nrm[n * 3] = nx; nrm[n * 3 + 1] = ny; nrm[n * 3 + 2] = nz;
+      bump[n * 3] = mx; bump[n * 3 + 1] = my; bump[n * 3 + 2] = mz;
+      region[n] = REGIONS.indexOf(name); shade[n] = h; seed[n] = rnd();
+      // a place a memory can sit: on the crown of a fold, facing outward
+      if (n % every === 0 && h > 0.7 && (kind !== 0 || Math.abs(z) > 0.12) && !covers(x, y)) sample.push({ x, y, z, region: name, t: 0.75 + 0.6 * seed[n] });
+      n++;
+    }
+  }
+  window.brainCloud = { count: n, pos, nrm, bump, region, shade, seed };
   return sample;
 }
 
@@ -321,9 +441,30 @@ function applyFilters() {
 /* ---------- canvas ---------- */
 const canvas = $('stage'), ctx = canvas.getContext('2d');
 let W = 0, H = 0, dpr = 1;
-const cam = { rotY: Math.PI, rotX: 0.1, tRotY: Math.PI, tRotX: 0.1, zoom: 1, tZoom: 1, panX: 0, panY: 0, tPanX: 0, tPanY: 0, unit: 300, cx: 0 };
-let userTurned = false, dustAlpha = 1, stageAlpha = 1, axisAlpha = 0, born = performance.now();
+const cam = { rotY: Math.PI, rotX: 0.1, tRotY: Math.PI, tRotX: 0.1, zoom: 1, tZoom: 1, stretch: 1, tStretch: 1, panX: 0, panY: 0, tPanX: 0, tPanY: 0, unit: 300, cx: 0 };
+let userTurned = false, dustAlpha = 1, stageAlpha = 1, axisAlpha = 0, born = performance.now(), swayFrom = born;   // born: when the entrance began; swayFrom: the clock of the slow sway
 let spin = 0, lastTouch = 0, ripple = null, legendHover = null;
+let coreOpen = false, coreHover = false, coreBoost = 0, issueCount = 0;
+function overCore(x, y) {                                 // is the pointer on the hippocampus?
+  for (let side = 0; side < 2; side++) for (let t = 0; t <= CORE_BODY; t += 0.06) {
+    const p = coreAt(t, side), [sx, sy] = project(p.x, p.y, p.z);
+    if (Math.hypot(sx - x, sy - y) < 20 * Math.sqrt(cam.zoom)) return true;
+  }
+  return false;
+}
+// where the particles are stirred up: under the pointer, and around the memory that is open
+let hoverSpot = null;
+const swirl = [{ x: 0, y: 0, z: 0, on: 0 }, { x: 0, y: 0, z: 0, on: 0 }];
+function surfaceAt(x, y) {                                // the nearest point of the brain under the pointer, if any
+  let best = null, score = 48;                             // within this many pixels, the nearer to the eye the better
+  for (const p of dust) {
+    const [sx, sy, , z2] = project(p.x, p.y, p.z);
+    if (z2 > 0.15) continue;
+    const d = Math.hypot(sx - x, sy - y) + z2 * 50;
+    if (d < score) { best = p; score = d; }
+  }
+  return best;
+}
 const useGL = () => !!(window.brain3d && window.brain3d.ok);
 function linkAlpha(a, b, focus) {
   const hot = focus && (a === focus || b === focus);
@@ -341,35 +482,19 @@ function bringToFront(node) {
   cam.tRotX = 0.1;
   userTurned = true; lastTouch = performance.now(); spin = 0;
 }
-const FOCAL = 3.4, glow = {};
+const FOCAL = 3.4, INK = '#0d0c0b', BONE = '#ece8df', PLATE = '"Sitka Text", "Iowan Old Style", Charter, Cambria, Georgia, serif';
 
 function resize() {
   dpr = Math.min(2, window.devicePixelRatio || 1);
   W = window.innerWidth; H = window.innerHeight;
   canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
 }
-function shadeSprite() {
-  if (glow.shade) return glow.shade;
-  const c = document.createElement('canvas'); c.width = c.height = 64;
-  const g = c.getContext('2d'), grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-  grad.addColorStop(0, 'rgba(9,13,22,.95)'); grad.addColorStop(0.45, 'rgba(9,13,22,.8)'); grad.addColorStop(1, 'rgba(9,13,22,0)');
-  g.fillStyle = grad; g.fillRect(0, 0, 64, 64);
-  return (glow.shade = c);
-}
-function glowSprite(color) {
-  if (glow[color]) return glow[color];
-  const c = document.createElement('canvas'); c.width = c.height = 64;
-  const g = c.getContext('2d'), grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-  grad.addColorStop(0, color); grad.addColorStop(0.25, color + 'aa'); grad.addColorStop(1, color + '00');
-  g.fillStyle = grad; g.fillRect(0, 0, 64, 64);
-  return (glow[color] = c);
-}
 function project(x, y, z) {
   const cy = Math.cos(cam.rotY), sy = Math.sin(cam.rotY), cx = Math.cos(cam.rotX), sx = Math.sin(cam.rotX);
   const x1 = x * cy + z * sy, z1 = -x * sy + z * cy;
   const y1 = y * cx - z1 * sx, z2 = y * sx + z1 * cx;
   const s = FOCAL / (FOCAL + z2), k = s * cam.unit * cam.zoom;
-  return [cam.cx + cam.panX + x1 * k, H / 2 + 22 + cam.panY - y1 * k, s, z2];
+  return [cam.cx + cam.panX + x1 * k * cam.stretch, H / 2 + 22 + cam.panY - y1 * k, s, z2];     // stretch: the timeline widened
 }
 function panelWidth() { return $('panel').hidden || W < 860 ? 0 : $('panel').offsetWidth; }
 
@@ -382,12 +507,12 @@ function frame(now) {
   const unit = view === 'brain' || !onStage ? Math.min(roomW * 0.42, (H - 120) * 0.47) : Math.min(roomW / 3.5, (H - 170) / 2.15);
   if (view === 'brain' && userTurned && !drag && !selected && !reduced && now - lastTouch > 9000) {
     userTurned = false;                                    // left alone for a while: drift back to the slow sway
-    born = now - Math.asin(clamp((((cam.tRotY - Math.PI) % 6.2832 + 9.4248) % 6.2832 - Math.PI) / 0.42, -1, 1)) * 5200;
+    swayFrom = now - Math.asin(clamp((((cam.tRotY - Math.PI) % 6.2832 + 9.4248) % 6.2832 - Math.PI) / 0.42, -1, 1)) * 5200;
     cam.tRotY = Math.PI + ((((cam.tRotY - Math.PI) % 6.2832) + 9.4248) % 6.2832 - Math.PI);
     cam.rotY = Math.PI + ((((cam.rotY - Math.PI) % 6.2832) + 9.4248) % 6.2832 - Math.PI);
     cam.tRotX = 0.1;
   }
-  if (view === 'brain' && !userTurned && !reduced) cam.tRotY = Math.PI + 0.42 * Math.sin((now - born) / 5200);
+  if (view === 'brain' && !userTurned && !reduced) cam.tRotY = Math.PI + 0.42 * Math.sin((now - swayFrom) / 5200);
   if (view === 'brain' && userTurned && !drag && Math.abs(spin) > 0.00002) {      // keep turning a little after a flick
     cam.tRotY -= spin * dt; spin *= Math.exp(-dt / 420);
   }
@@ -395,7 +520,15 @@ function frame(now) {
   const empty = !nodes.length, wide = W >= 1000;
   cam.unit += (unit - cam.unit) * ease; cam.cx += (roomW * (empty && wide ? 0.72 : 0.5) - cam.cx) * ease;
   cam.rotY += (cam.tRotY - cam.rotY) * ease; cam.rotX += (cam.tRotX - cam.rotX) * ease;
+  cam.stretch += (cam.tStretch - cam.stretch) * ease;
   cam.zoom += (cam.tZoom - cam.zoom) * ease; cam.panX += (cam.tPanX - cam.panX) * ease; cam.panY += (cam.tPanY - cam.panY) * ease;
+  const spots = [view === 'brain' && !drag ? hoverSpot : null, view === 'brain' && selected ? selected.targets.brain : null];
+  spots.forEach((spot, i) => {
+    const s = swirl[i], move = s.on < 0.03 ? 1 : Math.min(1, ease * 1.6);
+    if (spot) { s.x += (spot.x - s.x) * move; s.y += (spot.y - s.y) * move; s.z += (spot.z - s.z) * move; }
+    s.on += ((spot ? 1 : 0) - s.on) * ease * 0.7;
+  });
+  coreBoost += ((view !== 'brain' ? 0 : coreOpen ? 1 : coreHover ? 0.45 : 0) - coreBoost) * ease;
   dustAlpha += ((view === 'brain' ? (empty ? (wide ? 0.55 : 0.16) : 1) : 0) - dustAlpha) * ease;
   stageAlpha += ((onStage ? 1 : 0) - stageAlpha) * (reduced ? 1 : 1 - Math.exp(-dt / 96));
   axisAlpha += ((view === 'timeline' ? 1 : 0) - axisAlpha) * ease;
@@ -415,7 +548,7 @@ function draw(now) {
     if (useGL()) window.brain3d.render({ stageAlpha: 0 });
     return;
   }
-  const grow = reduced ? 2 : Math.min(2, (now - born) / 1500);       // the brain grows from the stem outward
+  const grow = reduced ? 2.6 : Math.min(2.6, (now - born) / 1250);   // 0 to 2.6 while the brain grows out of the hippocampus
   const focus = hover || selected;
 
   const gl = useGL();
@@ -430,7 +563,7 @@ function draw(now) {
       const regionDim = dimOthers && dimOthers !== region ? 0.25 : 1;
       for (const p of dust) {
         if (p.region !== region) continue;
-        const appear = clamp((grow - p.t) * 5, 0, 1);
+        const appear = clamp((grow - p.t + 0.4) * 3, 0, 1);
         if (appear <= 0) continue;
         const [sx, sy, s, z2] = project(p.x, p.y, p.z);
         ctx.globalAlpha = dustAlpha * stageAlpha * regionDim * appear * clamp(0.62 - z2 * 0.5, 0.12, 1);
@@ -438,6 +571,9 @@ function draw(now) {
         ctx.fillRect(sx, sy, size, size);
       }
     }
+    ctx.fillStyle = CORE_COLOR;
+    ctx.globalAlpha = dustAlpha * stageAlpha * clamp(grow * 3, 0, 1) * (0.55 + 0.45 * coreBoost);
+    for (const p of coreDots) { const [sx, sy, s] = project(p.x, p.y, p.z); ctx.fillRect(sx, sy, 2 * s, 2 * s); }
     ctx.globalCompositeOperation = 'source-over';
   }
 
@@ -459,10 +595,15 @@ function draw(now) {
     const owner = (region) => data.sections.findIndex((_, i) => REGIONS[i % REGIONS.length] === region);
     window.brain3d.render({
       now, W, H, dpr, cam, reduced, dustAlpha, stageAlpha, grow, nodes, focus,
-      links: links.map(([a, b]) => [a, b, linkAlpha(a, b, focus), !!(focus && (a === focus || b === focus))]),
+      links: links.map(([a, b]) => [a, b, linkAlpha(a, b, focus), !!(focus && (a === focus || b === focus))])
+        // and a thread from every memory to the hippocampus: barely there until the memory is pointed at or open
+        .concat(dustAlpha > 0.01 ? nodes.map((node) => [node, { pos: CORE[node.targets.brain.z >= 0 ? 0 : 1], color: CORE_COLOR },
+          (node === focus ? 0.85 : coreOpen ? 0.16 : 0.035) * node.lit * dustAlpha * stageAlpha, node === focus || coreOpen]) : []),
+      coreBoost, shell: 1 - 0.72 * coreBoost * (coreOpen ? 1 : 0),
       regionColors: REGIONS.map((region) => { const o = owner(region); return o < 0 ? UNFILED : COLORS[o % COLORS.length]; }),
       regionDim: REGIONS.map((region) => (lit && lit !== region ? 0.35 : 1)),
       regionLit: REGIONS.map((region) => (lit === region ? 1 : 0)),
+      swirl: reduced ? [] : swirl,
       ripple: ripple && !reduced && now - ripple.at < 4000 ? { ...ripple.p, age: (now - ripple.at) / 1000 } : null,
     });
   }
@@ -480,30 +621,20 @@ function draw(now) {
 
   const order = [...nodes].sort((a, b) => b.depth - a.depth);
   for (const node of order) {
-    const onBrain = dustAlpha * (1 - node.far);          // sitting on the near surface of the brain
-    const r = node.r * node.ss * Math.sqrt(cam.zoom) * (node === focus ? 1.25 : 1) * (1 + 0.3 * onBrain);
-    if (onBrain > 0.05) {                                  // clear a dark patch of surface so the memory stands out
-      ctx.globalAlpha = node.lit * stageAlpha * onBrain * 0.85;
-      ctx.drawImage(shadeSprite(), node.sx - r * 3.4, node.sy - r * 3.4, r * 6.8, r * 6.8);
-    }
-    ctx.globalAlpha = node.lit * stageAlpha * 0.6;
-    ctx.drawImage(glowSprite(node.color), node.sx - r * 3.4, node.sy - r * 3.4, r * 6.8, r * 6.8);
+    // a memory is a plain disc of its section's pigment, edged in the page colour so it reads against the particles
+    const r = node.r * node.ss * Math.sqrt(cam.zoom) * (node === focus ? 1.25 : 1) * (1 + 0.15 * dustAlpha * (1 - node.far));
     ctx.globalAlpha = node.lit * stageAlpha;
+    ctx.fillStyle = INK; ctx.beginPath(); ctx.arc(node.sx, node.sy, r + 2, 0, 6.2832); ctx.fill();
     ctx.fillStyle = node.color; ctx.beginPath(); ctx.arc(node.sx, node.sy, r, 0, 6.2832); ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,.82)'; ctx.beginPath(); ctx.arc(node.sx, node.sy, r * 0.38, 0, 6.2832); ctx.fill();
-    if (onBrain > 0.05) {
-      ctx.globalAlpha = node.lit * stageAlpha * onBrain * 0.9;
-      ctx.strokeStyle = '#f4f6fb'; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.arc(node.sx, node.sy, r + 0.7, 0, 6.2832); ctx.stroke();
-      ctx.globalAlpha = node.lit * stageAlpha;
-    }
     if (node.m.stale && view === 'timeline') {
-      ctx.strokeStyle = '#ef6f6c'; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.arc(node.sx, node.sy, r + 4, 0, 6.2832); ctx.stroke();
+      ctx.strokeStyle = '#c8604f'; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.arc(node.sx, node.sy, r + 4, 0, 6.2832); ctx.stroke();
     }
     if (node === selected) {
-      ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(node.sx, node.sy, r + 5, 0, 6.2832); ctx.stroke();
+      ctx.strokeStyle = BONE; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(node.sx, node.sy, r + 5.5, 0, 6.2832); ctx.stroke();
     }
   }
 
+  if (axisAlpha > 0.01 && timeline) drawLaneNames();
   const filtering = query || sectionFilter !== null;
   const shown = nodes.filter((n) => n.match).length;
   ctx.textBaseline = 'middle';
@@ -518,51 +649,83 @@ function draw(now) {
     if (view === 'graph' && !focus && node.match && cam.zoom >= 0.85) show = true;
     if (!show || node.lit < 0.2) continue;
     const r = node.r * node.ss * Math.sqrt(cam.zoom);
-    ctx.font = `${strong ? 600 : 500} ${strong ? 15 : 12.5}px Bahnschrift, "Segoe UI", sans-serif`;
+    ctx.font = `italic ${strong ? 600 : 400} ${strong ? 16 : 13.5}px ${PLATE}`;      // named the way an anatomical plate names its parts
     ctx.globalAlpha = stageAlpha * (strong ? 1 : view === 'graph' && !focus ? 0.72 : 0.92);
-    ctx.lineWidth = 4; ctx.strokeStyle = '#0b101a'; ctx.lineJoin = 'round';
+    ctx.lineWidth = 4; ctx.strokeStyle = INK; ctx.lineJoin = 'round';
     const text = node.m.title, width = ctx.measureText(text).width;
-    const left = node.sx + r + 8 + width > W - panelWidth() - 8;
-    const tx = left ? node.sx - r - 8 - width : node.sx + r + 8;
+    const lead = view === 'brain' ? 20 : 8;                // on the brain a short leader line runs from the memory to its name
+    const left = node.sx + r + lead + width > W - panelWidth() - 8;
+    const tx = left ? node.sx - r - lead - width : node.sx + r + lead;
     const box = [tx - 4, node.sy - 9, tx + width + 4, node.sy + 9];
     if (!strong && boxes.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) continue;
     boxes.push(box);
-    ctx.strokeText(text, tx, node.sy); ctx.fillStyle = '#eef1f7'; ctx.fillText(text, tx, node.sy);
+    if (lead > 8) {
+      ctx.save(); ctx.globalAlpha *= 0.55; ctx.lineWidth = 1; ctx.strokeStyle = BONE; ctx.beginPath();
+      ctx.moveTo(node.sx + (left ? -1 : 1) * (r + 4), node.sy); ctx.lineTo(node.sx + (left ? -1 : 1) * (r + lead - 4), node.sy); ctx.stroke(); ctx.restore();
+    }
+    ctx.strokeText(text, tx, node.sy); ctx.fillStyle = BONE; ctx.fillText(text, tx, node.sy);
   }
   ctx.globalAlpha = 1;
+  if (dustAlpha > 0.5 && nodes.length && grow > 0.5) {     // the hippocampus is named, quietly, on whichever side is nearer
+    const h0 = coreAt(0.1, 0), h1 = coreAt(0.1, 1), a = project(h0.x, h0.y, h0.z), b = project(h1.x, h1.y, h1.z), [sx, sy] = a[3] < b[3] ? a : b;
+    // a leader line runs down and out from its head to the name, clear of the memories around it
+    const k = Math.sqrt(cam.zoom), ex = sx - 46 * k, ey = sy + 52 * k;
+    ctx.globalAlpha = dustAlpha * stageAlpha * clamp(grow - 0.5, 0, 1) * (focus && !coreHover ? 0.3 : 0.85 + 0.15 * coreBoost);
+    ctx.save(); ctx.globalAlpha *= 0.6; ctx.lineWidth = 1; ctx.strokeStyle = CORE_COLOR; ctx.beginPath(); ctx.moveTo(sx - 8 * k, sy + 9 * k); ctx.lineTo(ex, ey); ctx.stroke(); ctx.restore();
+    ctx.font = `italic 600 14px ${PLATE}`; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+    ctx.lineWidth = 4; ctx.strokeStyle = INK; ctx.lineJoin = 'round'; ctx.strokeText('Hippocampus', ex - 6, ey + 4);
+    ctx.fillStyle = CORE_COLOR; ctx.fillText('Hippocampus', ex - 6, ey + 4);
+    ctx.textAlign = 'left'; ctx.globalAlpha = 1;
+  }
 }
 
 function drawAxis() {
   if (!timeline.lanes.length) return;                      // nothing to draw in an empty folder
   const t = timeline, left = project(t.X0, 0, 0)[0], right = project(t.X1, 0, 0)[0];
-  ctx.font = '500 13px Bahnschrift, "Segoe UI", sans-serif';
+  const frameL = cam.cx + t.X0 * cam.unit, frameR = cam.cx + t.X1 * cam.unit;      // where it sits when not stretched
   for (const lane of t.lanes) {
     const y = project(0, lane.y, 0)[1];
-    ctx.globalAlpha = axisAlpha * 0.5; ctx.strokeStyle = '#27324a'; ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(left - 14, y); ctx.lineTo(right + 14, y); ctx.stroke();
-    ctx.globalAlpha = axisAlpha * 0.95; ctx.fillStyle = lane.color; ctx.textBaseline = 'bottom'; ctx.textAlign = 'left';
-    ctx.fillText(lane.name, left - 14, y - 26 * Math.min(1.4, cam.zoom));
+    ctx.globalAlpha = axisAlpha * 0.7; ctx.strokeStyle = '#2e2c28'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(Math.max(left, frameL) - 14, y); ctx.lineTo(Math.min(right + 14, W), y); ctx.stroke();
   }
-  const bottom = project(0, t.lanes[t.lanes.length - 1].y, 0)[1] + 46 * cam.zoom;
+  const bottom = project(0, t.lanes[t.lanes.length - 1].y, 0)[1] + 46;
   const xAt = (ms) => left + (ms - t.min) / (t.max - t.min) * (right - left);
-  ctx.textBaseline = 'top'; ctx.textAlign = 'center';
-  const d = new Date(t.min); d.setDate(1); d.setHours(12, 0, 0, 0); d.setMonth(d.getMonth() + 1);
+  ctx.font = '500 13px Bahnschrift, "Segoe UI", sans-serif'; ctx.textBaseline = 'top'; ctx.textAlign = 'center';
+  // months always; once it is stretched wide enough, weeks and then days too
+  const perDay = (right - left) / ((t.max - t.min) / 864e5), every = perDay > 46 ? 1 : perDay > 12 ? 7 : 0;
+  const d = new Date(t.min); d.setHours(12, 0, 0, 0);
+  if (!every) { d.setDate(1); d.setMonth(d.getMonth() + 1); }
   let lastLabel = -999;
   while (d.getTime() < t.max) {
-    const x = xAt(d.getTime());
-    ctx.globalAlpha = axisAlpha * 0.35; ctx.strokeStyle = '#3a4764';
-    ctx.beginPath(); ctx.moveTo(x, bottom - 8); ctx.lineTo(x, bottom); ctx.stroke();
-    if (x - lastLabel > 46 && right - x > 50) {
-      ctx.globalAlpha = axisAlpha * 0.8; ctx.fillStyle = '#8e99ae';
-      const label = d.toLocaleDateString(undefined, d.getMonth() === 0 ? { month: 'short', year: 'numeric' } : { month: 'short' });
-      ctx.fillText(label, x, bottom + 5); lastLabel = x;
+    const x = xAt(d.getTime()), first = d.getDate() === 1, show = !every || first || every === 1 || (d.getDate() - 1) % 7 === 0 && d.getDate() < 28;
+    if (show && x > frameL - 4 && x < W) {
+      ctx.globalAlpha = axisAlpha * (first || !every ? 0.5 : 0.28); ctx.strokeStyle = '#4a463f';
+      ctx.beginPath(); ctx.moveTo(x, bottom - (first || !every ? 8 : 5)); ctx.lineTo(x, bottom); ctx.stroke();
+      if (x - lastLabel > 52 && right - x > 50) {
+        ctx.globalAlpha = axisAlpha * (first || !every ? 0.85 : 0.6); ctx.fillStyle = '#99948b';
+        const label = !every || first ? d.toLocaleDateString(undefined, d.getMonth() === 0 ? { month: 'short', year: 'numeric' } : { month: 'short' })
+          : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+        ctx.fillText(label, x, bottom + 5); lastLabel = x;
+      }
     }
-    d.setMonth(d.getMonth() + 1);
+    if (every) d.setDate(d.getDate() + 1); else d.setMonth(d.getMonth() + 1);
   }
-  ctx.globalAlpha = axisAlpha * 0.6; ctx.strokeStyle = '#e0a15e';
+  ctx.globalAlpha = axisAlpha * 0.6; ctx.strokeStyle = '#d6ab62';
   ctx.beginPath(); ctx.moveTo(right, project(0, t.lanes[0].y, 0)[1] - 30); ctx.lineTo(right, bottom); ctx.stroke();
-  ctx.globalAlpha = axisAlpha; ctx.fillStyle = '#e0a15e'; ctx.fillText('Today', right, bottom + 5);
+  ctx.globalAlpha = axisAlpha; ctx.fillStyle = '#d6ab62'; ctx.fillText('Today', right, bottom + 5);
   ctx.textAlign = 'left';
+}
+/* The lane names stay put at the left while the timeline slides under them, so they are drawn last, over a cleared margin. */
+function drawLaneNames() {
+  if (!timeline.lanes.length) return;
+  const frameL = cam.cx + timeline.X0 * cam.unit;
+  ctx.globalAlpha = Math.min(1, axisAlpha * 1.5) * clamp((cam.stretch - 1) * 20, 0, 1); ctx.fillStyle = INK; ctx.fillRect(0, 70, frameL - 16, H - 70);
+  ctx.font = `italic 14px ${PLATE}`; ctx.textBaseline = 'middle'; ctx.textAlign = 'right';
+  for (const lane of timeline.lanes) {
+    ctx.globalAlpha = axisAlpha * 0.95; ctx.fillStyle = lane.color;
+    ctx.fillText(lane.name, frameL - 30, project(0, lane.y, 0)[1]);
+  }
+  ctx.textAlign = 'left'; ctx.globalAlpha = 1;
 }
 
 /* ---------- pointer ---------- */
@@ -576,6 +739,11 @@ function nodeAt(x, y) {
   return best;
 }
 let drag = null;
+function holdTimeline() {                                 // however wide it is stretched, the timeline keeps filling its frame
+  if (!timeline) return;
+  cam.tPanX = clamp(cam.tPanX, timeline.X1 * cam.unit * (1 - cam.tStretch), timeline.X0 * cam.unit * (1 - cam.tStretch));
+  cam.tPanY = 0;
+}
 canvas.addEventListener('pointerdown', (e) => {
   drag = { x: e.clientX, y: e.clientY, moved: false }; spin = 0;
   canvas.setPointerCapture(e.pointerId);
@@ -592,27 +760,36 @@ canvas.addEventListener('pointermove', (e) => {
       const since = Math.max(8, lastTouch - (drag.at || lastTouch - 16)); drag.at = lastTouch;
       spin = spin * 0.5 + (dx * 0.006 / since) * 0.5;
     }
+    else if (view === 'timeline') { cam.tPanX += dx; holdTimeline(); }      // the timeline only slides sideways
     else { cam.tPanX += dx; cam.tPanY += dy; }
     return;
   }
   hover = nodeAt(e.clientX, e.clientY);
-  canvas.classList.toggle('pointing', !!hover);
+  hoverSpot = view === 'brain' ? surfaceAt(e.clientX, e.clientY) : null;    // the same over a memory or a link, so it never skips
+  coreHover = view === 'brain' && !hover && overCore(e.clientX, e.clientY);
+  canvas.classList.toggle('pointing', !!hover || coreHover);
 });
 canvas.addEventListener('pointerup', (e) => {
   canvas.classList.remove('dragging');
-  if (drag && !drag.moved) { const node = nodeAt(e.clientX, e.clientY); if (node) select(node); else closePanel(); }
+  if (drag && !drag.moved) { const node = nodeAt(e.clientX, e.clientY); if (node) select(node); else if (view === 'brain' && overCore(e.clientX, e.clientY)) openCore(); else closePanel(); }
   drag = null;
 });
-canvas.addEventListener('pointerleave', () => { hover = null; });
+canvas.addEventListener('pointerleave', () => { hover = null; hoverSpot = null; coreHover = false; });
 canvas.addEventListener('wheel', (e) => {
   e.preventDefault();
+  if (view === 'timeline') {                               // the timeline widens under the pointer and never moves up or down
+    const before = cam.tStretch, after = clamp(before * (e.deltaY < 0 ? 1.18 : 0.85), 1, 24), ox = e.clientX - cam.cx;
+    cam.tPanX = ox - (ox - cam.tPanX) * after / before; cam.tStretch = after; holdTimeline(); lastTouch = performance.now();
+    return;
+  }
   const before = cam.tZoom, after = clamp(before * (e.deltaY < 0 ? 1.12 : 0.89), 0.5, 5);
   // keep the point under the pointer where it is while zooming
   const ox = e.clientX - cam.cx, oy = e.clientY - (H / 2 + 22);
-  cam.tPanX = ox - (ox - cam.tPanX) * after / before; cam.tPanY = oy - (oy - cam.tPanY) * after / before;
+  if (view === 'brain') cam.tPanX = cam.tPanY = 0;        // the brain stays in the middle
+  else { cam.tPanX = ox - (ox - cam.tPanX) * after / before; cam.tPanY = oy - (oy - cam.tPanY) * after / before; }
   cam.tZoom = after; lastTouch = performance.now();
 }, { passive: false });
-canvas.addEventListener('dblclick', () => { cam.tZoom = 1; cam.tPanX = cam.tPanY = 0; cam.tRotX = view === 'brain' ? 0.1 : 0; userTurned = false; spin = 0; });
+canvas.addEventListener('dblclick', () => { cam.tZoom = cam.tStretch = 1; cam.tPanX = cam.tPanY = 0; cam.tRotX = view === 'brain' ? 0.1 : 0; userTurned = false; spin = 0; });
 
 /* ---------- memory text: a small, safe subset of markdown ---------- */
 function inline(text, into) {
@@ -651,7 +828,23 @@ function openPanel(...content) {
   document.body.classList.add('panel-open');
 }
 function closePanel() {
-  selected = null; $('panel').hidden = true; document.body.classList.remove('panel-open');
+  selected = null; coreOpen = false; $('panel').hidden = true; document.body.classList.remove('panel-open');
+}
+/* The hippocampus opened: the rest of the brain steps back and the panel says what is being remembered. */
+function openCore() {
+  selected = null; coreOpen = true;
+  const newest = [...nodes].sort((a, b) => (a.m.newest < b.m.newest ? 1 : -1)).slice(0, 5);
+  const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  const go = (text, name) => el('button', { className: 'btn', textContent: text, onclick: () => { closePanel(); setView(name); } });
+  openPanel(
+    el('h2', { textContent: 'Hippocampus' }),
+    el('p', { className: 'facts' }, el('span', { textContent: count(nodes.length, 'memory', 'memories') }), el('span', { textContent: count(data.sections.length, 'section', 'sections') })),
+    el('p', { className: 'lede', textContent: 'In a brain, the hippocampus is where new memories are filed. Here it is the hub: every memory is tied to it.' }),
+    ...related('Newest memories', newest),
+    el('h3', { className: 'sub', textContent: 'Waiting for you' }),
+    el('div', { className: 'actions' },
+      go(data.inbox.length ? `Inbox: ${count(data.inbox.length, 'suggestion', 'suggestions')}` : 'Inbox: nothing waiting', 'inbox'),
+      go(issueCount ? `Health: ${count(issueCount, 'thing', 'things')} to check` : 'Health: all clear', 'health')));
 }
 function related(title, list) {
   if (!list.length) return [];
@@ -664,7 +857,7 @@ function related(title, list) {
 }
 function select(node) {
   if (node !== selected) { ripple = { p: { ...node.targets.brain }, at: performance.now() }; bringToFront(node); }
-  selected = node;
+  selected = node; coreOpen = false;
   const m = node.m, dot = el('span', { className: 'dot' }); dot.style.background = node.color;
   const facts = el('p', { className: 'facts' },
     el('span', { className: 'sec' }, dot, m.section || 'Not in the index'),
@@ -850,10 +1043,10 @@ function setView(name) {
   canvas.style.pointerEvents = onStage ? 'auto' : 'none';
   hover = null;
   if (onStage) {
-    cam.tZoom = 1; cam.tPanX = cam.tPanY = 0;
+    cam.tZoom = cam.tStretch = 1; cam.tPanX = cam.tPanY = 0;
     cam.tRotX = name === 'brain' ? 0.1 : 0;
     cam.tRotY = name === 'brain' ? Math.PI : 0;
-    if (name === 'brain') { userTurned = false; born = performance.now() - 4000; }
+    if (name === 'brain') { userTurned = false; swayFrom = performance.now(); }
   }
   if (name === 'list') renderList();
   if (name === 'inbox') renderInbox();
@@ -928,6 +1121,7 @@ async function load() {
   $('demo').hidden = !data.demo;
   const r = data.review, issues = r.stale.length + r.not_in_index.length + r.index_points_to_missing.length + r.broken_links.length;
   $('tab-inbox').replaceChildren('Inbox', data.inbox.length ? el('span', { className: 'n', textContent: String(data.inbox.length) }) : '');
+  issueCount = issues;
   $('tab-health').replaceChildren('Health', issues ? el('span', { className: 'n', textContent: String(issues) }) : '');
   setViewQuiet();
   $('tour-open').hidden = !nodes.length;
@@ -969,6 +1163,7 @@ window.addEventListener('resize', resize);
 setInterval(() => { fetch('/api/ping').catch(() => {}); }, 30000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && data) load(); });
 resize();
-dust = makeBrain(170000);
 cam.cx = W / 2;
-load().then(() => { if (data) { born = performance.now(); requestAnimationFrame(frame); } });
+// the brain is built once its surface has arrived; the 3D drawing (brain3d.js) waits for the same moment
+window.brainReady = fetch('/brain.bin').then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null).then((scan) => { dust = makeBrain(300000, scan); makeCore(9000); });
+window.brainReady.then(load).then(() => { if (data) { born = swayFrom = performance.now(); requestAnimationFrame(frame); } });

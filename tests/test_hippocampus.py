@@ -268,7 +268,7 @@ class WebTests(Base):
         with urllib.request.urlopen(self.base + "/") as res:
             page = res.read().decode("utf-8")
         self.assertNotIn("https://", page)                       # no CDN: the page loads nothing from the internet
-        wanted = ["/app.js", "/brain3d.js", "/style.css", "/vendor/three.module.js", "/vendor/three.core.js",
+        wanted = ["/app.js", "/brain3d.js", "/brain.bin", "/style.css", "/vendor/three.module.js", "/vendor/three.core.js",
                   "/vendor/addons/postprocessing/EffectComposer.js", "/vendor/addons/postprocessing/UnrealBloomPass.js",
                   "/vendor/addons/shaders/CopyShader.js"]
         for path in wanted:

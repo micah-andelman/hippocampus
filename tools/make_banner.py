@@ -2,6 +2,7 @@
 
 The renders come from the demo (fictional data), drawn at 3200x1280 and 2560x1280 with the brain to the right.
 Needs Pillow, and the Bahnschrift and Sitka fonts that ship with Windows.
+The title is set in Sitka, like the name in the app; TITLE_AXES is its weight and optical size.
 
     python tools/make_banner.py banner-raw.png social-raw.png
 """
@@ -11,7 +12,8 @@ from PIL import Image, ImageDraw, ImageFont
 
 FONTS = Path("C:/Windows/Fonts")
 OUT = Path(__file__).resolve().parent.parent / "docs" / "brand"
-PAPER, FOG, COPPER = "#e9edf5", "#8e99ae", "#e0a15e"
+PAPER, FOG, COPPER = "#ece8df", "#99948b", "#d6ab62"
+TITLE_AXES = [27, 600]                                  # optical size, weight
 
 
 def face(name, size, axes=None):
@@ -27,7 +29,7 @@ def make(raw, name, size, left, title_size):
     scale = image.width / size[0]
     px = lambda v: round(v * scale)
     middle = image.height // 2
-    title = face("bahnschrift.ttf", px(title_size), [700, 80])
+    title = face("SitkaVF.ttf", px(title_size * 0.92), TITLE_AXES)
     line = face("SitkaVF.ttf", px(title_size * 0.30))
     small = face("bahnschrift.ttf", px(title_size * 0.205), [400, 96])
     x = px(left)

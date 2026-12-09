@@ -103,11 +103,13 @@ The **Tour** button at the top right brings it back.
 
 ![The brain view](docs/brain.jpg)
 
-**Brain.** Each section of your `MEMORY.md` gets a lobe. The bright points are
-your memories; the folded surface around them is only there to give them a
-place. Drag to turn it, scroll to zoom, and point at a section in the legend to
-light its lobe. Click a point to read the memory and follow its links; a memory
-on the far side turns to face you.
+**Brain.** Each section of your `MEMORY.md` gets a lobe. The coloured discs are
+your memories; the cloud of points around them is a real brain surface, there
+to give them a place. Drag to turn it, scroll to zoom, and point at a section
+in the legend to light its lobe. Click a disc to read the memory and follow its
+links; a memory on the far side turns to face you. The glowing shape in the
+middle is the hippocampus, which every memory is tied to: click it for a
+summary of the whole folder.
 
 ![A selected memory, its links and the detail panel](docs/detail.jpg)
 
@@ -116,7 +118,8 @@ on the far side turns to face you.
 ![The graph view](docs/graph.jpg)
 
 **Timeline.** One lane per section, placed by the latest date each memory
-mentions. A red ring marks a memory that may be out of date.
+mentions. A red ring marks a memory that may be out of date. Scroll to widen
+the timeline down to single days, and drag to slide along it.
 
 ![The timeline view](docs/timeline.jpg)
 
@@ -172,5 +175,10 @@ with its own code, and is not affiliated with mindcorpus or with Anthropic.
 
 The brain is drawn with [three.js](https://threejs.org/) (MIT), a copy of which
 is included in `hippocampus/vendor` with its license.
+
+The brain's shape is fsaverage5, the average cortical surface of 40 people's
+MRI scans, made by the [FreeSurfer](https://surfer.nmr.mgh.harvard.edu) project
+at the Martinos Center for Biomedical Imaging. See
+`hippocampus/vendor/NOTICE-brain.txt`.
 
 MIT licensed.

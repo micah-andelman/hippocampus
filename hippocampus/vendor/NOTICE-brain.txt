@@ -1,0 +1,10 @@
+The brain surface in ../brain.bin is "fsaverage5", the average cortical surface of 40 people's
+MRI scans, made by the FreeSurfer project (Laboratory for Computational Neuroimaging, Athinoula A.
+Martinos Center for Biomedical Imaging, Massachusetts General Hospital).
+
+  https://surfer.nmr.mgh.harvard.edu
+  License: https://surfer.nmr.mgh.harvard.edu/fswiki/FreeSurferSoftwareLicense
+
+It was converted from the copies the nilearn project ships (nilearn/datasets/data/fsaverage5,
+pial and sulc files for both hemispheres) with tools/make_brain.py: the points were rounded to
+16-bit steps and the groove depths to 8-bit ones. Nothing else was changed.
