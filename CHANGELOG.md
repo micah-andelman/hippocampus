@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Install guide: a prompt to paste into Claude Code that installs and sets everything up.
+
 ## 0.2.1
 
 The same as 0.2.0, which was tagged but never reached PyPI: its release check still expected the old tool name.

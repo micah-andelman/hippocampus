@@ -6,6 +6,26 @@ version is at the bottom.
 The whole thing takes about five minutes, most of it waiting for Python to
 install if you do not have it yet.
 
+## The easy way: let Claude do it
+
+If you already use Claude Code, you do not need the steps below. Open Claude
+Code, paste this, and press Enter:
+
+```
+Install Hippocampus (the hippocampus-memory package on PyPI) for me.
+Check that Python 3.10 or newer is installed, and tell me how to get it if not.
+Install the package with pipx if I have it, otherwise with
+"python -m pip install --user hippocampus-memory". Then run
+"python -m hippocampus setup --yes" and "python -m hippocampus doctor",
+and fix anything doctor reports. Finish by telling me how to open the app.
+```
+
+Claude asks before each command it runs; say yes. When it finishes there is a
+Hippocampus launcher on your desktop (or in your app menu on Linux). Start a
+new Claude Code session afterwards so it picks up the search tools.
+
+If you would rather do it yourself, or do not have Claude Code yet, carry on.
+
 ## What you need first
 
 **Python 3.10 or newer.** Hippocampus is written in Python and, once

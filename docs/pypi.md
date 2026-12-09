@@ -14,6 +14,19 @@ session, save new ones as you work, and find the ones that have gone stale.
 - A health report of memories that look out of date, overlap, or are never loaded.
 - Runs on the Python standard library alone: no other packages, no account, no network. The app's 3D drawing uses a bundled copy of three.js.
 
+The easy way: open Claude Code and paste this.
+
+```
+Install Hippocampus (the hippocampus-memory package on PyPI) for me.
+Check that Python 3.10 or newer is installed, and tell me how to get it if not.
+Install the package with pipx if I have it, otherwise with
+"python -m pip install --user hippocampus-memory". Then run
+"python -m hippocampus setup --yes" and "python -m hippocampus doctor",
+and fix anything doctor reports. Finish by telling me how to open the app.
+```
+
+Or by hand:
+
 ```
 pipx install hippocampus-memory
 hippocampus setup
