@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hippocampus</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<canvas id="stage" aria-hidden="true"></canvas>
+
+<header class="bar">
+  <div class="mark">Hippocampus<span class="demo" id="demo" hidden>demo data</span></div>
+  <nav class="views" role="tablist" aria-label="Ways to view your memories">
+    <button role="tab" data-view="brain" aria-selected="true">Brain</button>
+    <button role="tab" data-view="graph" aria-selected="false">Graph</button>
+    <button role="tab" data-view="timeline" aria-selected="false">Timeline</button>
+    <button role="tab" data-view="list" aria-selected="false">List</button>
+  </nav>
+  <label class="search">
+    <span class="sr">Search memories</span>
+    <input id="q" type="search" placeholder="Search memories. Enter also searches past sessions" autocomplete="off">
+    <span class="count" id="match-count" aria-live="polite"></span>
+  </label>
+  <label class="folder" id="folder-box" hidden>
+    <span class="sr">Memory folder</span>
+    <select id="folder" title="Memory folder"></select>
+  </label>
+  <nav class="views side" aria-label="Upkeep">
+    <button role="tab" data-view="inbox" aria-selected="false" id="tab-inbox">Inbox</button>
+    <button role="tab" data-view="health" aria-selected="false" id="tab-health">Health</button>
+  </nav>
+</header>
+
+<aside class="legend" id="legend" aria-label="Sections"></aside>
+<p class="hint" id="hint"></p>
+
+<main class="sheet" id="sheet" hidden></main>
+
+<aside class="panel" id="panel" hidden aria-label="Memory details">
+  <button class="close" id="panel-close" aria-label="Close details">Close</button>
+  <div id="panel-body"></div>
+</aside>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="/app.js"></script>
+</body>
+</html>

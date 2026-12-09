@@ -1,0 +1,215 @@
+"""Memory files: read them, queue proposed ones, approve or reject from the queue.
+
+Nothing here deletes a file. Rejected proposals and replaced memories are moved
+to holding folders under the data dir.
+"""
+import re
+import shutil
+from datetime import date, datetime
+from pathlib import Path
+
+from .config import Paths
+
+TYPES = ("user", "feedback", "project", "reference")
+_LINK = re.compile(r"\[\[([^\]|#]+)")
+
+
+def slugify(name: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+    if not slug:
+        raise ValueError("name must contain letters or digits")
+    return slug[:80]
+
+
+def parse_memory(path: Path) -> dict:
+    """Read one memory file. Frontmatter is simple `key: value` with one nested `metadata:` block."""
+    raw = path.read_text(encoding="utf-8", errors="replace")
+    meta, body = {}, raw
+    if raw.startswith("---"):
+        end = raw.find("\n---", 3)
+        if end != -1:
+            for line in raw[3:end].splitlines():
+                if ":" not in line:
+                    continue
+                key, _, value = line.strip().partition(":")
+                value = value.strip()
+                if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+                    value = value[1:-1]
+                if value:
+                    meta[key.strip()] = value
+            body = raw[end + 4:].lstrip("\n")
+    return {
+        "name": meta.get("name", path.stem),
+        "description": meta.get("description", ""),
+        "type": meta.get("type", ""),
+        "modified": meta.get("modified", ""),
+        "proposed": meta.get("proposed", ""),
+        "reason": meta.get("reason", ""),
+        "body": body,
+        "raw": raw,
+        "file": path.name,
+        "path": path,
+        "mtime": path.stat().st_mtime,
+        "links": sorted(set(m.strip() for m in _LINK.findall(body))),
+    }
+
+
+def list_memories(paths: Paths) -> list[dict]:
+    if not paths.memory_dir.is_dir():
+        return []
+    return [parse_memory(p) for p in sorted(paths.memory_dir.glob("*.md")) if p.name != "MEMORY.md"]
+
+
+def find_memory(paths: Paths, name: str) -> dict | None:
+    wanted = name.strip().removesuffix(".md").lower()
+    for mem in list_memories(paths):
+        if wanted in (mem["name"].lower(), mem["path"].stem.lower()):
+            return mem
+    return None
+
+
+def list_inbox(paths: Paths) -> list[dict]:
+    if not paths.inbox_dir.is_dir():
+        return []
+    items = []
+    for p in sorted(paths.inbox_dir.glob("*.md")):
+        item = parse_memory(p)
+        existing = find_memory(paths, item["name"])
+        item["replaces"] = existing["file"] if existing else ""
+        items.append(item)
+    return items
+
+
+def render(name: str, description: str, mem_type: str, body: str, extra: dict | None = None) -> str:
+    desc = description.replace('"', "'").replace("\n", " ").strip()
+    lines = ["---", f"name: {name}", f'description: "{desc}"', "metadata:", f"  type: {mem_type}"]
+    for key, value in (extra or {}).items():
+        if value:
+            clean = str(value).replace('"', "'").replace("\n", " ").strip()
+            lines.append(f'  {key}: "{clean}"')
+    lines += ["---", "", body.strip(), ""]
+    return "\n".join(lines)
+
+
+def propose(paths: Paths, name: str, description: str, mem_type: str, body: str, reason: str = "") -> Path:
+    """Queue a candidate memory for the user to approve. Never touches the live memory files."""
+    slug = slugify(name)
+    if mem_type not in TYPES:
+        raise ValueError(f"type must be one of {', '.join(TYPES)}")
+    if not description.strip() or not body.strip():
+        raise ValueError("description and body are required")
+    paths.inbox_dir.mkdir(parents=True, exist_ok=True)
+    target = paths.inbox_dir / f"{slug}.md"
+    text = render(slug, description, mem_type, body, {"proposed": date.today().isoformat(), "reason": reason})
+    target.write_text(text, encoding="utf-8")
+    return target
+
+
+# ---------- MEMORY.md index ----------
+
+def index_sections(paths: Paths) -> list[str]:
+    if not paths.index_file.exists():
+        return []
+    return [line[3:].strip() for line in paths.index_file.read_text(encoding="utf-8").splitlines()
+            if line.startswith("## ")]
+
+
+def index_map(paths: Paths) -> dict[str, dict]:
+    """For every file MEMORY.md points to: which section it is under and its display title."""
+    out, section = {}, ""
+    if not paths.index_file.exists():
+        return out
+    for line in paths.index_file.read_text(encoding="utf-8").splitlines():
+        if line.startswith("## "):
+            section = line[3:].strip()
+            continue
+        found = re.findall(r"\[([^\]]+)\]\(([^)]+\.md)\)", line)
+        group = ""
+        if len(found) > 1:                 # "- Robot (club): [a](a.md) · [b](b.md)" -> titles "Robot: a", "Robot: b"
+            group = re.split(r"[(:\[]", line.lstrip("- "), maxsplit=1)[0].strip()
+        for title, file_name in found:
+            title = title.strip()
+            out.setdefault(file_name, {"section": section, "title": f"{group}: {title}" if group else title})
+    return out
+
+
+def indexed_files(paths: Paths) -> set[str]:
+    if not paths.index_file.exists():
+        return set()
+    return set(re.findall(r"\]\(([^)]+\.md)\)", paths.index_file.read_text(encoding="utf-8")))
+
+
+def add_index_line(paths: Paths, section: str, title: str, file_name: str, hook: str) -> None:
+    """Add (or replace) the one-line pointer for a memory under a `## section` of MEMORY.md."""
+    hook = hook.replace("\n", " ").strip()
+    new_line = f"- [{title}]({file_name}) — {hook}"
+    lines = paths.index_file.read_text(encoding="utf-8").splitlines() if paths.index_file.exists() else []
+
+    for i, line in enumerate(lines):          # already indexed: refresh the hook in place
+        if line.startswith("- [") and f"]({file_name})" in line and line.count("](") == 1:
+            lines[i] = new_line
+            break
+    else:
+        if f"]({file_name})" in "\n".join(lines):   # indexed inside a grouped line: leave it alone
+            return
+        header = next((i for i, l in enumerate(lines) if l.strip() == f"## {section}"), None) if section else None
+        if not section:                      # a flat index with no sections: add to the end
+            lines.append(new_line)
+        elif header is None:
+            if lines and lines[-1].strip():
+                lines.append("")
+            lines += [f"## {section}", new_line]
+        else:
+            insert_at = header + 1
+            for j in range(header + 1, len(lines)):
+                if lines[j].startswith("## "):
+                    break
+                if lines[j].startswith("- "):
+                    insert_at = j + 1
+            lines.insert(insert_at, new_line)
+    paths.index_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def _title_from(name: str) -> str:
+    return name.replace("-", " ").strip().capitalize()
+
+
+def _stamp() -> str:
+    return datetime.now().strftime("%Y%m%d-%H%M%S")
+
+
+def approve(paths: Paths, name: str, section: str, text: str | None = None, title: str | None = None) -> Path:
+    """Move a queued proposal into the live memory folder and index it."""
+    slug = slugify(name)
+    source = paths.inbox_dir / f"{slug}.md"
+    if not source.exists():
+        raise FileNotFoundError(f"nothing queued under '{slug}'")
+    if text is not None and text.strip():
+        source.write_text(text, encoding="utf-8")
+    item = parse_memory(source)
+    if not item["description"]:
+        raise ValueError("the memory needs a description line before it can be approved")
+
+    existing = find_memory(paths, slug)
+    target = existing["path"] if existing else paths.memory_dir / f"{slug}.md"
+    if target.exists():                      # keep the old version in holding
+        paths.replaced_dir.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(target), str(paths.replaced_dir / f"{target.stem}.{_stamp()}.md"))
+
+    clean = render(item["name"], item["description"], item["type"] or "project", item["body"])
+    shutil.move(str(source), str(target))    # the proposal becomes the memory...
+    target.write_text(clean, encoding="utf-8")   # ...minus its queue-only fields
+    add_index_line(paths, section, title or _title_from(slug), target.name, item["description"])
+    return target
+
+
+def reject(paths: Paths, name: str) -> Path:
+    """Move a queued proposal to the rejected holding folder."""
+    slug = slugify(name)
+    source = paths.inbox_dir / f"{slug}.md"
+    if not source.exists():
+        raise FileNotFoundError(f"nothing queued under '{slug}'")
+    paths.rejected_dir.mkdir(parents=True, exist_ok=True)
+    target = paths.rejected_dir / f"{slug}.{_stamp()}.md"
+    shutil.move(str(source), str(target))
+    return target

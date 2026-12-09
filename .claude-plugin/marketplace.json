@@ -1,0 +1,13 @@
+{
+  "name": "hippocampus",
+  "owner": {
+    "name": "Micah Andelman"
+  },
+  "plugins": [
+    {
+      "name": "hippocampus",
+      "source": "./",
+      "description": "Search your Claude Code memories and past sessions, and queue new memories for your approval."
+    }
+  ]
+}
