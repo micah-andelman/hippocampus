@@ -137,6 +137,29 @@ class StoreTests(Base):
             store.edit(self.paths, "comms-style", "", "b")
         self.assertIn("blunt answers", (self.paths.memory_dir / "comms-style.md").read_text(encoding="utf-8"))
 
+    def test_create_writes_a_live_memory_and_indexes_it(self):
+        target = store.create(self.paths, "Coffee order", "", "user", "Oat flat white.\r\nNo sugar.", "Who Sam is")
+        self.assertEqual(target.name, "coffee-order.md")
+        mem = store.find_memory(self.paths, "coffee-order")
+        self.assertEqual(mem["description"], "Oat flat white.")           # the first line stands in for a description
+        self.assertIn("No sugar.", mem["body"])
+        lines = self.paths.index_file.read_text(encoding="utf-8").splitlines()
+        entry = next(i for i, l in enumerate(lines) if "(coffee-order.md)" in l)
+        self.assertTrue(lines.index("## Who Sam is") < entry < lines.index("## Projects"))
+        self.assertIn("[Coffee order]", lines[entry])
+        self.assertEqual(store.list_inbox(self.paths), [])
+
+    def test_create_never_replaces_a_memory_or_a_waiting_suggestion(self):
+        with self.assertRaises(ValueError):
+            store.create(self.paths, "Comms style", "d", "user", "b", "Who Sam is")
+        self.assertIn("blunt answers", (self.paths.memory_dir / "comms-style.md").read_text(encoding="utf-8"))
+        store.propose(self.paths, "gym-days", "lifts", "user", "Mon Wed Fri")
+        with self.assertRaises(ValueError):
+            store.create(self.paths, "Gym days", "d", "user", "b", "Who Sam is")
+        self.assertIn("Mon Wed Fri", (self.paths.inbox_dir / "gym-days.md").read_text(encoding="utf-8"))
+        with self.assertRaises(ValueError):
+            store.create(self.paths, "  ", "d", "user", "b", "Who Sam is")
+
     def test_reject_moves_to_holding(self):
         store.propose(self.paths, "wrong-guess", "a guess", "user", "Probably wrong.")
         moved = store.reject(self.paths, "wrong-guess")

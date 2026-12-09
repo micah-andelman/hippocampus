@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.4
+
+- Add a memory yourself: **+ New memory** in the top bar (or press N) opens a form for a title, the text, its kind and section, and an optional description (the first line of the text stands in when it is left empty). It goes live at once and gets its line in `MEMORY.md`, the same as one Claude saves. It never replaces an existing memory or a suggestion waiting in the inbox. The hosted demo lets visitors try it, in their own tab.
+
 ## 0.2.3
 
 - ChatGPT: setup can connect the tools to Codex (OpenAI's app and CLI) as well as, or instead of, Claude Code. It asks only when both are installed; `hippocampus setup --for claude|chatgpt|both` chooses directly, and `doctor` checks the Codex connection.

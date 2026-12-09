@@ -63,6 +63,22 @@ SHIM = r"""/* Hosted demo: there is no Hippocampus server behind this page, so i
         if (ask.title && m.title_editable) m.title = String(ask.title).replace(/[[\]\n]/g, '').trim().slice(0, 120) || m.title;
         return json({ ok: true, file: m.file, demo: true });
       }
+      if (url.pathname === '/api/create') {
+        const ask = JSON.parse(init.body || '{}');
+        const title = String(ask.title || '').replace(/[[\]\n]/g, '').trim().slice(0, 120);
+        const body = String(ask.body || '').replace(/\r\n/g, '\n').trim();
+        const name = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80);
+        if (!name) return json({ error: 'give the memory a title' }, 400);
+        if (!body) return json({ error: 'write what Claude should remember' }, 400);
+        if (state.memories.some((x) => x.name === name)) return json({ error: `there is already a memory called '${name}'. Open it and press Edit, or pick another title` }, 400);
+        const today = new Date().toISOString().slice(0, 10);
+        const names = new Map(state.memories.flatMap((x) => [[x.name, x.name], [x.stem, x.name]]));
+        state.memories.push({ name, file: `${name}.md`, stem: name, title, section: ask.section || state.sections[0] || '', indexed: true,
+          type: ask.type || 'project', description: String(ask.description || '').trim() || body.split('\n')[0].slice(0, 200),
+          body: body + '\n', links: [...new Set([...body.matchAll(/\[\[([^\]|#]+)/g)].map((k) => names.get(k[1].trim())).filter(Boolean))].sort(),
+          newest: today, age_days: 0, stale: '', mtime: Date.now() / 1000, title_editable: true });
+        return json({ ok: true, file: `${name}.md`, name, demo: true });
+      }
       return json({ error: 'This is a read-only demo. Install Hippocampus to approve and reject memories.' }, 403);
     }
     if (url.pathname === '/api/state') return json(state);

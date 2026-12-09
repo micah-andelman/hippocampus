@@ -191,6 +191,10 @@ def make_handler(holder: dict, seen: dict | None = None):
                     target = store.edit(paths, data["name"], data.get("description", ""), data.get("body", ""),
                                         data.get("title"), data.get("mtime"))
                     return self._send(200, {"ok": True, "file": target.name})
+                if self.path == "/api/create":
+                    target = store.create(paths, data.get("title", ""), data.get("description", ""),
+                                          data.get("type", ""), data.get("body", ""), data.get("section", ""))
+                    return self._send(200, {"ok": True, "file": target.name, "name": target.stem})
                 if self.path == "/api/reject":
                     target = store.reject(paths, data["name"])
                     return self._send(200, {"ok": True, "moved_to": str(target)})

@@ -987,6 +987,60 @@ function editMemory(node) {
     el('div', { className: 'actions' }, save, cancel, el('span', { className: 'facts', textContent: 'Ctrl+S saves · Esc cancels' })));
   grow(body); body.focus(); body.setSelectionRange(body.value.length, body.value.length);
 }
+/* Write a new memory by hand, for something to remember that never came up in a chat. It goes live at once. */
+const KINDS = [['user', 'About you'], ['feedback', 'How to work with you'], ['project', 'Project'], ['reference', 'Reference']];
+function sectionFor(kind, places) {
+  const word = { user: /who|about/i, feedback: /how|work/i, reference: /tool|setup|machine|reference/i, project: /project/i }[kind];
+  return word ? places.findIndex((name) => word.test(name)) : -1;
+}
+function newMemory() {
+  if (editing && editing.changed() && !confirmLeave()) return;
+  selected = null; coreOpen = false;
+  const title = el('input', { className: 'f-title', placeholder: 'e.g. Coffee order', maxLength: 120 });
+  const desc = el('input', { className: 'f-desc', placeholder: 'Optional. Left empty, the first line of the text is used', maxLength: 400 });
+  const body = el('textarea', { className: 'f-body', spellcheck: true, placeholder: 'What should Claude remember?' });
+  const kind = el('select', {}, ...KINDS.map(([value, label]) => el('option', { value, textContent: label })));
+  const places = data.index_sections || [];
+  const section = el('select', {}, ...places.map((name) => el('option', { textContent: name })));
+  let sectionTouched = false;
+  section.onchange = () => { sectionTouched = true; };
+  kind.onchange = () => { const at = sectionFor(kind.value, places); if (!sectionTouched && at >= 0) section.selectedIndex = at; };
+  kind.onchange();
+  const field = (label, input, hint) => el('label', { className: 'field' }, el('span', { textContent: label }), input,
+    hint ? el('small', { textContent: hint }) : null);
+  const save = el('button', { className: 'btn go', textContent: 'Save memory' });
+  const cancel = el('button', { className: 'btn', textContent: 'Cancel' });
+  const changed = () => !!(title.value.trim() || desc.value.trim() || body.value.trim());
+  editing = { changed };
+  cancel.onclick = () => { if (!changed() || confirmLeave()) { editing = null; closePanel(); } };
+  save.onclick = async () => {
+    if (!title.value.trim()) { toast('Give it a title first', true); return title.focus(); }
+    if (!body.value.trim()) { toast('Write what Claude should remember', true); return body.focus(); }
+    save.disabled = cancel.disabled = true; save.textContent = 'Saving';
+    try {
+      const out = await post('/api/create', { title: title.value, description: desc.value, type: kind.value,
+        section: places.length ? section.value : '', body: body.value });
+      editing = null; toast(out.demo ? 'Added in this demo only. Reload the page to start over' : `Added ${title.value.trim()}. Claude sees it from the next session`);
+      await load();
+      const fresh = byName.get(out.name); if (fresh) select(fresh);
+    } catch (err) { toast(err.message, true); save.disabled = cancel.disabled = false; save.textContent = 'Save memory'; }
+  };
+  body.addEventListener('input', () => grow(body));
+  for (const input of [title, desc, body]) input.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'Enter')) { e.preventDefault(); save.click(); }
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancel.click(); }
+  });
+  openPanel(
+    el('h2', { textContent: 'New memory' }),
+    el('p', { className: 'facts', textContent: 'Saved straight into your memory folder and listed in MEMORY.md, the same as one Claude saves.' }),
+    field('Title', title),
+    field('Text', body, 'Markdown. Link another memory with [[its-name]].'),
+    el('div', { className: 'field-row' }, field('Kind', kind), places.length ? field('Section', section) : null),
+    field('Description', desc, 'One line Claude reads when deciding whether this memory matters.'),
+    el('div', { className: 'actions' }, save, cancel, el('span', { className: 'facts', textContent: 'Ctrl+S saves · Esc cancels' })));
+  grow(body); title.focus();
+}
+$('new-memory').onclick = newMemory;
 function confirmLeave() { return window.confirm('Discard your changes to this memory?'); }
 $('panel-close').onclick = closePanel;
 
@@ -1379,6 +1433,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') { if (typing) document.activeElement.blur(); else closePanel(); }
   if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key === '/') { e.preventDefault(); $('q').focus(); }
+  if (e.key === 'n') { e.preventDefault(); newMemory(); }
   const quick = { 1: 'brain', 2: 'timeline', 3: 'list', 4: 'insights' }[e.key];
   if (quick) setView(quick);
 });

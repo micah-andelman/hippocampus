@@ -233,6 +233,12 @@ th:first-child { padding-left: 12px; }
 .welcome dl { display: grid; grid-template-columns: 90px 1fr; gap: 10px 16px; margin: 0; max-width: 70ch; }
 .welcome dt { font-weight: 600; }
 .welcome dd { margin: 0; color: var(--fog); }
+.add { background: none; border: 1px solid var(--copper); color: var(--copper); border-radius: 6px; padding: 4px 11px;
+  margin-bottom: 6px; cursor: pointer; font: inherit; font-weight: 600; white-space: nowrap; transition: background .15s, color .15s; }
+.add:hover { background: var(--copper); color: #1d1509; }
+.panel .field select { font: inherit; padding: 7px 9px; background: var(--deep); color: var(--paper); border: 1px solid var(--hair); border-radius: 6px; width: 100%; }
+.panel .field-row { display: flex; gap: 14px; }
+.panel .field-row .field { flex: 1; min-width: 0; }
 .help { background: none; border: 0; padding: 4px 0 10px; cursor: pointer; color: var(--fog); font-weight: 500; transition: color .15s; }
 .help:hover { color: var(--paper); }
 .tour { position: fixed; right: 22px; bottom: 52px; z-index: 8; width: min(430px, calc(100vw - 24px));
@@ -274,6 +280,7 @@ body[data-tour="tools"] .search input, body[data-tour="tools"] .views.side { out
 @media (max-width: 700px) {
   .mark { flex: 1 1 60%; }
   .help { order: 1; padding-bottom: 4px; }
+  .add { order: 1; margin-bottom: 0; }
   .quit { order: 2; }
   .views { order: 3; }
   .legend { max-width: 70vw; }

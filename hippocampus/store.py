@@ -268,6 +268,20 @@ def approve(paths: Paths, name: str, section: str, text: str | None = None, titl
     return target
 
 
+def create(paths: Paths, title: str, description: str, mem_type: str, body: str, section: str = "") -> Path:
+    """A memory the user writes themselves in the app: live at once, and never over an existing one."""
+    title = re.sub(r"[\[\]\n\r]", "", title).strip()[:120]
+    if not title:
+        raise ValueError("give the memory a title")
+    slug = slugify(title)
+    if find_memory(paths, slug) or (paths.memory_dir / f"{slug}.md").exists():
+        raise ValueError(f"there is already a memory called '{slug}'. Open it and press Edit, or pick another title")
+    if (paths.inbox_dir / f"{slug}.md").exists():
+        raise ValueError(f"a suggestion called '{slug}' is waiting in the inbox. Approve it there, or pick another title")
+    description = description.replace("\r", "").replace("\n", " ").strip() or body.strip().split("\n")[0][:200]
+    return save(paths, slug, description, mem_type, body.replace("\r\n", "\n"), section, title)
+
+
 def _set_description(raw: str, description: str) -> str:
     """Change only the description line of a memory's frontmatter; every other line stays as the user wrote it."""
     line = f'description: "{description}"'
