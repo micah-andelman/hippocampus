@@ -968,8 +968,8 @@ function editMemory(node) {
     if (!changed()) return stop();
     save.disabled = cancel.disabled = true; save.textContent = 'Saving';
     try {
-      await post('/api/edit', { name: m.name, title: m.title_editable ? title.value : null, description: desc.value, body: body.value, mtime: m.mtime });
-      editing = null; toast(`Saved ${m.title}. The old version is in holding`);
+      const out = await post('/api/edit', { name: m.name, title: m.title_editable ? title.value : null, description: desc.value, body: body.value, mtime: m.mtime });
+      editing = null; toast(out.demo ? 'Saved in this demo only. Reload the page to start over' : `Saved ${m.title}. The old version is in holding`);
       await load();
       const fresh = byName.get(m.name); if (fresh) select(fresh);
     } catch (err) { toast(err.message, true); save.disabled = cancel.disabled = false; save.textContent = 'Save'; }
