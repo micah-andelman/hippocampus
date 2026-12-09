@@ -892,7 +892,8 @@ function openPanel(...content) {
   document.body.classList.add('panel-open');
 }
 function closePanel() {
-  selected = null; coreOpen = false; $('panel').hidden = true; document.body.classList.remove('panel-open');
+  if (editing && editing.changed() && !confirmLeave()) return;
+  editing = null; selected = null; coreOpen = false; $('panel').hidden = true; document.body.classList.remove('panel-open');
 }
 /* The hippocampus opened: the rest of the brain steps back and the panel says what is being remembered. */
 function openCore() {
@@ -920,6 +921,8 @@ function related(title, list) {
   return [el('h3', { className: 'sub', textContent: title }), ul];
 }
 function select(node) {
+  if (editing && editing.changed() && !confirmLeave()) return;
+  editing = null;
   if (node !== selected) { ripple = { p: { ...node.targets.brain }, at: performance.now() }; bringToFront(node); }
   selected = node; coreOpen = false;
   const m = node.m, dot = el('span', { className: 'dot' }); dot.style.background = node.color;
@@ -928,17 +931,63 @@ function select(node) {
     el('span', { textContent: m.type || 'no type' }),
     el('span', { textContent: `Last dated ${niceDate(m.newest)}` }));
   const out = node.m.links.map((name) => byName.get(name)).filter(Boolean);
-  const open = el('a', { className: 'btn go', textContent: 'Open in Obsidian',
+  const edit = el('button', { className: 'btn go', textContent: 'Edit', title: 'Edit this memory here (or double-click the text)',
+    onclick: () => editMemory(node) });
+  const open = el('a', { className: 'btn', textContent: 'Open in Obsidian',
     href: `obsidian://open?vault=${encodeURIComponent(data.vault)}&file=${encodeURIComponent(m.stem)}` });
+  const text = el('div', { className: 'editable', title: 'Double-click to edit' },
+    m.description ? el('p', { className: 'lede', textContent: m.description }) : null, prose(m.body));
+  text.ondblclick = () => editMemory(node);
   openPanel(
     el('h2', { textContent: m.title }), facts,
     m.stale ? el('p', { className: 'warn', textContent: `May be out of date: ${m.stale}.` }) : null,
     m.indexed ? null : el('p', { className: 'warn', textContent: 'Not listed in MEMORY.md, so Claude never loads it.' }),
-    m.description ? el('p', { className: 'lede', textContent: m.description }) : null,
-    prose(m.body),
+    text,
     ...related('Links to', out), ...related('Linked from', node.back),
-    el('div', { className: 'actions' }, open, el('span', { className: 'facts', textContent: m.file })));
+    el('div', { className: 'actions' }, edit, open, el('span', { className: 'facts', textContent: m.file })));
 }
+
+/* Edit a memory in the panel. Only the description, the text and the title change; the old version is kept in holding. */
+let editing = null;
+function grow(area) { area.style.height = 'auto'; area.style.height = `${area.scrollHeight + 2}px`; }
+function editMemory(node) {
+  const m = node.m;
+  const title = el('input', { className: 'f-title', value: m.title, disabled: !m.title_editable,
+    title: m.title_editable ? '' : 'This title comes from a shared line in MEMORY.md; change it there' });
+  const desc = el('input', { className: 'f-desc', value: m.description, maxLength: 400 });
+  const body = el('textarea', { className: 'f-body', value: m.body.replace(/\s+$/, ''), spellcheck: true });
+  const field = (label, input, hint) => el('label', { className: 'field' }, el('span', { textContent: label }), input,
+    hint ? el('small', { textContent: hint }) : null);
+  const save = el('button', { className: 'btn go', textContent: 'Save' });
+  const cancel = el('button', { className: 'btn', textContent: 'Cancel' });
+  const changed = () => desc.value !== m.description || body.value !== m.body.replace(/\s+$/, '') || (m.title_editable && title.value !== m.title);
+  const stop = () => { editing = null; if (byName.get(m.name)) select(byName.get(m.name)); };
+  editing = { changed, save: () => save.click(), cancel: () => cancel.click() };
+  cancel.onclick = () => { if (!changed() || confirmLeave()) stop(); };
+  save.onclick = async () => {
+    if (!changed()) return stop();
+    save.disabled = cancel.disabled = true; save.textContent = 'Saving';
+    try {
+      const out = await post('/api/edit', { name: m.name, title: m.title_editable ? title.value : null, description: desc.value, body: body.value, mtime: m.mtime });
+      editing = null; toast(out.demo ? 'Saved in this demo only. Reload the page to start over' : `Saved ${m.title}. The old version is in holding`);
+      await load();
+      const fresh = byName.get(m.name); if (fresh) select(fresh);
+    } catch (err) { toast(err.message, true); save.disabled = cancel.disabled = false; save.textContent = 'Save'; }
+  };
+  body.addEventListener('input', () => grow(body));
+  for (const input of [title, desc, body]) input.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'Enter')) { e.preventDefault(); save.click(); }
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancel.click(); }
+  });
+  openPanel(
+    el('p', { className: 'facts', textContent: `Editing ${m.file}` }),
+    field('Title', title, m.title_editable ? '' : 'Set by a shared line in MEMORY.md, so change it there.'),
+    field('Description', desc, 'One line: what Claude sees when deciding whether this memory matters.'),
+    field('Text', body, 'Markdown. Link another memory with [[its-name]].'),
+    el('div', { className: 'actions' }, save, cancel, el('span', { className: 'facts', textContent: 'Ctrl+S saves · Esc cancels' })));
+  grow(body); body.focus(); body.setSelectionRange(body.value.length, body.value.length);
+}
+function confirmLeave() { return window.confirm('Discard your changes to this memory?'); }
 $('panel-close').onclick = closePanel;
 
 /* ---------- sheets ---------- */

@@ -54,6 +54,9 @@ def memory_cards(paths: Paths, report: dict) -> tuple[list[dict], list[str]]:
     stale = {s["name"]: s for s in report["stale"]}
     type_label = dict(TYPE_GROUPS)
     today = date.today()
+    # a title can be renamed from the app only where MEMORY.md gives the memory a line of its own
+    own_line = {f for line in store.read_index(paths).splitlines() if line.count("](") == 1
+                for f in re.findall(r"\]\(([^)]+\.md)\)", line)}
     cards = []
     for mem in memories:
         where = placed.get(mem["file"], {})
@@ -66,7 +69,8 @@ def memory_cards(paths: Paths, report: dict) -> tuple[list[dict], list[str]]:
             "name": mem["name"], "file": mem["file"], "stem": mem["path"].stem,
             "title": where.get("title") or mem["name"].replace("-", " ").replace("_", " ").capitalize(),
             "section": group, "indexed": mem["file"] in placed, "type": mem["type"],
-            "description": mem["description"], "body": mem["body"],
+            "description": mem["description"], "body": mem["body"], "mtime": mem["mtime"],
+            "title_editable": mem["file"] in own_line,
             "links": sorted({by_name[l] for l in mem["links"] if l in by_name and by_name[l] != mem["name"]}),
             "newest": newest.isoformat(), "age_days": (today - newest).days,
             "stale": stale.get(mem["name"], {}).get("why", ""),
@@ -182,6 +186,10 @@ def make_handler(holder: dict, seen: dict | None = None):
                 data = json.loads(self.rfile.read(length) or b"{}")
                 if self.path == "/api/approve":
                     target = store.approve(paths, data["name"], data.get("section", ""), data.get("text"))
+                    return self._send(200, {"ok": True, "file": target.name})
+                if self.path == "/api/edit":
+                    target = store.edit(paths, data["name"], data.get("description", ""), data.get("body", ""),
+                                        data.get("title"), data.get("mtime"))
                     return self._send(200, {"ok": True, "file": target.name})
                 if self.path == "/api/reject":
                     target = store.reject(paths, data["name"])

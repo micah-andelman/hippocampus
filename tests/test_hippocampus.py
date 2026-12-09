@@ -116,6 +116,27 @@ class StoreTests(Base):
         self.assertEqual(index_text.count("(comms-style.md)"), 1)
         self.assertIn("even more direct", index_text)
 
+    def test_edit_changes_text_keeps_frontmatter_and_old_version(self):
+        path = self.paths.memory_dir / "comms-style.md"
+        path.write_text(path.read_text(encoding="utf-8").replace("metadata:", "originSessionId: abc\nmetadata:"), encoding="utf-8")
+        store.edit(self.paths, "comms-style", 'say "no" plainly', "New body.\r\nSecond line.", title="Talking style")
+        saved = path.read_text(encoding="utf-8")
+        self.assertIn("originSessionId: abc", saved)
+        self.assertIn("  type: user", saved)
+        self.assertIn("description: \"say 'no' plainly\"", saved)
+        self.assertTrue(saved.endswith("\n\nNew body.\nSecond line.\n"))
+        self.assertNotIn("blunt answers", saved)
+        self.assertEqual(len(list(self.paths.replaced_dir.glob("comms-style.*.md"))), 1)
+        self.assertIn("- [Talking style](comms-style.md) — direct, lead with the risk", self.paths.index_file.read_text(encoding="utf-8"))
+
+    def test_edit_refuses_when_file_changed_on_disk(self):
+        mem = store.find_memory(self.paths, "comms-style")
+        with self.assertRaises(ValueError):
+            store.edit(self.paths, "comms-style", "d", "b", mtime=mem["mtime"] - 10)
+        with self.assertRaises(ValueError):
+            store.edit(self.paths, "comms-style", "", "b")
+        self.assertIn("blunt answers", (self.paths.memory_dir / "comms-style.md").read_text(encoding="utf-8"))
+
     def test_reject_moves_to_holding(self):
         store.propose(self.paths, "wrong-guess", "a guess", "user", "Probably wrong.")
         moved = store.reject(self.paths, "wrong-guess")

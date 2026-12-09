@@ -268,6 +268,73 @@ def approve(paths: Paths, name: str, section: str, text: str | None = None, titl
     return target
 
 
+def _set_description(raw: str, description: str) -> str:
+    """Change only the description line of a memory's frontmatter; every other line stays as the user wrote it."""
+    line = f'description: "{description}"'
+    if raw.startswith("---"):
+        end = raw.find("\n---", 3)
+        if end != -1:
+            head = raw[3:end].split("\n")
+            for i, old in enumerate(head):
+                if re.match(r"description\s*:", old):
+                    head[i] = line
+                    break
+            else:
+                at = next((i + 1 for i, old in enumerate(head) if re.match(r"name\s*:", old)), 1)
+                head.insert(at, line)
+            return "---" + "\n".join(head) + raw[end:]
+    return f"---\n{line}\n---\n\n{raw}"
+
+
+def edit(paths: Paths, name: str, description: str, body: str, title: str | None = None,
+         mtime: float | None = None) -> Path:
+    """Change a live memory in place: its description, its body and (when MEMORY.md has a plain line for it) its
+    title. The rest of the frontmatter is kept. The old version goes to the holding folder first. With `mtime`,
+    refuse if the file changed on disk since the page read it, so an edit made elsewhere is not overwritten."""
+    mem = find_memory(paths, name)
+    if mem is None:
+        raise FileNotFoundError(f"no memory called '{name}'")
+    target = mem["path"]
+    if not is_plain_file(target):
+        raise ValueError(f"'{target.name}' is a link; refusing to write through it")
+    if mtime is not None and abs(target.stat().st_mtime - float(mtime)) > 0.001:
+        raise ValueError("this memory changed on disk since you opened it; reload to see the new version")
+    description = description.replace('"', "'").replace("\r", "").replace("\n", " ").strip()[:MAX_LINE_CHARS]
+    body = body.replace("\r\n", "\n").strip()
+    if not description or not body:
+        raise ValueError("a memory needs a description and some text")
+    if len(body) > MAX_BODY_CHARS:
+        raise ValueError(f"the text is too long ({len(body)} characters; the limit is {MAX_BODY_CHARS})")
+
+    raw = mem["raw"].replace("\r\n", "\n")
+    end = raw.find("\n---", 3) if raw.startswith("---") else -1
+    head = raw[:end + 4] if end != -1 else ""
+    text = _set_description(head, description) + "\n\n" + body + "\n" if head else _set_description(body + "\n", description)
+
+    paths.replaced_dir.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(str(target), str(paths.replaced_dir / f"{target.stem}.{_stamp()}.md"))
+    target.write_text(text, encoding="utf-8")
+    if title is not None and title.strip():
+        rename_index_title(paths, target.name, title)
+    return target
+
+
+def rename_index_title(paths: Paths, file_name: str, title: str) -> bool:
+    """Change a memory's title in MEMORY.md, when it has a line of its own there. Grouped lines are left alone."""
+    title = re.sub(r"[\[\]\n\r]", "", title).strip()[:120]
+    if not title or not is_plain_file(paths.index_file):
+        return False
+    lines = read_index(paths).splitlines()
+    for i, line in enumerate(lines):
+        if line.count("](") == 1 and f"]({file_name})" in line:
+            new = re.sub(r"\[[^\]]*\]\(" + re.escape(file_name) + r"\)", lambda _: f"[{title}]({file_name})", line, count=1)
+            if new != line:
+                lines[i] = new
+                paths.index_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            return True
+    return False
+
+
 def reject(paths: Paths, name: str) -> Path:
     """Move a queued proposal to the rejected holding folder."""
     slug = slugify(name)

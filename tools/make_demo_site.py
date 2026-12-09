@@ -4,7 +4,7 @@
 
 The folder holds the page, its scripts, the brain surface with its licence files, and `state.json`: what the app's
 server would answer for the made-up person in `hippocampus/demo.py`. A small script, `demo-shim.js`, answers the
-page's requests from that file, so nothing runs behind it and nothing can be changed. Only the demo data goes in:
+page's requests from that file, so nothing runs behind it. Edits stay in the visitor's tab and a reload undoes them. Only the demo data goes in:
 this never reads a real memory folder.
 """
 import json
@@ -32,7 +32,7 @@ HEADERS = """/*
   Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'
 """
 
-SHIM = r"""/* Hosted demo: there is no Hippocampus server behind this page, so its requests are answered here. Read-only. */
+SHIM = r"""/* Hosted demo: there is no Hippocampus server behind this page, so its requests are answered here. Edits stay in this tab. */
 (() => {
   const real = window.fetch.bind(window);
   const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -47,9 +47,24 @@ SHIM = r"""/* Hosted demo: there is no Hippocampus server behind this page, so i
   window.fetch = async (input, init = {}) => {
     const url = new URL(typeof input === 'string' ? input : input.url, location.href);
     if (!url.pathname.startsWith('/api/')) return real(input, init);
-    if ((init.method || 'GET') !== 'GET') return json({ error: 'This is a read-only demo. Install Hippocampus to approve, reject and edit your own memories.' }, 403);
     if (url.pathname === '/api/ping') return json({ ok: true });
     state = state || await load();
+    if ((init.method || 'GET') !== 'GET') {
+      // editing works here, but only in this tab: nothing is sent anywhere, and a reload brings the demo back
+      if (url.pathname === '/api/edit') {
+        const ask = JSON.parse(init.body || '{}'), m = state.memories.find((x) => x.name === ask.name);
+        if (!m) return json({ error: 'no memory by that name' }, 400);
+        const desc = String(ask.description || '').replace(/"/g, "'").replace(/\s*\n\s*/g, ' ').trim().slice(0, 400);
+        const body = String(ask.body || '').replace(/\r\n/g, '\n').trim();
+        if (!desc || !body) return json({ error: 'a memory needs a description and some text' }, 400);
+        const names = new Map(state.memories.flatMap((x) => [[x.name, x.name], [x.stem, x.name]]));
+        Object.assign(m, { description: desc, body: body + '\n', mtime: Date.now() / 1000,
+          links: [...new Set([...body.matchAll(/\[\[([^\]|#]+)/g)].map((k) => names.get(k[1].trim())).filter((n) => n && n !== m.name))].sort() });
+        if (ask.title && m.title_editable) m.title = String(ask.title).replace(/[[\]\n]/g, '').trim().slice(0, 120) || m.title;
+        return json({ ok: true, file: m.file, demo: true });
+      }
+      return json({ error: 'This is a read-only demo. Install Hippocampus to approve and reject memories.' }, 403);
+    }
     if (url.pathname === '/api/state') return json(state);
     if (url.pathname === '/api/search') {
       const terms = (url.searchParams.get('q') || '').toLowerCase().split(/\s+/).filter(Boolean);
