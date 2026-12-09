@@ -28,6 +28,7 @@ STATIC = {
     "/style.css": ("style.css", "text/css"),
     "/brain3d.js": ("brain3d.js", "text/javascript"),
     "/brain.bin": ("brain.bin", "application/octet-stream"),
+    "/favicon.ico": ("icon.ico", "image/x-icon"),
 }
 HERE = Path(__file__).parent
 # the bundled three.js files: only what is actually in the folder can be asked for
@@ -106,7 +107,8 @@ def make_handler(holder: dict, seen: dict | None = None):
         def _send(self, status: int, body, content_type="application/json"):
             data = body if isinstance(body, bytes) else json.dumps(body, ensure_ascii=False).encode("utf-8")
             self.send_response(status)
-            self.send_header("Content-Type", f"{content_type}; charset=utf-8")
+            text = content_type.startswith("text/") or content_type == "application/json"
+            self.send_header("Content-Type", f"{content_type}; charset=utf-8" if text else content_type)
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
@@ -160,7 +162,8 @@ def make_handler(holder: dict, seen: dict | None = None):
                 db = index.connect(paths)
                 try:
                     index.refresh_memories(paths, db)
-                    found = search.search(db, query, "all", 10, vault=str(paths.memory_dir))
+                    # the page shows matched words in colour, so they are marked with characters no text contains
+                    found = search.search(db, query, "all", 10, vault=str(paths.memory_dir), marks=("\x02", "\x03"))
                     for hit in found["memories"]:
                         hit["name"] = search.memory_name(hit["ref"])
                     return self._send(200, found)
@@ -199,8 +202,12 @@ def make_handler(holder: dict, seen: dict | None = None):
     return Handler
 
 
+class Server(ThreadingHTTPServer):
+    request_queue_size = 64               # the page asks for a dozen files at once; the usual queue of 5 can turn some away
+
+
 def make_server(paths: Paths, port: int = 8377, seen: dict | None = None, demo: bool = False) -> ThreadingHTTPServer:
-    return ThreadingHTTPServer(("127.0.0.1", port), make_handler({"paths": paths, "demo": demo}, seen))
+    return Server(("127.0.0.1", port), make_handler({"paths": paths, "demo": demo}, seen))
 
 
 def _app_browser() -> str | None:
@@ -222,8 +229,8 @@ def fit_window(bar: int, edge: int = 0) -> bool:
     """Windows only: put the app's own window over everything above the taskbar, with its title bar off the top.
 
     `bar` is the title bar's height and `edge` the unseen resize border's width, in screen pixels, as the page
-    measured them. The window is found by its exact
-    title, which only the app's own window has (a browser tab's title also names the browser).
+    measured them. The window is found by its exact title, which only the app's own window has (a browser tab's
+    title also names the browser).
     """
     if sys.platform != "win32" or not 0 < bar <= 200 or not 0 <= edge <= 40:
         return False
@@ -265,8 +272,9 @@ def show(url: str, data_dir: Path, tab: bool = False) -> None:
     browser tab.
 
     The page draws its own close button there (it is told by the ?app in the address). On Windows the page then
-    asks for fit_window, which hides the title bar and leaves the taskbar showing; elsewhere it opens maximized. The window keeps its own small browser profile in the data folder, so it opens the same way
-    every time and carries none of your extensions. Without a browser that can do this, it opens as a tab.
+    asks for fit_window, which hides the title bar and leaves the taskbar showing; elsewhere it opens maximized.
+    The window keeps its own small browser profile in the data folder, so it opens the same way every time and
+    carries none of your extensions. Without a browser that can do this, it opens as a tab.
     """
     exe = None if tab else _app_browser()
     if exe:

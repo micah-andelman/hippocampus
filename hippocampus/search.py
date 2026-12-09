@@ -16,12 +16,13 @@ def _match(words: list[str], joiner: str) -> str:
     return joiner.join(f'"{w}"' for w in words)
 
 
-def _run(db, match: str, kind: str, limit: int, project: str, since: str, exact_project: str = "") -> list[dict]:
+def _run(db, match: str, kind: str, limit: int, project: str, since: str, exact_project: str = "",
+         marks: tuple[str, str] = ("[", "]")) -> list[dict]:
     table = "notes" if kind == "memory" else "fts"       # one table each, so no filter on kind is needed
     sql = (f"SELECT kind, ref, idx, role, ts, project, title, "
-           f"snippet({table}, 1, '[', ']', ' … ', 28), bm25({table}, 5.0, 1.0) AS score "
+           f"snippet({table}, 1, ?, ?, ' … ', 28), bm25({table}, 5.0, 1.0) AS score "
            f"FROM {table} WHERE {table} MATCH ?")
-    args = [match]
+    args = [*marks, match]
     if exact_project:
         sql += " AND project = ?"
         args.append(exact_project)
@@ -38,11 +39,12 @@ def _run(db, match: str, kind: str, limit: int, project: str, since: str, exact_
 
 
 def search(db, query: str, scope: str = "all", limit: int = 8, project: str = "", since: str = "",
-           vault: str = "") -> dict:
+           vault: str = "", marks: tuple[str, str] = ("[", "]")) -> dict:
     """Return {'memories': [...], 'sessions': [...]}.
 
     Tries to match every word first; if that finds too little, tops up with
-    results that match any of the words.
+    results that match any of the words. `marks` go either side of each matched
+    word in a snippet.
     """
     words = tokens(query)
     out = {"memories": [], "sessions": []}
@@ -57,11 +59,11 @@ def search(db, query: str, scope: str = "all", limit: int = 8, project: str = ""
         fetch = limit if kind == "memory" else limit * 6
         only = vault if kind == "memory" else ""
         hits = _run(db, _match(words, " AND "), kind, fetch,
-                    project if kind == "session" else "", since if kind == "session" else "", only)
+                    project if kind == "session" else "", since if kind == "session" else "", only, marks)
         if len(hits) < limit and len(words) > 1:
             seen = {(h["ref"], h["idx"]) for h in hits}
             extra = _run(db, _match(words, " OR "), kind, fetch,
-                         project if kind == "session" else "", since if kind == "session" else "", only)
+                         project if kind == "session" else "", since if kind == "session" else "", only, marks)
             hits += [h for h in extra if (h["ref"], h["idx"]) not in seen]
         if kind == "session":            # don't let one long session fill the whole list
             counts, spread, shown = {}, [], set()
