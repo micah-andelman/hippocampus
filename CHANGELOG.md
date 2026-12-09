@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.1
+
+The first version published to PyPI. Since 0.1.0 was tagged:
+
+- Fits narrow windows: the top bar, list, legend, timeline and detail panel no longer overflow or overlap on phones and small laptops.
+- Clearer empty states in the List and Health views.
+- Search results in the app highlight the matched words.
+- Serves a favicon, and the local server accepts more requests at once.
+- `tools/make_demo_site.py` writes the demo as a static site.
+
 ## 0.1.0
 
 First release.
