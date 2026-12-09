@@ -7,6 +7,7 @@
 </p>
 
 <p align="center">
+  <a href="https://hippocampus.meandelman.com/"><b>Try the live demo</b></a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="docs/install.md">Install guide</a> ·
   <a href="#the-views">The views</a> ·
@@ -19,6 +20,8 @@ Claude Code saves what it learns about you as small notes, then loads only a
 one-line index of them into each session. Over time the folder fills up and you
 lose track of what is in it, what has gone stale, and what Claude never loads
 at all. Hippocampus is an app and a set of tools for Claude that fix that.
+
+**[Try it in your browser](https://hippocampus.meandelman.com/)** on made-up demo data (a fictional grad student, read-only), before installing anything.
 
 - Shows every memory three ways: a brain, a timeline and a plain list, with an Insights page that adds them up.
 - Gives Claude a search over your memories and every past session, so "we decided this three weeks ago" is findable.
