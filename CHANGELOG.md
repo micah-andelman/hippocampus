@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1
+
+The same as 0.2.0, which was tagged but never reached PyPI: its release check still expected the old tool name.
+
 ## 0.2.0
 
 - Memories go straight in. The `memory_propose` tool is now `memory_save`: it writes the memory and its line in `MEMORY.md` (the old name still works). The approval inbox is opt-in with `hippocampus inbox on`, and the Inbox tab only shows while it is on or has something waiting.

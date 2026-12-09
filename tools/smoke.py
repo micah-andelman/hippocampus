@@ -19,6 +19,6 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
 replies = {m["id"]: m for m in (json.loads(line) for line in done.stdout.decode("utf-8").splitlines() if line.strip())}
 assert replies[1]["result"]["serverInfo"]["name"] == "hippocampus", done.stderr.decode(errors="replace")
 names = sorted(tool["name"] for tool in replies[2]["result"]["tools"])
-assert names == ["memory_propose", "memory_read", "memory_review", "memory_search", "session_read"], names
+assert names == ["memory_read", "memory_review", "memory_save", "memory_search", "session_read"], names
 assert "0 memories" in replies[3]["result"]["content"][0]["text"], replies[3]
 print("ok:", replies[1]["result"]["serverInfo"], names)

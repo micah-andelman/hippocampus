@@ -1,6 +1,6 @@
 {
   "name": "hippocampus",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Search your Claude Code memories and past sessions, and queue new memories for your approval.",
   "author": {
     "name": "Micah Andelman"
