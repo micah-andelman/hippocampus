@@ -6,11 +6,11 @@ computer, with nothing to sign up for.
 Claude Code saves what it learns about you as small notes, then loads only a
 one-line index of them into each session. Hippocampus is an app and a set of
 tools for Claude that let you see those notes, search them and every past
-session, approve new ones, and find the ones that have gone stale.
+session, save new ones as you work, and find the ones that have gone stale.
 
 - Your memories as a brain, a timeline and a list, plus an Insights page that adds them up.
 - A search tool for Claude over your memories and every past session.
-- An inbox: nothing Claude suggests becomes a memory until you approve it.
+- Claude saves what it learns straight into the folder; `/hippoignore` leaves a chat out, and an optional inbox holds each memory for your approval.
 - A health report of memories that look out of date, overlap, or are never loaded.
 - Runs on the Python standard library alone: no other packages, no account, no network. The app's 3D drawing uses a bundled copy of three.js.
 

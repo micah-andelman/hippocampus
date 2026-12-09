@@ -58,7 +58,7 @@ Search matches words, not meaning: try the distinctive words you would have
 used. Headless runs (`claude -p`) are not indexed. A session from the last few
 minutes may not be indexed yet; `hippocampus index` picks it up.
 
-**A memory I approved does not show up in Claude.**
+**A memory I saved or approved does not show up in Claude.**
 Claude Code reads `MEMORY.md` when a session starts. Start a new session.
 
 **The plugin's server will not start on Windows.**

@@ -154,7 +154,7 @@ def make_handler(holder: dict, seen: dict | None = None):
                 if holder.get("demo"):               # the demo lives in a temp folder; its path is noise
                     folders, shown_dir = [], "the demo folder"
                 return self._send(200, {
-                    "inbox": inbox, "sections": groups, "index_sections": store.index_sections(paths),
+                    "inbox": inbox, "inbox_on": store.inbox_on(paths), "sections": groups, "index_sections": store.index_sections(paths),
                     "review": report, "memories": cards, "memory_dir": shown_dir,
                     "vault": paths.memory_dir.name, "folders": folders, "demo": bool(holder.get("demo"))})
             if url.path == "/api/search":

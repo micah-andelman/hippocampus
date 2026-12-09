@@ -43,6 +43,10 @@ class Paths:
         return self.data_dir / "exclude.json"
 
     @property
+    def settings_file(self) -> Path:
+        return self.data_dir / "settings.json"
+
+    @property
     def rejected_dir(self) -> Path:
         return self.data_dir / "rejected"
 

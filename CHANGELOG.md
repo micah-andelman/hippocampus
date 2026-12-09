@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
+- Memories go straight in. The `memory_propose` tool is now `memory_save`: it writes the memory and its line in `MEMORY.md` (the old name still works). The approval inbox is opt-in with `hippocampus inbox on`, and the Inbox tab only shows while it is on or has something waiting.
 - `/hippoignore`: type it in a chat to keep that whole chat out of the search index and stop Claude saving memories from it. Setup installs it; the plugin has it as `/hippocampus:hippoignore`.
 - The brain view draws its own pointer with a mouse: a glowing dot whose ring snaps around a memory and fires on a click, and a curved two-way arrow while you turn the brain. Touch screens keep their own.
 

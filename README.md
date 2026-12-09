@@ -22,7 +22,7 @@ at all. Hippocampus is an app and a set of tools for Claude that fix that.
 
 - Shows every memory three ways: a brain, a timeline and a plain list, with an Insights page that adds them up.
 - Gives Claude a search over your memories and every past session, so "we decided this three weeks ago" is findable.
-- Holds memories Claude suggests in an inbox; nothing becomes a memory until you approve it.
+- Lets Claude save what it learns straight into the folder, with MEMORY.md kept in step. Type `/hippoignore` and a chat is left out entirely.
 - Reports memories that look out of date, overlap, or are never loaded.
 - Needs Python and nothing else: no other packages to install, no account, no network. The one library the app draws with, three.js, ships inside it.
 
@@ -78,7 +78,8 @@ Talk to Claude as usual. It now has these, and decides when to use them:
 | You say | What happens |
 |---|---|
 | "what did we decide about the housing?" | Claude searches your memories and past sessions |
-| "capture this session" | Claude suggests memories; they wait in the app's Inbox |
+| "remember that I…" | Claude saves it as a memory straight away |
+| "capture this session" | Claude looks back over the session and saves what is worth keeping |
 | `/hippoignore` | this chat is left out of the search index, and Claude saves nothing from it to memory |
 | "check my memory health" | Claude reads the health report and offers fixes |
 
@@ -92,6 +93,7 @@ The terminal is for setup and looking after it:
 | `hippocampus search <words>` | search from the terminal |
 | `hippocampus exclude <project>` | keep a project's sessions out of the search index |
 | `hippocampus forget <session id>` | remove one conversation from the index |
+| `hippocampus inbox on` / `off` | make saved memories wait for your approval, or not (off by default) |
 | `hippocampus demo` | the app on made-up data |
 
 Claude decides for itself when to search. In a test on the demo data, a fresh
@@ -133,9 +135,10 @@ link drawn as an arc, and the most connected and longest memories.
 
 ![The insights page](docs/insights.jpg)
 
-**Inbox.** What Claude has suggested, shown the way it will read once saved.
-Edit it, approve it or reject it; a rejected one is moved to a holding folder,
-never deleted.
+**Inbox (optional).** Memories go straight into the folder. If you would rather
+approve each one first, `hippocampus inbox on` makes them wait here, shown the
+way they will read once saved. Edit, approve or reject them; a rejected one is
+moved to a holding folder, never deleted.
 
 ![The inbox](docs/inbox.jpg)
 

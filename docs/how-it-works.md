@@ -2,11 +2,12 @@
 
 ```
 memory folder + session transcripts  ->  index (SQLite full-text search)  ->  tools for Claude + the app
-Claude  ->  memory_propose  ->  _inbox folder  ->  you approve  ->  memory folder + MEMORY.md
+Claude  ->  memory_save  ->  memory folder + MEMORY.md        (with the inbox on: _inbox folder -> you approve)
 ```
 
-Hippocampus reads files Claude Code already writes. It adds a search index, an
-approval step and a way to look at it all. It does not change how Claude Code
+Hippocampus reads files Claude Code already writes. It adds a search index, a
+save tool that keeps MEMORY.md in step, an optional approval step and a way to
+look at it all. It does not change how Claude Code
 saves or loads memories.
 
 ## What Claude Code keeps
@@ -71,16 +72,22 @@ messages.
 | `memory_search` | Ranked search over memories and past sessions, with snippets |
 | `memory_read` | One memory in full |
 | `session_read` | A past session around a search hit |
-| `memory_propose` | Queue a suggested memory for your approval |
+| `memory_save` | Save a memory and its line in MEMORY.md (or queue it, with the inbox on) |
 | `memory_review` | The health report |
 
 There are no hooks and nothing runs by itself. Claude calls these when it
 judges they will help, or when you ask.
 
-## The inbox
+## Saving, and the optional inbox
 
-`memory_propose` writes a file into `_inbox` inside the memory folder. It is not
-a memory yet and Claude Code does not load it. In the app you can edit the text,
+`memory_save` writes the memory file and adds its line to `MEMORY.md` under the
+section Claude names. Saving under an existing name replaces that memory and
+keeps the old version in `~/.hippocampus/replaced`. Typing `/hippoignore` in a
+chat tells Claude to save nothing from it.
+
+With `hippocampus inbox on`, `memory_save` instead writes a file into `_inbox`
+inside the memory folder. It is not a memory yet and Claude Code does not load
+it. In the app you can edit the text,
 choose the section and approve it, which moves it into the memory folder and
 adds its line to `MEMORY.md`, or reject it, which moves it to
 `~/.hippocampus/rejected`. A suggestion that replaces an existing memory keeps

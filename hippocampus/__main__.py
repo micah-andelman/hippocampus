@@ -34,7 +34,9 @@ def main(argv=None) -> int:
     p_search.add_argument("--scope", default="all", choices=["all", "memories", "sessions"])
     p_search.add_argument("--limit", type=int, default=8)
     sub.add_parser("review", help="print the memory health report")
-    sub.add_parser("inbox", help="list memories waiting for approval")
+    p_inbox = sub.add_parser("inbox", help="list memories waiting for approval, or turn the approval step on or off")
+    p_inbox.add_argument("switch", nargs="?", choices=("on", "off"),
+                         help="on: memories Claude saves wait for your approval; off (the default): they go straight in")
     sub.add_parser("where", help="show which memory folder is used and which others exist")
     p_exclude = sub.add_parser("exclude", help="keep a project's sessions out of the index (no argument: list)")
     p_exclude.add_argument("project", nargs="?", help="any part of the project's path, e.g. client-work")
@@ -98,8 +100,13 @@ def _run(args, paths) -> int:
     elif args.command == "review":
         print(review.format_review(review.review(paths)))
     elif args.command == "inbox":
+        if args.switch:
+            store.set_inbox(paths, args.switch == "on")
+            print("The inbox is on: memories Claude saves wait for your approval in the app." if args.switch == "on"
+                  else "The inbox is off: memories Claude saves go straight into the memory folder.")
+            return 0
         items = store.list_inbox(paths)
-        print(f"{len(items)} waiting")
+        print(f"{len(items)} waiting" + ("" if store.inbox_on(paths) else " (the inbox is off; `hippocampus inbox on` turns it on)"))
         for item in items:
             note = f" (replaces {item['replaces']})" if item["replaces"] else ""
             print(f"- {item['name']} [{item['type']}]{note}: {item['description']}")

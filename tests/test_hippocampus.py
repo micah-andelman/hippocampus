@@ -232,11 +232,37 @@ class ServerTests(Base):
         self.assertTrue(replies[3]["result"]["isError"])
         self.assertEqual(replies[4]["error"]["code"], -32601)
 
-    def test_propose_and_memory_tools(self):
+    def test_save_goes_straight_into_the_folder_and_index(self):
         tools = Tools(self.paths)
-        out = tools.call("memory_propose", {"name": "likes-tea", "description": "drinks tea", "type": "user",
-                                             "body": "He drinks tea.", "reason": "inferred"})
+        with self.assertRaises(ValueError) as err:            # a new memory needs a section
+            tools.call("memory_save", {"name": "likes-tea", "description": "drinks tea", "type": "user", "body": "Tea."})
+        self.assertIn("Who Sam is", str(err.exception))
+        out = tools.call("memory_save", {"name": "likes-tea", "description": "drinks tea", "type": "user",
+                                          "body": "Sam drinks tea.", "section": "Who Sam is"})
+        self.assertIn("Saved likes-tea.md", out)
+        self.assertIn("Sam drinks tea.", (self.paths.memory_dir / "likes-tea.md").read_text(encoding="utf-8"))
+        index_text = self.paths.index_file.read_text(encoding="utf-8")
+        self.assertLess(index_text.index("likes-tea.md"), index_text.index("## Projects"))
+        self.assertEqual(store.list_inbox(self.paths), [])
+        # the same name replaces it, keeps its place and title, and holds the old version
+        tools.call("memory_save", {"name": "comms-style", "description": "direct and short", "type": "user",
+                                   "body": "Sam wants short answers."})
+        self.assertIn("short answers", (self.paths.memory_dir / "comms-style.md").read_text(encoding="utf-8"))
+        self.assertIn("- [Comms style](comms-style.md) — direct and short", self.paths.index_file.read_text(encoding="utf-8"))
+        self.assertTrue(list(self.paths.replaced_dir.glob("comms-style.*.md")))
+
+    def test_with_the_inbox_on_a_save_waits_for_approval(self):
+        store.set_inbox(self.paths, True)
+        self.assertTrue(store.inbox_on(self.paths))
+        out = Tools(self.paths).call("memory_propose", {"name": "likes-tea", "description": "drinks tea",
+                                                          "type": "user", "body": "He drinks tea.", "reason": "inferred"})
         self.assertIn("1 waiting", out)
+        self.assertFalse((self.paths.memory_dir / "likes-tea.md").exists())
+        store.set_inbox(self.paths, False)
+        self.assertFalse(store.inbox_on(self.paths))
+
+    def test_memory_tools(self):
+        tools = Tools(self.paths)
         self.assertIn("blunt answers", tools.call("memory_read", {"name": "comms-style"}))
         with self.assertRaises(ValueError):
             tools.call("memory_read", {"name": "does-not-exist"})

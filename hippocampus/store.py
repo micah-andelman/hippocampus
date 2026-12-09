@@ -1,8 +1,9 @@
-"""Memory files: read them, queue proposed ones, approve or reject from the queue.
+"""Memory files: read them, save new ones, and (with the inbox turned on) queue, approve or reject them.
 
 Nothing here deletes a file. Rejected proposals and replaced memories are moved
 to holding folders under the data dir.
 """
+import json
 import re
 import shutil
 from datetime import date, datetime
@@ -103,6 +104,41 @@ def render(name: str, description: str, mem_type: str, body: str, extra: dict | 
             lines.append(f'  {key}: "{clean}"')
     lines += ["---", "", body.strip(), ""]
     return "\n".join(lines)
+
+
+def inbox_on(paths: Paths) -> bool:
+    """Whether memories Claude saves wait for approval. Off by default: they go straight into the folder."""
+    try:
+        return bool(json.loads(paths.settings_file.read_text(encoding="utf-8")).get("inbox", False))
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def set_inbox(paths: Paths, on: bool) -> None:
+    try:
+        settings = json.loads(paths.settings_file.read_text(encoding="utf-8"))
+        settings = settings if isinstance(settings, dict) else {}
+    except (OSError, ValueError):
+        settings = {}
+    settings["inbox"] = bool(on)
+    paths.data_dir.mkdir(parents=True, exist_ok=True)
+    paths.settings_file.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
+
+
+def save(paths: Paths, name: str, description: str, mem_type: str, body: str, section: str = "",
+         title: str = "") -> Path:
+    """Write a memory straight into the folder and MEMORY.md. A memory of the same name is replaced; the old
+    version is kept in the holding folder. A new memory needs one of MEMORY.md's sections (if it has any)."""
+    slug = slugify(name)
+    existing = find_memory(paths, slug)
+    placed = index_map(paths).get(existing["path"].name) if existing else None
+    sections = index_sections(paths)
+    if placed:
+        section = placed["section"]
+    elif sections and section.strip() not in sections:
+        raise ValueError("say which section of MEMORY.md it belongs under; the sections are: " + "; ".join(sections))
+    propose(paths, slug, description, mem_type, body)
+    return approve(paths, slug, section.strip(), title=title.strip() or (placed or {}).get("title") or None)
 
 
 def propose(paths: Paths, name: str, description: str, mem_type: str, body: str, reason: str = "") -> Path:

@@ -16,7 +16,7 @@ const TOUR = [
   { view: 'timeline', title: 'Timeline', text: 'Each memory is placed by the latest date it mentions. A red ring marks one that may be out of date.' },
   { view: 'list', title: 'List', text: 'Everything in one table. Click a column heading to sort by it.' },
   { view: 'insights', title: 'Insights', text: 'What the folder adds up to: where the memories sit, how recent they are, which ones tie the rest together and which take the most room.' },
-  { view: 'brain', point: 'tools', title: 'Search, Inbox and Health', text: 'Search filters as you type, and Enter also searches your past sessions. Click the glowing hippocampus for a summary of everything. Inbox holds what Claude has suggested until you approve it. Health lists what needs fixing.' },
+  { view: 'brain', point: 'tools', title: 'Search and Health', text: 'Search filters as you type, and Enter also searches your past sessions. Click the glowing hippocampus for a summary of everything. Health lists what needs fixing.' },
 ];
 let tourStep = -1, tourOffered = false;
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -907,7 +907,7 @@ function openCore() {
     ...related('Newest memories', newest),
     el('h3', { className: 'sub', textContent: 'Waiting for you' }),
     el('div', { className: 'actions' },
-      go(data.inbox.length ? `Inbox: ${count(data.inbox.length, 'suggestion', 'suggestions')}` : 'Inbox: nothing waiting', 'inbox'),
+      showInbox() ? go(data.inbox.length ? `Inbox: ${count(data.inbox.length, 'suggestion', 'suggestions')}` : 'Inbox: nothing waiting', 'inbox') : null,
       go(issueCount ? `Health: ${count(issueCount, 'thing', 'things')} to check` : 'Health: all clear', 'health')));
 }
 function related(title, list) {
@@ -991,6 +991,7 @@ async function post(path, body) {
   return out;
 }
 
+function showInbox() { return !!(data && (data.inbox_on || data.inbox.length)); }   // the approval step is opt-in
 function renderInbox() {
   const waiting = data.inbox.length;
   const col = el('div', { className: 'col' }, el('h1', { textContent: 'Inbox' }),
@@ -1368,6 +1369,8 @@ async function load() {
   $('demo').hidden = !data.demo;
   const r = data.review, issues = r.stale.length + r.not_in_index.length + r.index_points_to_missing.length + r.broken_links.length;
   $('tab-inbox').replaceChildren('Inbox', data.inbox.length ? el('span', { className: 'n', textContent: String(data.inbox.length) }) : '');
+  $('tab-inbox').hidden = !showInbox();
+  if (view === 'inbox' && !showInbox()) setView('brain');
   issueCount = issues;
   $('tab-health').replaceChildren('Health', issues ? el('span', { className: 'n', textContent: String(issues) }) : '');
   setViewQuiet();
@@ -1393,7 +1396,7 @@ function setViewQuiet() {
       el('p', { className: 'note', textContent: `Hippocampus is looking in ${data.memory_dir}, and it is empty. Claude Code writes memories there as you work. Three ways to get the first ones:` }),
       el('ol', {},
         way('Ask Claude to remember something.', 'In any Claude Code session, say "remember that I prefer short answers". It saves a memory, and the memory shows up here.'),
-        way('Capture a session.', 'When a session is ending, say "capture this session". Claude suggests memories, and they wait in the Inbox until you approve them.'),
+        way('Capture a session.', 'When a session is ending, say "capture this session". Claude saves what is worth keeping from it.'),
         way('Look around with made-up data.', 'Run "hippocampus demo" in a terminal to see every view filled in.')),
       (data.folders || []).length > 1 ? el('p', { className: 'note', textContent: 'Claude Code keeps memories per project. If yours are somewhere else, pick the folder from the menu at the top.' }) : null,
       el('h2', { textContent: 'What you will see once there are some' }),
