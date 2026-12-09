@@ -99,11 +99,10 @@ hippocampus ui
 
 Hippocampus opens in a window of its own, on the brain view. On Windows it fills
 the screen above the taskbar with no title bar; close it with the × at the top
-right. (It uses Chrome,
-Edge, Chromium or Brave for this; without one of them, or with `--tab`, it opens
-as a browser tab.) Click any bright point to read that
-memory. The tabs at the top switch between Brain, Timeline, List and Insights;
-Inbox and Health are on the right.
+right. (It uses Chrome, Edge, Chromium or Brave for this; without one of them,
+or with `--tab`, it opens as a browser tab.) Click any bright point to read
+that memory. The tabs at the top switch between Brain, Timeline, List and
+Insights; Inbox and Health are on the right.
 
 Then start a **new** Claude Code session (the tools load when a session starts)
 and ask it something only an old conversation would know, such as "what did we

@@ -77,5 +77,4 @@ lost; it is rebuilt from your files.
 
 Open an issue with the output of `hippocampus doctor` and what you did. Doctor
 prints folder paths and nothing from inside your files; change anything in the
-paths you would rather not share. Do not
-paste memory or session text.
+paths you would rather not share. Do not paste memory or session text.
