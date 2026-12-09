@@ -44,7 +44,8 @@ class SetupBase(Base):
         self.lines = []
         self.home = Path(self.tmp.name) / "claude-home"
         patches = [
-            mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(self.home)}),
+            mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(self.home),
+                                         "CODEX_HOME": str(Path(self.tmp.name) / "codex-home")}),
             mock.patch.object(setup.shutil, "which", lambda name: f"/fake/bin/{name}"),
             mock.patch.object(setup, "_port_state", lambda port=0: "free"),
             mock.patch.object(setup, "_server_answers", lambda: True),
@@ -182,6 +183,72 @@ class SetupTests(SetupBase):
             made = setup.make_launcher(command, desk)
         self.assertEqual(made.name, "Hippocampus.command")
         self.assertTrue(made.read_text(encoding="utf-8").startswith("#!/bin/sh\nexec "))
+
+
+class ChatGPTTests(SetupBase):
+    def run_setup(self, **kw):
+        with mock.patch.object(setup, "make_launcher", lambda: None):
+            return setup.setup(self.paths, yes=True, out=self.lines.append, runner=FakeClaude(), **kw)
+
+    def test_for_chatgpt_adds_codex_server_keeps_the_rest_and_a_backup(self):
+        config = setup.codex_config()
+        config.parent.mkdir(parents=True)
+        config.write_text('model = "x"\n\n[mcp_servers.other]\ncommand = "other"\n', encoding="utf-8")
+        self.run_setup(clients="chatgpt")
+        text = config.read_text(encoding="utf-8")
+        self.assertIn('model = "x"', text)
+        self.assertIn("[mcp_servers.other]", text)
+        self.assertIn("[mcp_servers.hippocampus]", text)
+        self.assertTrue(setup.is_this_copy(setup.codex_registered()))
+        self.assertTrue(config.with_name("config.toml.bak-hippocampus").is_file())
+        self.run_setup(clients="chatgpt")
+        self.assertEqual(config.read_text(encoding="utf-8"), text)
+        self.assertIn("Codex: already connected", self.text())
+
+    def test_another_copy_is_replaced_in_place_and_a_stranger_left_alone(self):
+        config = setup.codex_config()
+        config.parent.mkdir(parents=True)
+        config.write_text('[mcp_servers.hippocampus]\ncommand = "python"\nargs = ["/old/hippocampus/run.py", "serve"]\n'
+                          '[mcp_servers.hippocampus.env]\nX = "1"\n\n[after]\nkeep = true\n', encoding="utf-8")
+        self.run_setup(clients="both")
+        text = config.read_text(encoding="utf-8")
+        self.assertNotIn("/old/", text)
+        self.assertNotIn('X = "1"', text)
+        self.assertEqual(text.count("[mcp_servers.hippocampus]"), 1)
+        self.assertIn("[after]\nkeep = true", text)
+        config.write_text('[mcp_servers.hippocampus]\ncommand = "something-else"\n', encoding="utf-8")
+        self.run_setup(clients="chatgpt")
+        self.assertIn("left alone", self.text())
+        self.assertEqual(config.read_text(encoding="utf-8"), '[mcp_servers.hippocampus]\ncommand = "something-else"\n')
+
+    def test_with_only_codex_installed_it_is_connected_without_asking(self):
+        setup.codex_config().parent.mkdir(parents=True)
+        asker = setup.Asker(reader=lambda prompt: self.fail(f"asked: {prompt}"))
+        asker.auto = False
+        with mock.patch.object(setup.shutil, "which", lambda name: None), \
+                mock.patch.object(setup, "make_launcher", lambda: None), \
+                mock.patch.object(setup.Asker, "confirm", lambda self, q, default=True: False):
+            setup.setup(self.paths, out=self.lines.append, asker=asker)
+        self.assertIsNotNone(setup.codex_registered())
+
+    def test_both_installed_asks_once_and_yes_defaults_to_claude(self):
+        setup.codex_config().parent.mkdir(parents=True)
+        self.run_setup()
+        self.assertIsNone(setup.codex_registered())
+        self.assertIn("setup --for chatgpt", self.text())
+        asked = []
+        asker = setup.Asker(reader=lambda prompt: asked.append(prompt) or ("3" if "1)" in prompt else "n"))
+        asker.auto = False
+        with mock.patch.object(setup, "make_launcher", lambda: None):
+            setup.setup(self.paths, out=self.lines.append, asker=asker, runner=FakeClaude())
+        self.assertEqual(sum("1)" in p for p in asked), 1)
+        self.assertIsNotNone(setup.codex_registered())
+
+    def test_doctor_reports_codex_only_when_connected(self):
+        names = lambda: [name for _, name, _, _ in setup.checks(self.paths, runner=FakeClaude())]
+        self.assertNotIn("Codex", names())
+        setup.codex_connect()
+        self.assertIn("Codex", names())
 
 
 class DoctorTests(SetupBase):

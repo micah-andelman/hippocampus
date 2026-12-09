@@ -107,7 +107,7 @@ you can answer no to any question.
 | Step | What it does | What it changes |
 |---|---|---|
 | 1. Memory folder | Finds where Claude Code keeps your memories | Nothing |
-| 2. Search tools | Connects the tools to Claude Code for every project | Adds one entry to Claude Code's settings |
+| 2. Search tools | Connects the tools to Claude Code, ChatGPT (Codex) or both | Adds one entry to Claude Code's settings, and for ChatGPT one table to `~/.codex/config.toml` (the old file is kept beside it) |
 | 3. Index | Reads your past sessions so they can be searched | Creates `~/.hippocampus/index.db` |
 | 4. Optional | A desktop launcher, and one line for your `CLAUDE.md` | Only what you say yes to |
 
@@ -118,6 +118,13 @@ reads what changed.
 The `CLAUDE.md` line is: *Before saying you don't know something about me or my
 earlier work, search with memory_search.* Claude decides for itself when to
 search; this makes it search more readily. It is off unless you say yes.
+
+**ChatGPT.** Setup asks which assistant to connect only when both Claude Code and
+Codex are installed; with one of them, it connects that one. Codex (the app and
+the CLI) gets the tools from its config file. The ChatGPT website cannot reach
+tools on your computer, and ChatGPT's own chats are not indexed: the search
+covers your memories and your Claude Code sessions. To connect it later, run
+`hippocampus setup --for chatgpt`.
 
 Running setup again is safe. It skips what is already done.
 

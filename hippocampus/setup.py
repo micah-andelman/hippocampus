@@ -1,5 +1,7 @@
 """`hippocampus setup` connects everything in one go; `hippocampus doctor` checks it and says how to fix it."""
+import json
 import os
+import re
 import shlex
 import shutil
 import socket
@@ -12,6 +14,7 @@ from pathlib import Path
 
 from . import index, review, store
 from .config import Paths, claude_dir, discover_memory_dirs, setting_memory_dir
+from .store import is_plain_file
 
 PORT = 8377
 RULE = "Before saying you don't know something about me or my earlier work, search with memory_search."
@@ -99,6 +102,93 @@ def is_this_copy(current: str) -> bool:
 def show_command(parts: list[str]) -> str:
     """A command line that is safe to paste into this system's shell."""
     return subprocess.list2cmdline(parts) if sys.platform == "win32" else shlex.join(parts)
+
+
+# ---------- ChatGPT: Codex keeps its tool servers in ~/.codex/config.toml ----------
+
+CLIENTS = ("claude", "chatgpt", "both")
+
+
+def codex_config() -> Path:
+    return Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex") / "config.toml"
+
+
+def codex_present() -> bool:
+    return bool(shutil.which("codex")) or codex_config().parent.is_dir()
+
+
+def _codex_block(lines: list[str]) -> tuple[int, int] | None:
+    """Where `[mcp_servers.hippocampus]` and its sub-tables sit in the file, as (first line, line after)."""
+    start = next((i for i, l in enumerate(lines) if l.strip() == "[mcp_servers.hippocampus]"), None)
+    if start is None:
+        return None
+    end = start + 1
+    while end < len(lines):
+        head = lines[end].strip()
+        if head.startswith("[") and not head.startswith("[mcp_servers.hippocampus."):
+            break
+        end += 1
+    while end > start + 1 and not lines[end - 1].strip():      # leave the blank line before the next table
+        end -= 1
+    return start, end
+
+
+def codex_registered(config: Path | None = None) -> str | None:
+    """The command Codex has on file for Hippocampus, as one line of text, or None if it has none."""
+    config = config or codex_config()
+    if not is_plain_file(config):
+        return None
+    lines = config.read_text(encoding="utf-8", errors="replace").splitlines()
+    where = _codex_block(lines)
+    if where is None:
+        return None
+    words = []
+    for line in lines[where[0] + 1:where[1]]:
+        key, _, value = line.partition("=")
+        if key.strip() in ("command", "args"):
+            words += re.findall(r'"((?:[^"\\]|\\.)*)"|\'([^\']*)\'', value)
+    return " ".join((a or b).replace("\\\\", "\\") for a, b in words) or "(connected)"
+
+
+def codex_connect(config: Path | None = None) -> Path | None:
+    """Add (or point at this copy) the Hippocampus server in Codex's config. A backup of the file is kept
+    beside it. Returns the backup, or None when the file was new."""
+    config = config or codex_config()
+    if config.is_symlink():
+        raise ValueError(f"{config} is a link; refusing to write through it")
+    command = server_command()
+    toml = lambda text: json.dumps(text)                     # a JSON string is a valid TOML basic string
+    block = ["[mcp_servers.hippocampus]", f"command = {toml(command[0])}",
+             f"args = [{', '.join(toml(a) for a in command[1:])}]"]
+    backup = None
+    lines = []
+    if config.is_file():
+        text = config.read_text(encoding="utf-8")
+        backup = config.with_name(config.name + ".bak-hippocampus")
+        backup.write_text(text, encoding="utf-8")
+        lines = text.splitlines()
+    where = _codex_block(lines)
+    if where:
+        lines[where[0]:where[1]] = block
+    else:
+        if lines and lines[-1].strip():
+            lines.append("")
+        lines += block
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return backup
+
+
+def ask_clients(ask: "Asker", default: str) -> str:
+    if ask.auto:
+        return default
+    choice = {"claude": "1", "chatgpt": "2", "both": "3"}[default]
+    try:
+        answer = ask.reader(f"   Connect the tools to: 1) Claude Code  2) ChatGPT (Codex)  3) Both  [{choice}] ").strip().lower()
+    except EOFError:
+        return default
+    return {"1": "claude", "2": "chatgpt", "3": "both", "claude": "claude", "chatgpt": "chatgpt", "codex": "chatgpt",
+            "both": "both"}.get(answer, default)
 
 
 # ---------- setup ----------
@@ -240,7 +330,8 @@ def install_ignore_command(target: Path | None = None) -> str:
     return state
 
 
-def setup(paths: Paths, yes: bool = False, out=print, asker: Asker | None = None, runner=subprocess.run) -> int:
+def setup(paths: Paths, yes: bool = False, out=print, asker: Asker | None = None, runner=subprocess.run,
+          clients: str | None = None) -> int:
     ask = asker or Asker(yes)
     out("Hippocampus setup. Four steps; each one says what it will change before it does it.\n")
 
@@ -258,44 +349,68 @@ def setup(paths: Paths, yes: bool = False, out=print, asker: Asker | None = None
         out("   No memories yet. That is fine: Claude Code creates the folder the first time it saves one.")
         out("   To see the app with content now, run: hippocampus demo")
 
-    # 2. the tools
-    out("\n2. Connect the search tools to Claude Code")
-    wanted = server_command()
-    current = registered(runner)
-    if not shutil.which("claude"):
-        out("   The `claude` command was not found, so this step is skipped. Install Claude Code, then run")
-        out("   `hippocampus setup` again. The app itself works without it.")
-    elif current and is_this_copy(current):
-        out("   Already connected.")
-    elif current and not is_ours(current):
-        out("   Claude Code already has a different server named `hippocampus`. It is left alone.")
-        out("   To use this one instead: claude mcp remove --scope user hippocampus, then run setup again.")
-    elif ask.confirm("   Claude Code is connected to another copy of Hippocampus. Point it at this one?" if current else
-                     "   Add the tools for every project (claude mcp add --scope user hippocampus)?"):
-        before = registered_parts(runner) if current else []
-        if current:
-            claude("mcp", "remove", "--scope", "user", "hippocampus", runner=runner)
-        code, text = claude("mcp", "add", "--scope", "user", "hippocampus", "--", *wanted, runner=runner)
-        if code == 0:
-            out("   Connected. New Claude Code sessions will have them.")
+    # 2. the tools: ask only when both assistants are installed; otherwise connect the one that is
+    has_claude, has_codex = bool(shutil.which("claude")), codex_present()
+    if clients is None:
+        if has_claude and has_codex:
+            clients = ask_clients(ask, "claude")
         else:
-            out(f"   That did not work: {text.strip()[:300]}")
-            if current:                                  # put back what was there
-                back, _ = claude("mcp", "add", "--scope", "user", "hippocampus", "--", *before, runner=runner) if before else (1, "")
-                out(f"   The earlier connection was put back. Check it with `claude mcp get hippocampus`; it was: {current}"
-                    if back == 0 else f"   The earlier connection could not be put back. It was: {current}")
-            out("   Run `hippocampus doctor` for the command to try by hand.")
-    else:
-        out("   Skipped.")
-    if shutil.which("claude"):
-        target = claude_dir() / "skills" / "hippoignore" / "SKILL.md"
-        state = install_ignore_command()
-        out({"added": f"   Added the /hippoignore command ({target}). Type it in a chat to keep that chat out of",
-             "updated": f"   Updated the /hippoignore command ({target}). Type it in a chat to keep that chat out of",
-             "current": "   The /hippoignore command is installed. Type it in a chat to keep that chat out of",
-             "theirs": f"   You already have a different skill called hippoignore ({target}); it is left alone."}[state])
-        if state != "theirs":
-            out("   the search index and stop Claude saving memories from it.")
+            clients = "chatgpt" if has_codex and not has_claude else "claude"
+    names = {"claude": "Claude Code", "chatgpt": "ChatGPT (Codex)", "both": "Claude Code and ChatGPT (Codex)"}
+    out(f"\n2. Connect the search tools to {names[clients]}")
+    wanted = server_command()
+    if clients in ("claude", "both"):
+        current = registered(runner)
+        if not shutil.which("claude"):
+            out("   The `claude` command was not found, so this step is skipped. Install Claude Code, then run")
+            out("   `hippocampus setup` again. The app itself works without it.")
+        elif current and is_this_copy(current):
+            out("   Already connected.")
+        elif current and not is_ours(current):
+            out("   Claude Code already has a different server named `hippocampus`. It is left alone.")
+            out("   To use this one instead: claude mcp remove --scope user hippocampus, then run setup again.")
+        elif ask.confirm("   Claude Code is connected to another copy of Hippocampus. Point it at this one?" if current else
+                         "   Add the tools for every project (claude mcp add --scope user hippocampus)?"):
+            before = registered_parts(runner) if current else []
+            if current:
+                claude("mcp", "remove", "--scope", "user", "hippocampus", runner=runner)
+            code, text = claude("mcp", "add", "--scope", "user", "hippocampus", "--", *wanted, runner=runner)
+            if code == 0:
+                out("   Connected. New Claude Code sessions will have them.")
+            else:
+                out(f"   That did not work: {text.strip()[:300]}")
+                if current:                                  # put back what was there
+                    back, _ = claude("mcp", "add", "--scope", "user", "hippocampus", "--", *before, runner=runner) if before else (1, "")
+                    out(f"   The earlier connection was put back. Check it with `claude mcp get hippocampus`; it was: {current}"
+                        if back == 0 else f"   The earlier connection could not be put back. It was: {current}")
+                out("   Run `hippocampus doctor` for the command to try by hand.")
+        else:
+            out("   Skipped.")
+        if shutil.which("claude"):
+            target = claude_dir() / "skills" / "hippoignore" / "SKILL.md"
+            state = install_ignore_command()
+            out({"added": f"   Added the /hippoignore command ({target}). Type it in a chat to keep that chat out of",
+                 "updated": f"   Updated the /hippoignore command ({target}). Type it in a chat to keep that chat out of",
+                 "current": "   The /hippoignore command is installed. Type it in a chat to keep that chat out of",
+                 "theirs": f"   You already have a different skill called hippoignore ({target}); it is left alone."}[state])
+            if state != "theirs":
+                out("   the search index and stop Claude saving memories from it.")
+
+    if clients in ("chatgpt", "both"):
+        current = codex_registered()
+        if current and is_this_copy(current):
+            out("   Codex: already connected.")
+        elif current and not is_ours(current):
+            out(f"   Codex already has a different server named `hippocampus` in {codex_config()}. It is left alone.")
+        else:
+            try:
+                backup = codex_connect()
+                out(f"   Codex: connected in {codex_config()}" + (f" (old copy kept as {backup.name})." if backup else "."))
+                out("   New Codex sessions have the tools. The ChatGPT website cannot reach tools on your computer.")
+            except (OSError, ValueError) as exc:
+                out(f"   Could not write {codex_config()}: {exc}")
+    elif has_codex:
+        out("   You also have Codex. To use these tools from ChatGPT too: hippocampus setup --for chatgpt")
 
     # 3. the index
     out("\n3. Index your past sessions so they can be searched")
@@ -317,7 +432,7 @@ def setup(paths: Paths, yes: bool = False, out=print, asker: Asker | None = None
     if ask.confirm("   Put a Hippocampus launcher on your desktop (or in your app menu on Linux)?"):
         made = make_launcher()
         out(f"   Created {made}" if made else "   Could not create it. Start the app with: hippocampus ui")
-    if shutil.which("claude") and ask.confirm(
+    if clients != "chatgpt" and shutil.which("claude") and ask.confirm(
             "   Add one line to your CLAUDE.md telling Claude to search before saying it does not know?", default=False):
         out(f"   Added to {claude_dir() / 'CLAUDE.md'}" if add_rule() else "   It was already there.")
 
@@ -413,6 +528,16 @@ def checks(paths: Paths, runner=subprocess.run) -> list[tuple[str, str, str, str
                     "Run `hippocampus serve` in a terminal to see the error (Ctrl+C to stop).")
             else:
                 add("ok", "Search tools", "connected, and the server starts")
+
+    codex = codex_registered()
+    if codex is not None:
+        if not is_ours(codex):
+            add("warn", "Codex", f"has a server named `hippocampus` that is not this program ({codex_config()})")
+        elif not is_this_copy(codex):
+            add("warn", "Codex", "connected to a different copy of Hippocampus",
+                "Run `hippocampus setup --for chatgpt` to point it at this one.")
+        else:
+            add("ok", "Codex", f"connected ({codex_config()})")
 
     try:
         excluded = index.load_exclusions(paths)

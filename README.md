@@ -58,7 +58,9 @@ and open a new terminal. Plain `pip install hippocampus-memory` works too.
 
 Setup takes about a minute. It finds your memory folder, connects the tools to
 Claude Code, indexes your past sessions and offers a desktop launcher, and it
-says what each step will change before it does it. New to the terminal?
+says what each step will change before it does it. Use ChatGPT too? If Codex is
+installed, setup asks whether to connect Claude Code, ChatGPT (Codex) or both;
+`hippocampus setup --for chatgpt` does it directly. New to the terminal?
 [`docs/install.md`](docs/install.md) walks through every step.
 
 <details>
@@ -106,7 +108,7 @@ The terminal is for setup and looking after it:
 | Command | What it does |
 |---|---|
 | `hippocampus ui` | open the app |
-| `hippocampus setup` | connect or reconnect everything; safe to run again |
+| `hippocampus setup` | connect or reconnect everything; safe to run again (`--for claude`, `chatgpt` or `both`) |
 | `hippocampus doctor` | check each part and say how to fix what is broken |
 | `hippocampus search <words>` | search from the terminal |
 | `hippocampus exclude <project>` | keep a project's sessions out of the search index |

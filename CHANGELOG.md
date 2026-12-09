@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.3
+
+- ChatGPT: setup can connect the tools to Codex (OpenAI's app and CLI) as well as, or instead of, Claude Code. It asks only when both are installed; `hippocampus setup --for claude|chatgpt|both` chooses directly, and `doctor` checks the Codex connection.
+
 ## 0.2.2
 
 - Edit memories in the app. Press Edit in a memory's panel, or double-click its text, to change its title, description and text. Ctrl+S saves and Esc cancels. The rest of the file's frontmatter is kept, the old version goes to the holding folder, and a save is refused if the file changed on disk since you opened it. A title shared with other memories on one line of `MEMORY.md` is changed there instead.
