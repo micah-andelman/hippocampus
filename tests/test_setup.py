@@ -152,6 +152,21 @@ class SetupTests(SetupBase):
         self.assertTrue(setup.add_rule())
         self.assertTrue(target.read_text(encoding="utf-8").startswith("# Mine\n- be brief\n\n- Before"))
 
+    def test_hippoignore_command_is_installed_once_and_never_over_someone_elses(self):
+        target = self.home / "skills" / "hippoignore" / "SKILL.md"
+        self.assertEqual(setup.install_ignore_command(), "added")
+        self.assertIn("disable-model-invocation: true", target.read_text(encoding="utf-8"))
+        self.assertEqual(setup.install_ignore_command(), "current")
+        target.write_text("Hippocampus, older wording", encoding="utf-8")
+        self.assertEqual(setup.install_ignore_command(), "updated")
+        target.write_text("my own skill", encoding="utf-8")
+        self.assertEqual(setup.install_ignore_command(), "theirs")
+        self.assertEqual(target.read_text(encoding="utf-8"), "my own skill")
+
+    def test_plugin_and_package_carry_the_same_hippoignore_skill(self):
+        plugin = Path(__file__).resolve().parents[1] / "skills" / "hippoignore" / "SKILL.md"
+        self.assertEqual(plugin.read_bytes(), setup.IGNORE_SKILL.read_bytes())
+
     def test_launcher_file_on_linux_and_mac(self):
         desk = Path(self.tmp.name) / "desk"
         desk.mkdir()

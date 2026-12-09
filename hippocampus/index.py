@@ -18,6 +18,10 @@ _REMINDER = re.compile(r"<system-reminder>.*?</system-reminder>", re.S)
 # cheap pre-filter so the huge non-message lines are never JSON-parsed
 _MESSAGE_MARKS = ('"type":"user"', '"type":"assistant"', '"type": "user"', '"type": "assistant"')
 _NOISE_PREFIXES = ("<local-command", "<command-name>", "<task-notification>", "Caveat:")
+# Typing /hippoignore (or the plugin's /hippocampus:hippoignore) keeps the whole conversation out of the index.
+# Claude Code records a typed command as a user message that starts with this tag, so the marker stays in the
+# transcript: the rule holds for what came before the command, what comes after, and every later refresh.
+_IGNORE_COMMAND = re.compile(r"\s*<command-name>/(?:hippocampus:)?hippoignore</command-name>")
 
 
 def connect(paths: Paths) -> sqlite3.Connection:
@@ -181,6 +185,20 @@ def _clean(text: str) -> str:
     return text
 
 
+def _asks_to_be_left_out(record: dict) -> bool:
+    """True for the user's own /hippoignore command (not a mention of it in a reply, a tool result or a paste)."""
+    if record.get("type") != "user":
+        return False
+    content = (record.get("message") or {}).get("content")
+    if isinstance(content, str):
+        texts = [content]
+    elif isinstance(content, list):
+        texts = [b.get("text", "") for b in content if isinstance(b, dict) and b.get("type") == "text"]
+    else:
+        return False
+    return any(_IGNORE_COMMAND.match(t) for t in texts)
+
+
 def _message_text(record: dict) -> str:
     """The human-readable text of a transcript record (tool calls and tool results are skipped)."""
     content = (record.get("message") or {}).get("content")
@@ -231,6 +249,9 @@ def read_session(path: Path) -> dict:
             if kind == "ai-title":
                 title = record.get("aiTitle") or title
                 continue
+            if _asks_to_be_left_out(record):
+                skip = True
+                break
             if kind not in ("user", "assistant") or record.get("isMeta") or record.get("isSidechain"):
                 continue
             if record.get("entrypoint") in SKIP_ENTRYPOINTS:

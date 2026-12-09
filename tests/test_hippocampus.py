@@ -159,6 +159,35 @@ class SearchTests(Base):
         again = index.refresh_sessions(self.paths, self.db)
         self.assertEqual(again["files_indexed"], 0)
 
+    def _chat(self, name, *lines):
+        path = self.paths.projects_dir / "-home-sam-code-website" / f"{name}.jsonl"
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        index.refresh_sessions(self.paths, self.db)
+        return path
+
+    def test_hippoignore_leaves_the_whole_chat_out(self):
+        typed = "<command-name>/hippoignore</command-name>\n            <command-message>hippoignore</command-message>"
+        self._chat("sess-quiet", record("user", "the walrus budget is private"),
+                   record("user", [{"type": "text", "text": typed}]),
+                   record("assistant", "Left out. The narwhal plan stays here too."))
+        self.assertEqual(search.search(self.db, "walrus", "sessions")["sessions"], [])
+        self.assertEqual(search.search(self.db, "narwhal", "sessions")["sessions"], [])
+
+    def test_hippoignore_from_the_plugin_and_after_indexing(self):
+        path = self._chat("sess-late", record("user", "the walrus budget is private"))
+        self.assertTrue(search.search(self.db, "walrus", "sessions")["sessions"])
+        with open(path, "a", encoding="utf-8") as out:          # the command comes later in the same chat
+            out.write(record("user", "<command-name>/hippocampus:hippoignore</command-name>") + "\n")
+        index.refresh_sessions(self.paths, self.db)
+        self.assertEqual(search.search(self.db, "walrus", "sessions")["sessions"], [])
+
+    def test_mentioning_hippoignore_does_not_leave_a_chat_out(self):
+        tag = "<command-name>/hippoignore</command-name>"
+        self._chat("sess-talk", record("user", f"what does {tag} do? walrus"),
+                   record("assistant", f"{tag} keeps a chat out"),
+                   record("user", [{"type": "tool_result", "content": tag}]))
+        self.assertTrue(search.search(self.db, "walrus", "sessions")["sessions"])
+
     def test_session_excerpt(self):
         rows = search.session_excerpt(self.db, "sess-1", 0, 3)
         self.assertEqual([r["role"] for r in rows], ["user", "assistant"])

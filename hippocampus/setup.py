@@ -221,6 +221,25 @@ def add_rule(target: Path | None = None) -> bool:
     return True
 
 
+IGNORE_SKILL = Path(__file__).with_name("skills") / "hippoignore" / "SKILL.md"
+
+
+def install_ignore_command(target: Path | None = None) -> str:
+    """Install /hippoignore as a personal Claude Code skill. Returns 'added', 'updated', 'current' or 'theirs'."""
+    target = target or claude_dir() / "skills" / "hippoignore" / "SKILL.md"
+    wanted = IGNORE_SKILL.read_text(encoding="utf-8")
+    if target.is_file():
+        existing = target.read_text(encoding="utf-8", errors="replace")
+        if existing == wanted:
+            return "current"
+        if "Hippocampus" not in existing:              # someone else's skill by that name: leave it alone
+            return "theirs"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    state = "updated" if target.is_file() else "added"
+    target.write_text(wanted, encoding="utf-8")
+    return state
+
+
 def setup(paths: Paths, yes: bool = False, out=print, asker: Asker | None = None, runner=subprocess.run) -> int:
     ask = asker or Asker(yes)
     out("Hippocampus setup. Four steps; each one says what it will change before it does it.\n")
@@ -268,6 +287,15 @@ def setup(paths: Paths, yes: bool = False, out=print, asker: Asker | None = None
             out("   Run `hippocampus doctor` for the command to try by hand.")
     else:
         out("   Skipped.")
+    if shutil.which("claude"):
+        target = claude_dir() / "skills" / "hippoignore" / "SKILL.md"
+        state = install_ignore_command()
+        out({"added": f"   Added the /hippoignore command ({target}). Type it in a chat to keep that chat out of",
+             "updated": f"   Updated the /hippoignore command ({target}). Type it in a chat to keep that chat out of",
+             "current": "   The /hippoignore command is installed. Type it in a chat to keep that chat out of",
+             "theirs": f"   You already have a different skill called hippoignore ({target}); it is left alone."}[state])
+        if state != "theirs":
+            out("   the search index and stop Claude saving memories from it.")
 
     # 3. the index
     out("\n3. Index your past sessions so they can be searched")
@@ -282,7 +310,7 @@ def setup(paths: Paths, yes: bool = False, out=print, asker: Asker | None = None
     db.close()
     out(f"   Done in {time.time() - started:.0f} s: {totals['memories']} memories and {totals['sessions']} sessions "
         f"({totals['session_messages']} messages) are searchable. {result['files_indexed']} transcripts were new.")
-    out("   To keep a project out: hippocampus exclude <part of its path>")
+    out("   To keep one chat out, type /hippoignore in it. To keep a project out: hippocampus exclude <part of its path>")
 
     # 4. conveniences
     out("\n4. Optional")

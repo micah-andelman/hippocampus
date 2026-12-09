@@ -122,6 +122,7 @@ decide about …?".
 
 - **Capture a session.** Before you finish a session, say "capture this session". Claude suggests memories; they wait in the Inbox until you approve, edit or reject them.
 - **Check the health report now and then.** It lists memories that look out of date or are never loaded.
+- **Keep a chat out.** Type `/hippoignore` anywhere in a conversation. The whole conversation, before and after the command, is left out of the search index, and Claude saves nothing from it to memory. Setup installs the command; with the plugin it is `/hippocampus:hippoignore`.
 - **Keep private work out.** `hippocampus exclude client-work` leaves every session from a project whose path contains `client-work` out of the search index.
 - **Several memory folders.** Claude Code keeps one per project unless you tell it otherwise. The picker in the app's top bar switches between them, and `hippocampus where` lists them. The tools Claude calls always use the folder of the project you are working in.
 
@@ -151,8 +152,8 @@ pipx uninstall hippocampus-memory
 
 (With plain pip: `pip uninstall hippocampus-memory`.)
 
-Then delete the `~/.hippocampus` folder and the desktop launcher if you made
-one. Your memories are untouched: they belong to Claude Code, not to Hippocampus.
+Then delete the `~/.hippocampus` folder, the `~/.claude/skills/hippoignore`
+folder, and the desktop launcher if you made one. Your memories are untouched: they belong to Claude Code, not to Hippocampus.
 
 ## The short version
 

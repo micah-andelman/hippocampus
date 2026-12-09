@@ -65,7 +65,7 @@ macOS and Linux), and `python run.py setup` sets up that copy.
 /plugin install hippocampus --marketplace micah-andelman/hippocampus
 ```
 
-This adds the tools and a `/hippocampus:capture` command. It needs
+This adds the tools and the `/hippocampus:capture` and `/hippocampus:hippoignore` commands. It needs
 [uv](https://docs.astral.sh/uv/). On Windows with Smart App Control turned on,
 uv is blocked, so use the quick start instead.
 
@@ -79,6 +79,7 @@ Talk to Claude as usual. It now has these, and decides when to use them:
 |---|---|
 | "what did we decide about the housing?" | Claude searches your memories and past sessions |
 | "capture this session" | Claude suggests memories; they wait in the app's Inbox |
+| `/hippoignore` | this chat is left out of the search index, and Claude saves nothing from it to memory |
 | "check my memory health" | Claude reads the health report and offers fixes |
 
 The terminal is for setup and looking after it:
@@ -155,7 +156,7 @@ can be deleted freely, because it is rebuilt from files Claude Code already
 keeps; the list and the holding folders are only there.
 
 - Nothing is sent anywhere. The only network traffic is the page talking to the app on your own machine.
-- The index holds the text of your past sessions, like the transcripts Claude Code already stores. `hippocampus exclude` keeps a project out of it.
+- The index holds the text of your past sessions, like the transcripts Claude Code already stores. Type `/hippoignore` in a chat to keep that chat out, or use `hippocampus exclude` to keep a whole project out.
 - Hippocampus never deletes a memory file. Rejected and replaced ones are moved, not removed.
 
 [`SECURITY.md`](SECURITY.md) covers what is stored, who can read it, and how

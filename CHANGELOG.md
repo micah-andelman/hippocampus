@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `/hippoignore`: type it in a chat to keep that whole chat out of the search index and stop Claude saving memories from it. Setup installs it; the plugin has it as `/hippocampus:hippoignore`.
+
 ## 0.1.1
 
 The first version published to PyPI. Since 0.1.0 was tagged:
