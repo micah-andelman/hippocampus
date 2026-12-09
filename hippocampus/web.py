@@ -279,6 +279,50 @@ def fit_window(bar: int, edge: int = 0) -> bool:
             user.SetThreadDpiAwarenessContext(ctypes.c_void_p(before))
 
 
+def _json_file(path: Path, change) -> None:
+    """Change a JSON settings file in place. Leaves it alone if it is missing, a link, or not a settings object."""
+    try:
+        if not path.is_file() or path.is_symlink():
+            return
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            change(data)
+            path.write_text(json.dumps(data), encoding="utf-8")
+    except (OSError, ValueError):
+        pass
+
+
+def prepare_profile(profile: Path) -> None:
+    """Make the app's own browser profile open just the one window asked for.
+
+    When the browser was stopped without closing properly (a restart, a power cut, Windows ending it), it marks the
+    profile as crashed and next time brings the old window back beside the new one. It is also told not to restore
+    pages and not to keep running in the background after the window closes, which is how it would get stopped
+    uncleanly in the first place."""
+    def clean(prefs):
+        prefs.setdefault("profile", {}).update({"exit_type": "Normal", "exited_cleanly": True})
+        prefs.setdefault("session", {})["restore_on_startup"] = 5          # 5: start fresh, never restore
+    _json_file(profile / "Default" / "Preferences", clean)
+    _json_file(profile / "Local State", lambda state: state.setdefault("background_mode", {}).update({"enabled": False}))
+
+
+def focus_window() -> bool:
+    """Windows only: if the app's window is already open (minimized too), bring it to the front. True if it was."""
+    if sys.platform != "win32":
+        return False
+    import ctypes
+    from ctypes import wintypes
+    user = ctypes.windll.user32
+    user.FindWindowW.restype = wintypes.HWND
+    window = user.FindWindowW("Chrome_WidgetWin_1", "Hippocampus")    # exact title: only the app's own window
+    if not window:
+        return False
+    if user.IsIconic(window):
+        user.ShowWindow(window, 9)                                       # SW_RESTORE
+    user.SetForegroundWindow(window)
+    return True
+
+
 def show(url: str, data_dir: Path, tab: bool = False) -> None:
     """Open the app: in a window of its own that fills the screen, with no title bar, tabs or address bar; or in a
     browser tab.
@@ -289,12 +333,16 @@ def show(url: str, data_dir: Path, tab: bool = False) -> None:
     carries none of your extensions. Without a browser that can do this, it opens as a tab.
     """
     exe = None if tab else _app_browser()
+    if exe and focus_window():
+        return
     if exe:
+        prepare_profile(data_dir / "window")
         try:
             # on Windows it must not start maximized: a maximized window cannot be placed (see fit_window)
             size = ["--window-position=0,0", "--window-size=1280,800"] if sys.platform == "win32" else ["--start-maximized"]
             subprocess.Popen([exe, f"--app={url}?app", f"--user-data-dir={data_dir / 'window'}", *size,
-                              "--no-first-run", "--no-default-browser-check"],
+                              "--no-first-run", "--no-default-browser-check", "--disable-session-crashed-bubble",
+                              "--hide-crash-restore-bubble"],
                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             return
         except OSError:

@@ -160,6 +160,19 @@ class StoreTests(Base):
         with self.assertRaises(ValueError):
             store.create(self.paths, "  ", "d", "user", "b", "Who Sam is")
 
+    def test_app_window_profile_is_marked_clean_and_never_restores(self):
+        from hippocampus import web
+        profile = Path(self.tmp.name) / "window"
+        (profile / "Default").mkdir(parents=True)
+        (profile / "Default" / "Preferences").write_text('{"profile": {"exit_type": "Crashed", "name": "x"}}', encoding="utf-8")
+        (profile / "Local State").write_text("[1]", encoding="utf-8")
+        web.prepare_profile(profile)
+        prefs = json.loads((profile / "Default" / "Preferences").read_text(encoding="utf-8"))
+        self.assertEqual(prefs["profile"], {"exit_type": "Normal", "name": "x", "exited_cleanly": True})
+        self.assertEqual(prefs["session"]["restore_on_startup"], 5)
+        self.assertEqual((profile / "Local State").read_text(encoding="utf-8"), "[1]")     # not a settings object: left alone
+        web.prepare_profile(Path(self.tmp.name) / "missing")                                # a first run: nothing to do
+
     def test_reject_moves_to_holding(self):
         store.propose(self.paths, "wrong-guess", "a guess", "user", "Probably wrong.")
         moved = store.reject(self.paths, "wrong-guess")

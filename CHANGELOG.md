@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The app opens one window, every time. After Windows had stopped its browser without a clean close (a restart, say), the browser brought the old window back beside the new one, and only one of them was stretched to fill the screen. The app's own browser profile is now marked as cleanly closed before each launch, never restores pages and does not keep running in the background. Opening the app while its window is already open (even minimized) brings that window to the front instead of opening another.
+
 ## 0.2.5
 
 - The Claude desktop app: setup can connect the tools there too, keeping every other setting in its config file (with a backup beside it). It finds the file for the downloaded app, both Windows Store layouts, and macOS. Restart the app afterwards.
