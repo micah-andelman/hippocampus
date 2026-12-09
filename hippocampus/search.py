@@ -17,10 +17,11 @@ def _match(words: list[str], joiner: str) -> str:
 
 
 def _run(db, match: str, kind: str, limit: int, project: str, since: str, exact_project: str = "") -> list[dict]:
-    sql = ("SELECT kind, ref, idx, role, ts, project, title, "
-           "snippet(fts, 1, '[', ']', ' … ', 28), bm25(fts, 5.0, 1.0) AS score "
-           "FROM fts WHERE fts MATCH ? AND kind = ?")
-    args = [match, kind]
+    table = "notes" if kind == "memory" else "fts"       # one table each, so no filter on kind is needed
+    sql = (f"SELECT kind, ref, idx, role, ts, project, title, "
+           f"snippet({table}, 1, '[', ']', ' … ', 28), bm25({table}, 5.0, 1.0) AS score "
+           f"FROM {table} WHERE {table} MATCH ?")
+    args = [match]
     if exact_project:
         sql += " AND project = ?"
         args.append(exact_project)
@@ -63,8 +64,11 @@ def search(db, query: str, scope: str = "all", limit: int = 8, project: str = ""
                          project if kind == "session" else "", since if kind == "session" else "", only)
             hits += [h for h in extra if (h["ref"], h["idx"]) not in seen]
         if kind == "session":            # don't let one long session fill the whole list
-            counts, spread = {}, []
+            counts, spread, shown = {}, [], set()
             for hit in hits:
+                if (hit["ref"], hit["idx"], hit["snippet"]) in shown:      # the same transcript kept twice
+                    continue
+                shown.add((hit["ref"], hit["idx"], hit["snippet"]))
                 counts[hit["ref"]] = counts.get(hit["ref"], 0) + 1
                 if counts[hit["ref"]] <= per_session_cap:
                     spread.append(hit)
@@ -75,10 +79,13 @@ def search(db, query: str, scope: str = "all", limit: int = 8, project: str = ""
 
 def session_excerpt(db, session_id: str, around: int = 0, window: int = 6) -> list[dict]:
     """Messages of one session near message number `around` (window = how many each side)."""
+    if session_id.startswith("memory:"):
+        return []
     rows = db.execute(
-        "SELECT idx, role, ts, text, title, project FROM fts WHERE kind='session' AND ref=? "
-        "AND idx BETWEEN ? AND ? ORDER BY idx, rowid",
-        (session_id, max(0, around - window), around + window)).fetchall()
+        "SELECT idx, role, ts, text, title, project FROM fts WHERE rowid IN "
+        "(SELECT id FROM rows WHERE ref=? AND idx BETWEEN ? AND ? "
+        " AND src=(SELECT min(src) FROM rows WHERE ref=?)) ORDER BY idx, rowid",     # one copy of the file
+        (session_id, max(0, around - window), around + window, session_id)).fetchall()
     merged: dict[int, dict] = {}
     for idx, role, ts, text, title, project in rows:
         if idx in merged:

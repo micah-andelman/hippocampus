@@ -1,12 +1,15 @@
 """Build and refresh the SQLite full-text index over memories and session transcripts."""
 import json
+import os
 import re
 import sqlite3
 import time
 from pathlib import Path
 
-from .config import Paths
+from .config import Paths, encode_project
 from .store import list_memories
+
+SCHEMA = "4"          # bump to rebuild every index; the index only holds what the files already say
 
 CHUNK = 6000          # characters per indexed row
 MAX_CHUNKS = 4        # cap for one very long message
@@ -21,16 +24,106 @@ def connect(paths: Paths) -> sqlite3.Connection:
     paths.data_dir.mkdir(parents=True, exist_ok=True)
     db = sqlite3.connect(paths.db_file, timeout=30)
     db.execute("PRAGMA journal_mode=WAL")
-    db.executescript("""
-        CREATE VIRTUAL TABLE IF NOT EXISTS fts USING fts5(
-            title, text,
-            kind UNINDEXED, ref UNINDEXED, idx UNINDEXED, role UNINDEXED,
-            ts UNINDEXED, project UNINDEXED,
-            tokenize='porter unicode61');
+    db.execute("PRAGMA synchronous=NORMAL")
+    db.execute("CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT)")
+    def current() -> bool:
+        row = db.execute("SELECT v FROM meta WHERE k='schema'").fetchone()
+        return row is not None and row[0] == SCHEMA
+    if not current():                                   # an older layout: start again from the files
+        db.execute("BEGIN IMMEDIATE")                   # wait for any other process doing the same
+        if not current():
+            for table in ("fts", "notes", "files", "rows"):
+                db.execute(f"DROP TABLE IF EXISTS {table}")
+            db.execute("DELETE FROM meta")
+            db.execute("INSERT INTO meta VALUES ('schema', ?)", (SCHEMA,))
+        db.commit()
+    columns = ("title, text, kind UNINDEXED, ref UNINDEXED, idx UNINDEXED, role UNINDEXED, "
+               "ts UNINDEXED, project UNINDEXED, tokenize='porter unicode61'")
+    db.executescript(f"""
+        CREATE VIRTUAL TABLE IF NOT EXISTS fts USING fts5({columns});      -- session messages
+        CREATE VIRTUAL TABLE IF NOT EXISTS notes USING fts5({columns});    -- memories, kept apart so a
+                                                                           -- search of one never reads the other
         CREATE TABLE IF NOT EXISTS files(path TEXT PRIMARY KEY, mtime REAL, size INTEGER, ref TEXT);
-        CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT);
+        CREATE TABLE IF NOT EXISTS rows(src TEXT, ref TEXT, idx INTEGER, id INTEGER);  -- src: the file
+        CREATE INDEX IF NOT EXISTS rows_src ON rows(src);
+        CREATE INDEX IF NOT EXISTS rows_ref ON rows(ref, idx);
     """)
     return db
+
+
+def table_of(ref: str) -> str:
+    return "notes" if ref.startswith("memory:") else "fts"
+
+
+def _add(db, src: str, ref: str, idx: int, values: tuple) -> None:
+    """Insert one searchable row and note where it is, so a file's rows can be found and removed without a scan."""
+    cursor = db.execute(f"INSERT INTO {table_of(ref)} VALUES (?,?,?,?,?,?,?,?)", values)
+    db.execute("INSERT INTO rows VALUES (?,?,?,?)", (src, ref, idx, cursor.lastrowid))
+
+
+def _drop(db, src: str, table: str) -> None:
+    """Remove the rows that came from one file. Rows are owned by the file, never by a session id alone:
+    two project folders can hold transcripts with the same name, and one must not erase the other."""
+    db.execute(f"DELETE FROM {table} WHERE rowid IN (SELECT id FROM rows WHERE src=?)", (src,))
+    db.execute("DELETE FROM rows WHERE src=?", (src,))
+
+
+# ---------- what to leave out ----------
+
+class ExclusionError(Exception):
+    """The list of what to leave out exists but cannot be read. Nothing is indexed until it is fixed."""
+
+
+def load_exclusions(paths: Paths) -> dict:
+    """{'projects': [text matched against the project path], 'sessions': [session ids]}
+
+    No file means nothing is excluded. A file that cannot be read or understood is an error, not an empty
+    list: guessing "nothing excluded" would index exactly what the user asked to keep out.
+    """
+    if not paths.exclude_file.exists() and not paths.exclude_file.is_symlink():
+        return {"projects": [], "sessions": []}
+    try:
+        data = json.loads(paths.exclude_file.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("not an object")
+        out = {}
+        for key in ("projects", "sessions"):
+            values = data.get(key, [])
+            if not isinstance(values, list):
+                raise ValueError(f"'{key}' is not a list")
+            out[key] = [str(v) for v in values if str(v).strip()]
+        return out
+    except (OSError, ValueError) as exc:
+        raise ExclusionError(f"{paths.exclude_file} cannot be read ({exc}). Fix or remove it; "
+                             "no sessions are indexed until then.") from exc
+
+
+def save_exclusions(paths: Paths, exclusions: dict) -> None:
+    paths.data_dir.mkdir(parents=True, exist_ok=True)
+    clean = {key: sorted(set(exclusions.get(key, []))) for key in ("projects", "sessions")}
+    draft = paths.exclude_file.with_name(paths.exclude_file.name + ".new")
+    draft.write_text(json.dumps(clean, indent=2) + "\n", encoding="utf-8")
+    os.replace(draft, paths.exclude_file)            # all or nothing: never a half-written list
+
+
+def is_excluded(path: Path, exclusions: dict) -> bool:
+    """True for a transcript the user has asked to keep out of the index."""
+    if path.stem in exclusions["sessions"]:
+        return True
+    folder = path.parent.name.lower()                   # the project path, as Claude Code encodes it
+    return any(encode_project(text).lower() in folder for text in exclusions["projects"])
+
+
+def apply_exclusions(paths: Paths, db) -> int:
+    """Remove already-indexed transcripts that are now excluded. Returns how many were removed."""
+    exclusions = load_exclusions(paths)
+    removed = 0
+    for (path,) in db.execute("SELECT path FROM files WHERE ref NOT LIKE 'memory:%'").fetchall():
+        if is_excluded(Path(path), exclusions):
+            _forget(db, path)
+            removed += 1
+    db.commit()
+    return removed
 
 
 def _changed(db, path: Path) -> bool:
@@ -42,7 +135,7 @@ def _changed(db, path: Path) -> bool:
 def _forget(db, path: str) -> None:
     row = db.execute("SELECT ref FROM files WHERE path=?", (path,)).fetchone()
     if row:
-        db.execute("DELETE FROM fts WHERE ref=?", (row[0],))
+        _drop(db, path, table_of(row[0]))
         db.execute("DELETE FROM files WHERE path=?", (path,))
 
 
@@ -65,9 +158,9 @@ def refresh_memories(paths: Paths, db) -> int:
             continue
         _forget(db, str(path))
         ref = f"memory:{vault}:{path.stem}"
-        db.execute("INSERT INTO fts VALUES (?,?,?,?,?,?,?,?)",
-                   (f"{mem['name']} {mem['description']}", mem["body"], "memory", ref, 0,
-                    mem["type"], time.strftime("%Y-%m-%d", time.localtime(mem["mtime"])), vault))
+        _drop(db, str(path), "notes")
+        _add(db, str(path), ref, 0, (f"{mem['name']} {mem['description']}", mem["body"], "memory", ref, 0,
+                          mem["type"], time.strftime("%Y-%m-%d", time.localtime(mem["mtime"])), vault))
         _remember(db, path, ref)
         changed += 1
     known = db.execute("SELECT path FROM files WHERE ref LIKE 'memory:%'").fetchall()
@@ -154,12 +247,14 @@ def _index_session(db, path: Path) -> int:
     session = read_session(path)
     ref = path.stem
     rows = 0
+    # Removing first is also the first write of this transaction, so it waits for any other process that
+    # is indexing the same file and then sees what that process wrote: two indexers never leave duplicates.
+    _drop(db, str(path), "fts")
     if not session["skip"]:
         for idx, (role, ts, text) in enumerate(session["messages"]):
             for n in range(0, min(len(text), CHUNK * MAX_CHUNKS), CHUNK):
-                db.execute("INSERT INTO fts VALUES (?,?,?,?,?,?,?,?)",
-                           (session["title"], text[n:n + CHUNK], "session", ref, idx, role, ts,
-                            session["project"] or path.parent.name))
+                _add(db, str(path), ref, idx, (session["title"], text[n:n + CHUNK], "session", ref, idx, role, ts,
+                                    session["project"] or path.parent.name))
                 rows += 1
     _remember(db, path, ref)
     return rows
@@ -168,18 +263,20 @@ def _index_session(db, path: Path) -> int:
 def refresh_sessions(paths: Paths, db, progress=None) -> dict:
     """Index new or changed transcripts. The first run reads everything; later runs are incremental."""
     files = sorted(paths.projects_dir.glob("*/*.jsonl")) if paths.projects_dir.is_dir() else []
+    exclusions = load_exclusions(paths)
     done = rows = 0
     for path in files:
         try:
+            if is_excluded(path, exclusions):
+                _forget(db, str(path))
+                continue
             if not _changed(db, path):
                 continue
-            _forget(db, str(path))
             rows += _index_session(db, path)
+            db.commit()                      # one transcript per transaction: other sessions are never kept waiting long
             done += 1
-            if done % 20 == 0:
-                db.commit()
-                if progress:
-                    progress(done, len(files))
+            if progress and done % 20 == 0:
+                progress(done, len(files))
         except OSError:
             continue
     db.execute("INSERT OR REPLACE INTO meta VALUES ('sessions_refreshed', ?)", (str(time.time()),))
@@ -193,7 +290,7 @@ def last_session_refresh(db) -> float:
 
 
 def stats(db) -> dict:
-    counts = dict(db.execute("SELECT kind, count(*) FROM fts GROUP BY kind").fetchall())
-    sessions = db.execute("SELECT count(DISTINCT ref) FROM fts WHERE kind='session'").fetchone()[0]
-    return {"memories": counts.get("memory", 0), "session_messages": counts.get("session", 0),
-            "sessions": sessions}
+    memories = db.execute("SELECT count(*) FROM notes").fetchone()[0]
+    messages = db.execute("SELECT count(*) FROM fts").fetchone()[0]
+    sessions = db.execute("SELECT count(DISTINCT ref) FROM rows WHERE ref NOT LIKE 'memory:%'").fetchone()[0]
+    return {"memories": memories, "session_messages": messages, "sessions": sessions}

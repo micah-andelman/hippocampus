@@ -599,6 +599,12 @@ function renderHealth() {
     const node = byName.get(name) || nodes.find((n) => n.m.file === name);
     return node ? el('button', { className: 'link', textContent: node.m.title, onclick: () => select(node) }) : el('span', { textContent: name });
   };
+  const load = r.index_load;
+  if (load && load.state !== 'ok') {
+    const what = load.state === 'over' ? 'MEMORY.md is over the load limit, so the end of it is never read' : 'MEMORY.md is close to the load limit';
+    col.append(el('div', { className: 'group' }, el('h2', { textContent: what }),
+      el('ul', {}, el('li', { textContent: `${load.lines} lines, ${(load.bytes / 1000).toFixed(1)} KB. Claude Code loads the first ${load.max_lines} lines or ${load.max_bytes / 1000} KB. Shorten the one-line hooks or merge entries.` }))));
+  }
   group('May be out of date', r.stale, (s) => el('li', {}, memoryLink(s.name), el('span', { className: 'sub', textContent: `${s.age_days} days since its latest date. ${s.why}.` })));
   group('Overlap, so check they agree', r.possible_overlaps, (o) => el('li', {}, memoryLink(o.a), ' and ', memoryLink(o.b)));
   group('Not listed in MEMORY.md, so never loaded', r.not_in_index, (f) => el('li', {}, memoryLink(f)));

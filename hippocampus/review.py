@@ -4,9 +4,10 @@ import time
 from datetime import date, datetime
 
 from .config import Paths
-from .store import indexed_files, list_inbox, list_memories
+from .store import indexed_files, list_inbox, list_memories, read_index
 from .search import tokens
 
+INDEX_MAX_LINES, INDEX_MAX_BYTES = 200, 25_000     # Claude Code loads no more of MEMORY.md than this
 STALE_DAYS = {"project": 30, "reference": 120, "user": 180, "feedback": 180}
 _DATE = re.compile(r"\b(20\d\d)-(\d\d)-(\d\d)\b")
 
@@ -30,6 +31,19 @@ def _similar(a: dict, b: dict) -> float:
     ta = set(tokens(a["name"].replace("-", " ") + " " + a["description"]))
     tb = set(tokens(b["name"].replace("-", " ") + " " + b["description"]))
     return len(ta & tb) / max(1, len(ta | tb))
+
+
+def index_load(paths: Paths) -> dict:
+    """How much of the MEMORY.md load limit is used. Past the limit, Claude Code silently stops reading."""
+    text = read_index(paths)                              # bounded; a link elsewhere reads as empty
+    try:
+        size = paths.index_file.stat().st_size if text else 0
+    except OSError:
+        size = 0
+    lines = text.count("\n") + (1 if text and not text.endswith("\n") else 0)
+    used = max(lines / INDEX_MAX_LINES, size / INDEX_MAX_BYTES)
+    return {"lines": lines, "bytes": size, "max_lines": INDEX_MAX_LINES, "max_bytes": INDEX_MAX_BYTES,
+            "state": "over" if used > 1 else "near" if used >= 0.8 else "ok"}
 
 
 def review(paths: Paths, today: date | None = None) -> dict:
@@ -62,6 +76,7 @@ def review(paths: Paths, today: date | None = None) -> dict:
         "checked": time.strftime("%Y-%m-%d %H:%M"),
         "total": len(memories),
         "inbox": len(list_inbox(paths)),
+        "index_load": index_load(paths),
         "stale": stale,
         "possible_overlaps": overlaps,
         "not_in_index": sorted(m["file"] for m in memories if m["file"] not in indexed),
@@ -82,6 +97,12 @@ def format_review(report: dict) -> str:
             lines.append(title)
             lines.extend(f"- {row}" for row in rows)
 
+    load = report.get("index_load") or {"state": "ok"}
+    if load["state"] != "ok":
+        size = (f"{load['lines']} lines, {load['bytes'] / 1000:.1f} KB; Claude Code loads the first "
+                f"{load['max_lines']} lines or {load['max_bytes'] // 1000} KB")
+        section("MEMORY.md IS OVER THE LOAD LIMIT (the end of it is never read; shorten it):"
+                if load["state"] == "over" else "MEMORY.md IS CLOSE TO THE LOAD LIMIT:", [size])
     section("POSSIBLY STALE (confirm with the user or update):",
             [f"{s['name']} ({s['type']}): {s['age_days']} days since its newest date; {s['why']}"
              for s in report["stale"]])

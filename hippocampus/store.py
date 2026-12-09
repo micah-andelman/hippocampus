@@ -129,19 +129,22 @@ def propose(paths: Paths, name: str, description: str, mem_type: str, body: str,
 
 # ---------- MEMORY.md index ----------
 
+def read_index(paths: Paths) -> str:
+    """The text of MEMORY.md, up to MAX_FILE_BYTES. Empty when it is missing or is a link to somewhere else."""
+    if not is_plain_file(paths.index_file):
+        return ""
+    with open(paths.index_file, "rb") as handle:
+        return handle.read(MAX_FILE_BYTES).decode("utf-8", errors="replace")
+
+
 def index_sections(paths: Paths) -> list[str]:
-    if not paths.index_file.exists():
-        return []
-    return [line[3:].strip() for line in paths.index_file.read_text(encoding="utf-8").splitlines()
-            if line.startswith("## ")]
+    return [line[3:].strip() for line in read_index(paths).splitlines() if line.startswith("## ")]
 
 
 def index_map(paths: Paths) -> dict[str, dict]:
     """For every file MEMORY.md points to: which section it is under and its display title."""
     out, section = {}, ""
-    if not paths.index_file.exists():
-        return out
-    for line in paths.index_file.read_text(encoding="utf-8").splitlines():
+    for line in read_index(paths).splitlines():
         if line.startswith("## "):
             section = line[3:].strip()
             continue
@@ -156,16 +159,18 @@ def index_map(paths: Paths) -> dict[str, dict]:
 
 
 def indexed_files(paths: Paths) -> set[str]:
-    if not paths.index_file.exists():
-        return set()
-    return set(re.findall(r"\]\(([^)]+\.md)\)", paths.index_file.read_text(encoding="utf-8")))
+    return set(re.findall(r"\]\(([^)]+\.md)\)", read_index(paths)))
 
 
 def add_index_line(paths: Paths, section: str, title: str, file_name: str, hook: str) -> None:
     """Add (or replace) the one-line pointer for a memory under a `## section` of MEMORY.md."""
     hook = hook.replace("\n", " ").strip()
     new_line = f"- [{title}]({file_name}) — {hook}"
-    lines = paths.index_file.read_text(encoding="utf-8").splitlines() if paths.index_file.exists() else []
+    if paths.index_file.is_symlink():
+        raise ValueError("MEMORY.md is a link to another file; refusing to write through it")
+    if paths.index_file.exists() and paths.index_file.stat().st_size > MAX_FILE_BYTES:
+        raise ValueError("MEMORY.md is too large to edit safely; shorten it first")
+    lines = read_index(paths).splitlines()
 
     for i, line in enumerate(lines):          # already indexed: refresh the hook in place
         if line.startswith("- [") and f"]({file_name})" in line and line.count("](") == 1:

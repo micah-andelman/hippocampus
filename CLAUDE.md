@@ -10,4 +10,6 @@ A local tool that lets people see, search and review what Claude Code remembers 
 - No hooks and nothing automatic: memories are only proposed when the user asks, and only become live when they approve.
 - The demo data in `demo.py` is fictional. Keep real people and real paths out of the repo, including in tests and screenshots.
 - Claude Code's memory and transcript file formats are not a published standard. Parse them tolerantly: skip what you do not recognise instead of failing.
+- The index is rebuildable. If its layout changes, bump `SCHEMA` in `index.py` and it rebuilds itself.
+- `python tools/bench.py` measures indexing and search speed; `python tools/smoke.py hippocampus serve` checks an installed server answers.
 - Check interface changes in a browser (`python run.py demo`) before calling them done.

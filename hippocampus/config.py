@@ -8,8 +8,10 @@ The memory folder is chosen in this order:
     1. an explicit path (command line)
     2. the HIPPOCAMPUS_MEMORY_DIR environment variable
     3. `autoMemoryDirectory` in ~/.claude/settings.json
-    4. the memory folder of the project in the current directory (used by the MCP server)
-    5. the most recently changed memory folder on this machine
+    4. the memory folder of the project in the current directory (used by the MCP server).
+       Claude Code keys this by the git repository, so every folder inside a repository shares one.
+       A project with no memories yet gets its own empty folder, never another project's.
+    5. the most recently changed memory folder on this machine (the app and the command line)
 """
 import json
 import os
@@ -37,6 +39,10 @@ class Paths:
         return self.data_dir / "index.db"
 
     @property
+    def exclude_file(self) -> Path:
+        return self.data_dir / "exclude.json"
+
+    @property
     def rejected_dir(self) -> Path:
         return self.data_dir / "rejected"
 
@@ -52,6 +58,49 @@ def claude_dir() -> Path:
 def encode_project(path: Path | str) -> str:
     """The folder name Claude Code uses for a project path."""
     return re.sub(r"[^A-Za-z0-9]", "-", str(path))
+
+
+def _worktree_owner(folder: Path, marker: Path) -> Path | None:
+    """For a `.git` FILE: the main repository if this really is one of its worktrees, else None.
+
+    The file's word is not taken for it: the repository must list this folder back. Otherwise a stray
+    `.git` file in a parent folder could point a session at some other project's memories.
+    """
+    text = marker.read_text(encoding="utf-8", errors="replace")[:4000].strip()
+    if not text.startswith("gitdir:"):
+        return None
+    target = Path(text[len("gitdir:"):].strip())
+    if not target.is_absolute():
+        target = folder / target
+    target = target.resolve()
+    if target.parent.name != "worktrees" or target.parent.parent.name != ".git" or not target.is_dir():
+        return None
+    back = (target / "gitdir").read_text(encoding="utf-8", errors="replace").strip()
+    if Path(back).resolve() != marker.resolve():
+        return None
+    return target.parent.parent.parent
+
+
+def project_root(cwd: Path | str) -> Path:
+    """The folder Claude Code treats as the project: the git repository holding `cwd`, else `cwd` itself."""
+    cwd = Path(cwd)
+    for folder in (cwd, *cwd.parents):
+        marker = folder / ".git"
+        try:
+            if marker.is_symlink():
+                return cwd
+            if marker.is_dir():
+                return folder
+            if marker.is_file():                      # a worktree shares the main repository's memory
+                return _worktree_owner(folder, marker) or folder
+        except OSError:
+            return cwd
+    return cwd
+
+
+def project_memory_dir(projects_dir: Path, cwd: Path | str) -> Path:
+    """The memory folder for the project at `cwd`: one per repository. It may not exist yet."""
+    return projects_dir / encode_project(project_root(cwd)) / "memory"
 
 
 def setting_memory_dir() -> Path | None:
@@ -101,7 +150,7 @@ def load_paths(memory_dir: Path | str | None = None, cwd: Path | None = None) ->
     data_dir = Path(os.environ.get("HIPPOCAMPUS_DATA_DIR") or Path.home() / ".hippocampus")
     chosen = memory_dir or os.environ.get("HIPPOCAMPUS_MEMORY_DIR") or setting_memory_dir()
     if not chosen and cwd is not None:
-        chosen = projects_dir / encode_project(cwd) / "memory"   # Claude Code creates it on first save
+        chosen = project_memory_dir(projects_dir, cwd)   # Claude Code creates it on first save
     if not chosen:
         found = discover_memory_dirs(projects_dir)
         chosen = found[0] if found else projects_dir / encode_project(Path.cwd()) / "memory"

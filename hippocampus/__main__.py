@@ -32,6 +32,12 @@ def main(argv=None) -> int:
     sub.add_parser("review", help="print the memory health report")
     sub.add_parser("inbox", help="list memories waiting for approval")
     sub.add_parser("where", help="show which memory folder is used and which others exist")
+    p_exclude = sub.add_parser("exclude", help="keep a project's sessions out of the index (no argument: list)")
+    p_exclude.add_argument("project", nargs="?", help="any part of the project's path, e.g. client-work")
+    p_include = sub.add_parser("include", help="undo an exclude")
+    p_include.add_argument("project")
+    p_forget = sub.add_parser("forget", help="remove one session from the index and keep it out")
+    p_forget.add_argument("session_id")
     args = parser.parse_args(argv)
 
     if args.command == "demo":
@@ -49,6 +55,14 @@ def main(argv=None) -> int:
 
     # the MCP server follows the project it was started in; everything else uses the most recent folder
     paths = load_paths(args.memory_dir, cwd=Path.cwd() if args.command == "serve" else None)
+    try:
+        return _run(args, paths)
+    except index.ExclusionError as exc:
+        print(f"hippocampus: {exc}", file=sys.stderr)
+        return 2
+
+
+def _run(args, paths) -> int:
 
     if args.command == "serve":
         from .server import serve
@@ -79,6 +93,30 @@ def main(argv=None) -> int:
         for item in items:
             note = f" (replaces {item['replaces']})" if item["replaces"] else ""
             print(f"- {item['name']} [{item['type']}]{note}: {item['description']}")
+    elif args.command in ("exclude", "include", "forget"):
+        exclusions = index.load_exclusions(paths)
+        if args.command == "exclude" and not args.project:
+            print("Excluded projects: " + (", ".join(exclusions["projects"]) or "none"))
+            print("Forgotten sessions: " + (", ".join(exclusions["sessions"]) or "none"))
+            return 0
+        if args.command == "forget":
+            exclusions["sessions"].append(args.session_id.strip())
+        elif args.command == "exclude":
+            exclusions["projects"].append(args.project.strip())
+        else:
+            before = len(exclusions["projects"])
+            exclusions["projects"] = [p for p in exclusions["projects"] if p.lower() != args.project.strip().lower()]
+            if len(exclusions["projects"]) == before:
+                print(f"'{args.project}' was not excluded. Excluded: " + (", ".join(exclusions["projects"]) or "none"))
+                return 1
+        index.save_exclusions(paths, exclusions)
+        db = index.connect(paths)
+        removed = index.apply_exclusions(paths, db)
+        db.close()
+        if args.command == "include":
+            print(f"'{args.project}' is no longer excluded. Run `hippocampus index` to add its sessions back.")
+        else:
+            print(f"Done. {removed} session(s) removed from the index. The transcript files themselves are untouched.")
     elif args.command == "where":
         print(f"Using:  {paths.memory_dir}")
         print(f"Index:  {paths.db_file}")
