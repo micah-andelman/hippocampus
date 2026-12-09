@@ -15,7 +15,7 @@ session, approve new ones, and find the ones that have gone stale.
 - Runs on the Python standard library alone: no other packages, no account, no network. The app's 3D drawing uses a bundled copy of three.js.
 
 ```
-pip install hippocampus-memory
+pipx install hippocampus-memory
 hippocampus setup
 ```
 

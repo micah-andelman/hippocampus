@@ -46,13 +46,19 @@ If Python is missing or older:
 
 ## Step 3: install
 
-```
-pip install hippocampus-memory
-```
+Hippocampus installs with [pipx](https://pipx.pypa.io), which keeps it in an
+environment of its own so it cannot clash with your other Python packages.
+First get pipx:
 
-On macOS and Linux this may be `pip3`. If your system says the environment is
-"externally managed", use `pipx install hippocampus-memory` instead
-(`sudo apt install pipx` or `brew install pipx` first).
+- **Windows:** `python -m pip install --user pipx`, then `python -m pipx ensurepath`.
+- **macOS:** `brew install pipx`, then `pipx ensurepath`.
+- **Linux:** `sudo apt install pipx` (or your package manager's equivalent), then `pipx ensurepath`.
+
+Close the terminal and open a new one, then:
+
+```
+pipx install hippocampus-memory
+```
 
 Check it worked:
 
@@ -60,10 +66,14 @@ Check it worked:
 hippocampus --version
 ```
 
-If that says the command is not found, Python's scripts folder is not on your
-PATH. If Windows says an Application Control policy blocked the file, Smart App
-Control has stopped the launcher pip made. Either way you can skip fixing it:
-everywhere this guide says `hippocampus`, type `python -m hippocampus` instead.
+If that says the command is not found, open a new terminal so the PATH change
+from `ensurepath` takes effect.
+
+If Windows says an Application Control policy blocked the file, Smart App
+Control has stopped the launcher pipx made. Install with plain pip instead,
+`python -m pip install hippocampus-memory`, and everywhere this guide says
+`hippocampus`, type `python -m hippocampus`. Plain pip works on any system
+where pipx is not wanted; on macOS and Linux it may be `pip3`.
 
 ## Step 4: setup
 
@@ -127,15 +137,19 @@ It checks each part and prints the fix next to anything that is wrong.
 ## Updating and removing
 
 ```
-pip install --upgrade hippocampus-memory
+pipx upgrade hippocampus-memory
 ```
+
+(With plain pip: `pip install --upgrade hippocampus-memory`.)
 
 To remove it:
 
 ```
 claude mcp remove --scope user hippocampus
-pip uninstall hippocampus-memory
+pipx uninstall hippocampus-memory
 ```
+
+(With plain pip: `pip uninstall hippocampus-memory`.)
 
 Then delete the `~/.hippocampus` folder and the desktop launcher if you made
 one. Your memories are untouched: they belong to Claude Code, not to Hippocampus.
@@ -143,7 +157,7 @@ one. Your memories are untouched: they belong to Claude Code, not to Hippocampus
 ## The short version
 
 ```
-pip install hippocampus-memory     # or pipx, or: git clone … && python run.py setup
+pipx install hippocampus-memory    # or pip install, or: git clone … && python run.py setup
 hippocampus setup                  # --yes to take the defaults
 hippocampus doctor
 ```

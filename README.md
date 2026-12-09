@@ -31,9 +31,12 @@ at all. Hippocampus is an app and a set of tools for Claude that fix that.
 You need Python 3.10 or newer. Claude Code is needed for the search tools, not for the app.
 
 ```
-pip install hippocampus-memory
+pipx install hippocampus-memory
 hippocampus setup
 ```
+
+No pipx yet? `python -m pip install --user pipx`, then `python -m pipx ensurepath`
+and open a new terminal. Plain `pip install hippocampus-memory` works too.
 
 Setup takes about a minute. It finds your memory folder, connects the tools to
 Claude Code, indexes your past sessions and offers a desktop launcher, and it
