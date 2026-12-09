@@ -24,7 +24,7 @@ MEMORY_INDEX = """# Memory index
 - [Comms style](comms-style.md) — direct, lead with the risk
 
 ## Projects
-- [CapCam](capcam-project.md) — camera cap
+- [Tide logger](logger-project.md) — tide pool logger
 """
 
 
@@ -49,16 +49,16 @@ class Base(unittest.TestCase):
         self.paths.index_file.write_text(MEMORY_INDEX, encoding="utf-8")
         (self.paths.memory_dir / "comms-style.md").write_text(
             memory("comms-style", "direct, lead with the risk", "user",
-                   "Sam wants blunt answers. No praise openers. See [[capcam-project]]. Noted 2026-12-01."),
+                   "Sam wants blunt answers. No praise openers. See [[logger-project]]. Noted 2026-12-01."),
             encoding="utf-8")
-        (self.paths.memory_dir / "capcam-project.md").write_text(
-            memory("capcam-project", "camera cap that photographs meals", "project",
-                   "Battery is soldered. Next: capture firmware. Status 2026-12-06. See [[missing-note]]."),
+        (self.paths.memory_dir / "logger-project.md").write_text(
+            memory("logger-project", "tide pool logger for temperature and salinity", "project",
+                   "Battery is soldered. Next: a sealed housing. Status 2026-12-06. See [[missing-note]]."),
             encoding="utf-8")
         proj = self.paths.projects_dir / "-home-sam-code-website"
         proj.mkdir(parents=True)
         (proj / "sess-1.jsonl").write_text("\n".join([
-            json.dumps({"type": "ai-title", "aiTitle": "Portfolio hover colour"}),
+            json.dumps({"type": "ai-title", "aiTitle": "Lab website hover colour"}),
             record("user", "make the hover colour copper on the header"),
             record("assistant", "Done. The header link now turns copper on hover."),
             record("user", "<system-reminder>ignore me zebra</system-reminder>"),
@@ -81,7 +81,7 @@ class StoreTests(Base):
         mem = store.find_memory(self.paths, "comms-style")
         self.assertEqual(mem["type"], "user")
         self.assertEqual(mem["description"], "direct, lead with the risk")
-        self.assertEqual(mem["links"], ["capcam-project"])
+        self.assertEqual(mem["links"], ["logger-project"])
 
     def test_propose_does_not_touch_live_memory(self):
         store.propose(self.paths, "New Fact!", "a new fact", "user", "Body text", "he said so")
@@ -126,13 +126,13 @@ class StoreTests(Base):
 class SearchTests(Base):
     def test_finds_memory_by_stemmed_word(self):
         hits = search.search(self.db, "soldering battery", "memories")["memories"]
-        self.assertEqual(search.memory_name(hits[0]["ref"]), "capcam-project")
+        self.assertEqual(search.memory_name(hits[0]["ref"]), "logger-project")
 
     def test_finds_session_text_and_title(self):
         hits = search.search(self.db, "copper hover", "sessions")["sessions"]
         self.assertTrue(hits)
         self.assertEqual(hits[0]["ref"], "sess-1")
-        self.assertEqual(hits[0]["title"], "Portfolio hover colour")
+        self.assertEqual(hits[0]["title"], "Lab website hover colour")
 
     def test_skips_reminders_tool_results_and_headless_runs(self):
         for word in ("zebra", "giraffe", "script"):
@@ -146,8 +146,8 @@ class SearchTests(Base):
         search.search(self.db, 'what\'s "the" (plan)? AND OR NOT *', "all")
 
     def test_reindexes_changed_memory_and_drops_removed(self):
-        path = self.paths.memory_dir / "capcam-project.md"
-        path.write_text(memory("capcam-project", "camera cap", "project", "Now uses a periscope lens."), encoding="utf-8")
+        path = self.paths.memory_dir / "logger-project.md"
+        path.write_text(memory("logger-project", "tide pool logger", "project", "Now uses a periscope lens."), encoding="utf-8")
         (self.paths.memory_dir / "comms-style.md").rename(self.paths.data_dir / "moved.md")
         index.refresh_memories(self.paths, self.db)
         self.assertTrue(search.search(self.db, "periscope", "memories")["memories"])
@@ -166,9 +166,9 @@ class SearchTests(Base):
 class ReviewTests(Base):
     def test_flags_stale_project_and_broken_link(self):
         report = review.review(self.paths, today=date(2027, 2, 1))
-        self.assertIn("capcam-project", [s["name"] for s in report["stale"]])
+        self.assertIn("logger-project", [s["name"] for s in report["stale"]])
         self.assertNotIn("comms-style", [s["name"] for s in report["stale"]])
-        self.assertEqual(report["broken_links"], ["capcam-project -> [[missing-note]]"])
+        self.assertEqual(report["broken_links"], ["logger-project -> [[missing-note]]"])
 
     def test_flags_unindexed_and_missing_files(self):
         (self.paths.memory_dir / "orphan.md").write_text(memory("orphan", "d", "user", "b"), encoding="utf-8")
@@ -218,10 +218,10 @@ class ServerTests(Base):
         proc = subprocess.run(
             [sys.executable, "-X", "utf8", str(ROOT / "run.py"), "serve"],
             input=(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
-                               "params": {"name": "memory_search", "arguments": {"query": "capcam"}}}) + "\n").encode(),
+                               "params": {"name": "memory_search", "arguments": {"query": "logger"}}}) + "\n").encode(),
             capture_output=True, timeout=60, env={**os.environ, **env})
         reply = json.loads(proc.stdout.decode("utf-8").splitlines()[0])
-        self.assertIn("capcam-project", reply["result"]["content"][0]["text"])
+        self.assertIn("logger-project", reply["result"]["content"][0]["text"])
 
 
 class WebTests(Base):

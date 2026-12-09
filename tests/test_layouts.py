@@ -58,7 +58,7 @@ class FlatIndexTests(Base):
         self.assertEqual(groups, ["About you", "Projects"])
         by_name = {c["name"]: c for c in cards}
         self.assertTrue(by_name["comms-style"]["indexed"])
-        self.assertFalse(by_name["capcam-project"]["indexed"])
+        self.assertFalse(by_name["logger-project"]["indexed"])
 
     def test_approve_appends_to_flat_index(self):
         store.propose(self.paths, "likes-tea", "drinks tea", "user", "He drinks tea.")
