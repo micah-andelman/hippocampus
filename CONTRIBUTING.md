@@ -1,0 +1,47 @@
+# Contributing
+
+Bug reports and small, focused pull requests are welcome.
+
+## Running it from a clone
+
+```
+git clone https://github.com/micah-andelman/hippocampus
+cd hippocampus
+python run.py demo          # the app on made-up data
+python -m unittest discover -s tests
+```
+
+There is nothing to install. The tests use temporary folders and never touch
+real memories. They run on Linux, macOS and Windows for every push.
+
+## The rules
+
+- **Standard library only.** No dependencies, so no install step can fail and nothing phones home. This is the point of the project, not an oversight.
+- **Never delete a user's memory file.** Move it to a holding folder.
+- **Nothing automatic.** No hooks, no background capture. Memories are suggested when the user asks and become live when they approve.
+- **No real people or paths in the repository.** Demo data, tests and screenshots use the made-up persona in `hippocampus/demo.py`.
+- **Parse tolerantly.** Claude Code's file formats are not a published standard. Skip what you do not recognise; do not fail.
+- **A test with every fix.** If it was worth fixing, it is worth keeping fixed.
+- **Check interface changes in a browser** with `python run.py demo` before calling them done.
+
+## Where things are
+
+| File | What it holds |
+|---|---|
+| `hippocampus/config.py` | finding the memory folder |
+| `hippocampus/store.py` | reading and writing memory files and `MEMORY.md` |
+| `hippocampus/index.py`, `search.py` | the full-text index |
+| `hippocampus/review.py` | the health report |
+| `hippocampus/server.py` | the tools Claude calls (MCP over stdio) |
+| `hippocampus/setup.py` | `setup` and `doctor` |
+| `hippocampus/web.py`, `page.html`, `app.js`, `style.css` | the app |
+| `hippocampus/demo.py` | the made-up data |
+| `tools/bench.py`, `tools/smoke.py` | speed measurement; a check that an installed server answers |
+
+If the index layout changes, bump `SCHEMA` in `index.py` and every index
+rebuilds itself.
+
+## Reporting bugs
+
+Include the output of `hippocampus doctor`, your system, and the steps. Leave
+out memory and session text. For security problems, see [SECURITY.md](SECURITY.md).

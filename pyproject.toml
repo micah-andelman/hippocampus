@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "hippocampus-memory"
 version = "0.1.0"
 description = "See, search and review what Claude Code remembers about you."
-readme = "README.md"
+readme = "docs/pypi.md"
 license = { text = "MIT" }
 authors = [{ name = "Micah Andelman" }]
 requires-python = ">=3.10"
@@ -16,11 +16,18 @@ classifiers = [
     "Programming Language :: Python :: 3",
     "License :: OSI Approved :: MIT License",
     "Operating System :: OS Independent",
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Environment :: Web Environment",
+    "Intended Audience :: Developers",
+    "Topic :: Utilities",
 ]
 
 [project.urls]
 Homepage = "https://github.com/micah-andelman/hippocampus"
+Documentation = "https://github.com/micah-andelman/hippocampus/blob/main/docs/install.md"
 Issues = "https://github.com/micah-andelman/hippocampus/issues"
+Changelog = "https://github.com/micah-andelman/hippocampus/blob/main/CHANGELOG.md"
 
 [project.scripts]
 hippocampus = "hippocampus.__main__:main"
@@ -29,4 +36,4 @@ hippocampus = "hippocampus.__main__:main"
 packages = ["hippocampus"]
 
 [tool.setuptools.package-data]
-hippocampus = ["page.html", "app.js", "style.css"]
+hippocampus = ["page.html", "app.js", "style.css", "icon.ico"]

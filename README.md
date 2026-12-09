@@ -1,21 +1,47 @@
-# Hippocampus
+<p align="center">
+  <img src="docs/brain.jpg" alt="Hippocampus: every bright point is one thing Claude Code remembers about you" width="100%">
+</p>
 
-See, search and review what Claude Code remembers about you.
+<p align="center">
+  See, search and review what Claude Code remembers about you. Runs on your own computer, with nothing to sign up for.
+</p>
 
-![The brain view: every bright point is one memory, grouped into lobes by section](docs/brain.jpg)
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="docs/install.md">Install guide</a> ·
+  <a href="#the-views">The views</a> ·
+  <a href="#docs">Docs</a>
+</p>
 
-Claude Code saves memories as small markdown files, then loads only a one-line index of them into each session. Over time the folder fills up and you lose track of what is in it, what has gone stale, and what Claude never loads at all. Hippocampus is a local app and a set of tools for Claude that fix that:
+---
 
-- **See it.** Four views of the same memories: a brain, a link graph, a timeline and a plain list.
-- **Search it.** Claude gets a tool that searches your memories and every past session, so "we decided this three weeks ago" is findable.
-- **Approve it.** Claude can suggest memories, and nothing it suggests becomes a memory until you approve it.
-- **Keep it healthy.** A report of memories that look out of date, overlap, are missing from the index, or link to nothing.
+Claude Code saves what it learns about you as small notes, then loads only a
+one-line index of them into each session. Over time the folder fills up and you
+lose track of what is in it, what has gone stale, and what Claude never loads
+at all. Hippocampus is an app and a set of tools for Claude that fix that.
 
-Everything runs on your computer. It needs Python 3.10 or newer and nothing else: no packages, no account, no network.
+- Shows every memory four ways: a brain, a link graph, a timeline and a plain list.
+- Gives Claude a search over your memories and every past session, so "we decided this three weeks ago" is findable.
+- Holds memories Claude suggests in an inbox; nothing becomes a memory until you approve it.
+- Reports memories that look out of date, overlap, or are never loaded.
+- Needs Python and nothing else: no packages, no account, no network.
 
-## Try it in one minute
+## Quick start
 
-This opens the app on a made-up person's memories, so you can look around before pointing it at your own.
+You need Python 3.10 or newer. Claude Code is needed for the search tools, not for the app.
+
+```
+pip install hippocampus-memory
+hippocampus setup
+```
+
+Setup takes about a minute. It finds your memory folder, connects the tools to
+Claude Code, indexes your past sessions and offers a desktop launcher, and it
+says what each step will change before it does it. New to the terminal?
+[`docs/install.md`](docs/install.md) walks through every step.
+
+<details>
+<summary><b>Look before you install</b></summary>
 
 ```
 git clone https://github.com/micah-andelman/hippocampus
@@ -23,133 +49,107 @@ cd hippocampus
 python run.py demo
 ```
 
-On macOS and Linux the command is usually `python3`.
+This opens the app on a made-up person's memories and touches nothing of yours.
+From a clone, every command is `python run.py <command>` (usually `python3` on
+macOS and Linux), and `python run.py setup` sets up that copy.
 
-## Use it on your own memories
+</details>
 
-```
-python run.py ui
-```
-
-It finds your memory folder by itself. If you have several (Claude Code keeps one per project by default), a picker in the top bar switches between them, and `python run.py where` lists them.
-
-### Give Claude the search tools
-
-Pick one.
-
-**As a plugin** (needs [uv](https://docs.astral.sh/uv/)). In Claude Code:
+<details>
+<summary><b>As a Claude Code plugin</b></summary>
 
 ```
 /plugin install hippocampus --marketplace micah-andelman/hippocampus
 ```
 
-On Windows with Smart App Control turned on, uv is blocked from running, so use the by-hand route instead.
+This adds the tools and a `/hippocampus:capture` command. It needs
+[uv](https://docs.astral.sh/uv/). On Windows with Smart App Control turned on,
+uv is blocked, so use the quick start instead.
 
-**By hand**, from your clone:
+</details>
 
-```
-claude mcp add --scope user hippocampus -- python /full/path/to/hippocampus/run.py serve
-```
+## Using it
 
-**Installed as a command:**
+Talk to Claude as usual. It now has these, and decides when to use them:
 
-```
-pipx install git+https://github.com/micah-andelman/hippocampus
-claude mcp add --scope user hippocampus -- hippocampus serve
-```
-
-Start a new Claude Code session afterwards. Claude now has these tools:
-
-| Tool | What it does |
+| You say | What happens |
 |---|---|
-| `memory_search` | Ranked keyword search over memories and past sessions |
-| `memory_read` | Read one memory in full |
-| `session_read` | Read a past session around a search hit |
-| `memory_propose` | Queue a suggested memory for your approval |
-| `memory_review` | The health report |
+| "what did we decide about the housing?" | Claude searches your memories and past sessions |
+| "capture this session" | Claude suggests memories; they wait in the app's Inbox |
+| "check my memory health" | Claude reads the health report and offers fixes |
 
-To have Claude suggest memories from a session, say "capture this session" (with the plugin, `/hippocampus:capture`). The suggestions wait in the app's Inbox.
+The terminal is for setup and looking after it:
 
-### Getting Claude to actually search
+| Command | What it does |
+|---|---|
+| `hippocampus ui` | open the app |
+| `hippocampus setup` | connect or reconnect everything; safe to run again |
+| `hippocampus doctor` | check each part and say how to fix what is broken |
+| `hippocampus search <words>` | search from the terminal |
+| `hippocampus exclude <project>` | keep a project's sessions out of the search index |
+| `hippocampus forget <session id>` | remove one conversation from the index |
+| `hippocampus demo` | the app on made-up data |
 
-Claude decides for itself when to call the tools. In a test on the demo data, a fresh session was asked 12 questions whose answers existed only in old conversations: it answered 9 with the tools and none without. Every miss was a case where it never searched; when it searched, it found the answer. If you want it to search more readily, add a line like this to your `CLAUDE.md`:
-
-```
-Before saying you don't know something about me or my earlier work, search with memory_search.
-```
+Claude decides for itself when to search. In a test on the demo data, a fresh
+session answered 9 of 12 questions whose answers existed only in old
+conversations, and none without the tools; every miss was a case where it never
+searched. Setup offers to add one line to your `CLAUDE.md` that makes it search
+more readily.
 
 ## The views
 
-![A selected memory with its links, and the detail panel](docs/detail.jpg)
+![A selected memory, its links and the detail panel](docs/detail.jpg)
 
-**Brain.** Each section of your `MEMORY.md` gets a region of the brain, in the order the sections appear: brain stem, frontal lobe, cerebellum, temporal lobe, parietal lobe, occipital lobe. The bright points are your memories. The faint points only draw the outline; they are not data. Click a point to read the memory and follow its links.
+**Brain.** Each section of your `MEMORY.md` gets a region of the brain. The
+bright points are your memories; the faint ones only draw the outline. Click a
+point to read the memory and follow its links.
 
-**Graph.** Memories that link to each other with `[[wikilinks]]` pull together. Bigger points have more links.
+**Graph.** Memories that link to each other pull together. Bigger points have more links.
 
 ![The graph view](docs/graph.jpg)
 
-**Timeline.** One lane per section, placed by the latest date each memory mentions. A red ring marks a memory that may be out of date.
+**Timeline.** One lane per section, placed by the latest date each memory
+mentions. A red ring marks a memory that may be out of date.
 
 ![The timeline view](docs/timeline.jpg)
 
-**List.** A sortable table, for when you just want to read.
-
-**Inbox.** Suggested memories, each with Approve, Reject and an editable text box. Rejected ones are moved to a holding folder, not deleted. A suggestion that replaces an existing memory keeps the old version in holding too.
+**List, Inbox and Health.** A sortable table; the memories waiting for your
+approval; and the report of what needs attention.
 
 ![The inbox](docs/inbox.jpg)
 
-Keys: `1` to `4` switch views, `/` jumps to search, `Esc` closes the panel. Press Enter in the search box to search past sessions as well.
+Keys: `1` to `4` switch views, `/` jumps to search, `Esc` closes the panel.
+Press Enter in the search box to search past sessions too.
 
-## How it works
+## Your data
 
-```
-memory folder + session transcripts -> index (SQLite full-text search) -> tools for Claude + the app
-Claude -> memory_propose -> _inbox folder -> you approve -> memory folder + MEMORY.md
-```
+Everything stays on your computer. The program is the same for everyone;
+`~/.hippocampus` is yours: the search index and two holding folders for
+rejected and replaced memories. Delete it and nothing is lost, because the
+index is rebuilt from files Claude Code already keeps.
 
-- **Memory folder.** By default `~/.claude/projects/<project>/memory/`, one per project, where a project is a git repository (every folder inside it shares one memory). If you set `autoMemoryDirectory` in Claude Code's settings so every project shares one folder, Hippocampus uses that. The tools Claude calls follow the project the session was started in, and a project with no memories yet shows none; it never borrows another project's.
-- **Sections.** If your `MEMORY.md` is organised under `## headings`, those are the groups. If it is a flat list, memories are grouped by their type instead.
-- **Index.** Lives in `~/.hippocampus/index.db` and is rebuilt from your files, so it is safe to move aside. `python run.py index` refreshes it. Several Claude sessions can use it at once.
-- **Health report.** Flags memories that look out of date, overlap, are missing from `MEMORY.md` or link to nothing, and warns when `MEMORY.md` nears the 200 lines or 25 KB that Claude Code loads, past which the rest is silently ignored.
-- **Obsidian.** The memory folder is plain markdown with wikilinks, so it opens as an Obsidian vault. The detail panel has an "Open in Obsidian" button.
+- Nothing is sent anywhere. The only network traffic is the page talking to the app on your own machine.
+- The index holds the text of your past sessions, like the transcripts Claude Code already stores. `hippocampus exclude` keeps a project out of it.
+- Hippocampus never deletes a memory file. Rejected and replaced ones are moved, not removed.
 
-Settings, all optional:
+[`SECURITY.md`](SECURITY.md) covers what is stored, who can read it, and how
+text from old sessions is kept from acting as instructions.
 
-| Environment variable | Meaning |
+## Docs
+
+| Doc | Covers |
 |---|---|
-| `HIPPOCAMPUS_MEMORY_DIR` | Use this memory folder |
-| `HIPPOCAMPUS_DATA_DIR` | Where the index and holding folders go (default `~/.hippocampus`) |
-| `CLAUDE_CONFIG_DIR` | Where Claude Code's own folder is, if not `~/.claude` |
-
-## Privacy
-
-- Nothing is sent anywhere. There is no network code apart from the local page talking to the local server.
-- The app listens on `127.0.0.1` only. It refuses requests that another website tries to make to it from your browser, and anything that changes a file also needs a header only the app's own page sends. Other programs running under your account can still reach it, as they can your files.
-- The search index holds the text of your past sessions in plain form, like the transcripts Claude Code already keeps. Anyone who can read your home folder can read it. If you paste secrets into sessions, they are in both.
-- When Claude calls `memory_search` or `session_read`, the text it reads goes to Claude like anything else in your session. That text is marked as stored content to be read, not obeyed, but treat a memory folder you did not write yourself with the same care as any file you hand to Claude.
-- Links (symlinks) inside the memory folder are ignored, so the tools only read and write real files in that folder.
-- To keep a project's conversations out of the index, run `hippocampus exclude <part of its path>` (for example `hippocampus exclude client-work`). `hippocampus forget <session id>` removes one conversation, and `hippocampus exclude` with nothing after it lists what is left out. Both take effect at once and stay in force; neither touches the transcript files Claude Code keeps. If the list of exclusions ever becomes unreadable, indexing stops with an error instead of carrying on without it.
-- Hippocampus never deletes a memory file.
-
-## Limits
-
-- Search matches words (with stemming, so "soldering" finds "soldered"), not meaning. Claude makes up for this by trying several phrasings.
-- It reads Claude Code's memory files and session transcripts. Those formats are not a published standard and may change; unknown content is skipped, not guessed at.
-- It is a single-user tool for your own machine.
-- Size: on a made-up history of 5,000 sessions (300,000 messages, 500 MB of transcripts) the first index took about a minute and later refreshes about a second. The index file is roughly 1.7 times the size of the text it covers. Searches for rare words are instant; searches for words that appear in most messages slow down as the history grows (about 0.2 s at 150,000 messages). `python tools/bench.py` measures this on your machine.
-
-## Development
-
-```
-python -m unittest discover -s tests
-```
-
-The tests use temporary folders and never touch real memories. They run on Linux, macOS and Windows.
+| [install](docs/install.md) | step-by-step setup on Windows, macOS and Linux |
+| [how it works](docs/how-it-works.md) | where memories live, the index, the tools Claude gets |
+| [troubleshooting](docs/troubleshooting.md) | what `doctor` reports and how to fix it |
+| [security](SECURITY.md) | what is stored, what is protected, how to report a problem |
+| [contributing](CONTRIBUTING.md) | running the tests and the rules for changes |
+| [changelog](CHANGELOG.md) | what changed in each release |
 
 ## Credits
 
-The idea of drawing a knowledge base as a brain made of points comes from [mindcorpus](https://mindcorpus.org/). Hippocampus is an independent project with its own code and is not affiliated with it, or with Anthropic.
+The idea of drawing a knowledge base as a brain made of points comes from
+[mindcorpus](https://mindcorpus.org/). Hippocampus is an independent project
+with its own code, and is not affiliated with mindcorpus or with Anthropic.
 
-## License
-
-MIT. See [LICENSE](LICENSE).
+MIT licensed.

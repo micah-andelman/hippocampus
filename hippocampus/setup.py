@@ -1,0 +1,327 @@
+"""`hippocampus setup` connects everything in one go; `hippocampus doctor` checks it and says how to fix it."""
+import os
+import shutil
+import socket
+import sqlite3
+import subprocess
+import sys
+import time
+import urllib.request
+from pathlib import Path
+
+from . import index, review, store
+from .config import Paths, claude_dir, discover_memory_dirs, setting_memory_dir
+
+PORT = 8377
+RULE = "Before saying you don't know something about me or my earlier work, search with memory_search."
+REPO = Path(__file__).resolve().parent.parent
+
+
+# ---------- how this copy is started ----------
+
+def server_command() -> list[str]:
+    """The command Claude Code should run to start the tools, for however Hippocampus was installed."""
+    if (REPO / "run.py").is_file() and (REPO / "pyproject.toml").is_file():     # running from a clone
+        return [sys.executable, "-X", "utf8", str(REPO / "run.py"), "serve"]
+    installed = shutil.which("hippocampus")
+    if installed:
+        return [installed, "serve"]
+    return [sys.executable, "-X", "utf8", "-m", "hippocampus", "serve"]
+
+
+def app_command() -> list[str]:
+    command = server_command()
+    return command[:-1] + ["ui", "--auto-exit"]
+
+
+def claude(*args: str, runner=subprocess.run) -> tuple[int, str]:
+    """Run the `claude` command. Returns (exit code, output); (127, '') when it is not installed."""
+    exe = shutil.which("claude")
+    if not exe:
+        return 127, ""
+    try:
+        done = runner([exe, *args], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
+        return done.returncode, (done.stdout or "") + (done.stderr or "")
+    except (OSError, subprocess.SubprocessError) as exc:
+        return 1, str(exc)
+
+
+def registered(runner=subprocess.run) -> str | None:
+    """The command Claude Code has on file for the tools, or None if they are not connected."""
+    code, out = claude("mcp", "get", "hippocampus", runner=runner)
+    if code != 0 or "No MCP server" in out:
+        return None
+    command = args = ""
+    for line in out.splitlines():
+        key, _, value = line.strip().partition(":")
+        if key == "Command":
+            command = value.strip()
+        elif key == "Args":
+            args = value.strip()
+    return f"{command} {args}".strip() or "(connected)"
+
+
+# ---------- setup ----------
+
+class Asker:
+    """Yes/no questions. With `yes`, takes each default without asking (and when there is nobody to ask)."""
+
+    def __init__(self, yes: bool = False, reader=input):
+        self.auto = yes or not (sys.stdin and sys.stdin.isatty())
+        self.reader = reader
+
+    def confirm(self, question: str, default: bool = True) -> bool:
+        if self.auto:
+            return default
+        try:
+            answer = self.reader(f"{question} [{'Y/n' if default else 'y/N'}] ").strip().lower()
+        except EOFError:
+            return default
+        return default if not answer else answer.startswith("y")
+
+
+def make_launcher(command: list[str] | None = None, desktop: Path | None = None) -> Path | None:
+    """Put something to double-click where the person will find it. Returns the file, or None if it failed."""
+    command = command or app_command()
+    try:
+        if sys.platform == "win32":
+            desktop = desktop or _windows_desktop()
+            target = desktop / "Hippocampus.lnk"
+            exe = Path(command[0])
+            windowless = exe.with_name("pythonw.exe")
+            if exe.name.lower() == "python.exe" and windowless.is_file():
+                exe = windowless                                    # no console window behind the app
+            arguments = subprocess.list2cmdline(command[1:])
+            icon = Path(__file__).resolve().parent / "icon.ico"
+            script = ("$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:HIPPO_LNK);"
+                      "$s.TargetPath=$env:HIPPO_EXE;$s.Arguments=$env:HIPPO_ARGS;"
+                      "if($env:HIPPO_ICON){$s.IconLocation=$env:HIPPO_ICON};"
+                      "$s.Description='Hippocampus: see what Claude Code remembers';$s.Save()")
+            env = {**os.environ, "HIPPO_LNK": str(target), "HIPPO_EXE": str(exe), "HIPPO_ARGS": arguments,
+                   "HIPPO_ICON": str(icon) if icon.is_file() else ""}
+            subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+                           env=env, check=True, capture_output=True, timeout=60)
+            return target
+        quoted = " ".join(_sh_quote(part) for part in command)
+        if sys.platform == "darwin":
+            target = (desktop or Path.home() / "Desktop") / "Hippocampus.command"
+            target.write_text(f"#!/bin/sh\nexec {quoted}\n", encoding="utf-8")
+            target.chmod(0o755)
+            return target
+        folder = desktop or Path.home() / ".local" / "share" / "applications"
+        folder.mkdir(parents=True, exist_ok=True)
+        target = folder / "hippocampus.desktop"
+        target.write_text("[Desktop Entry]\nType=Application\nName=Hippocampus\n"
+                          "Comment=See what Claude Code remembers\n"
+                          f"Exec={quoted}\nTerminal=false\nCategories=Utility;\n", encoding="utf-8")
+        target.chmod(0o755)
+        return target
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def _windows_desktop() -> Path:
+    done = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command",
+                           "[Environment]::GetFolderPath('Desktop')"], capture_output=True, text=True, timeout=60)
+    found = done.stdout.strip()
+    return Path(found) if found else Path.home() / "Desktop"
+
+
+def _sh_quote(text: str) -> str:
+    return "'" + text.replace("'", "'\\''") + "'"
+
+
+def add_rule(target: Path | None = None) -> bool:
+    """Add the 'search before saying you don't know' line to the user's own CLAUDE.md. False if already there."""
+    target = target or claude_dir() / "CLAUDE.md"
+    existing = target.read_text(encoding="utf-8", errors="replace") if target.is_file() else ""
+    if "memory_search" in existing:
+        return False
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with open(target, "a", encoding="utf-8") as out:
+        out.write(("" if not existing or existing.endswith("\n\n") else "\n" if existing.endswith("\n") else "\n\n")
+                  + f"- {RULE}\n")
+    return True
+
+
+def setup(paths: Paths, yes: bool = False, out=print, asker: Asker | None = None, runner=subprocess.run) -> int:
+    ask = asker or Asker(yes)
+    out("Hippocampus setup. Four steps; each one says what it will change before it does it.\n")
+
+    # 1. the memory folder
+    out("1. Your memory folder")
+    folders = discover_memory_dirs(paths.projects_dir)
+    count = len(store.list_memories(paths))
+    if setting_memory_dir():
+        out(f"   One shared folder for every project: {paths.memory_dir} ({count} memories).")
+    elif folders:
+        out(f"   Claude Code keeps one memory folder per project. Found {len(folders)}; the most recent is")
+        out(f"   {paths.memory_dir} ({count} memories). The app has a picker for the others, and the")
+        out("   tools Claude calls always use the folder of the project you are working in.")
+    else:
+        out("   No memories yet. That is fine: Claude Code creates the folder the first time it saves one.")
+        out("   To see the app with content now, run: hippocampus demo")
+
+    # 2. the tools
+    out("\n2. Connect the search tools to Claude Code")
+    wanted = server_command()
+    current = registered(runner)
+    if not shutil.which("claude"):
+        out("   The `claude` command was not found, so this step is skipped. Install Claude Code, then run")
+        out("   `hippocampus setup` again. The app itself works without it.")
+    elif current and wanted[-2].replace("\\", "/").lower() in current.replace("\\", "/").lower():
+        out("   Already connected.")
+    elif ask.confirm("   Add the tools for every project (claude mcp add --scope user hippocampus)?"):
+        if current:
+            claude("mcp", "remove", "--scope", "user", "hippocampus", runner=runner)
+        code, text = claude("mcp", "add", "--scope", "user", "hippocampus", "--", *wanted, runner=runner)
+        out("   Connected. New Claude Code sessions will have them." if code == 0
+            else f"   That did not work: {text.strip()[:300]}\n   Run `hippocampus doctor` for the command to try by hand.")
+    else:
+        out("   Skipped.")
+
+    # 3. the index
+    out("\n3. Index your past sessions so they can be searched")
+    db = index.connect(paths)
+    index.refresh_memories(paths, db)
+    started = time.time()
+
+    def progress(done, total):
+        out(f"   {done} of about {total} transcripts...")
+    result = index.refresh_sessions(paths, db, progress=progress)
+    totals = index.stats(db)
+    db.close()
+    out(f"   Done in {time.time() - started:.0f} s: {totals['memories']} memories and {totals['sessions']} sessions "
+        f"({totals['session_messages']} messages) are searchable. {result['files_indexed']} transcripts were new.")
+    out("   To keep a project out: hippocampus exclude <part of its path>")
+
+    # 4. conveniences
+    out("\n4. Optional")
+    if ask.confirm("   Put a Hippocampus launcher on your desktop (or in your app menu on Linux)?"):
+        made = make_launcher()
+        out(f"   Created {made}" if made else "   Could not create it. Start the app with: hippocampus ui")
+    if shutil.which("claude") and ask.confirm(
+            "   Add one line to your CLAUDE.md telling Claude to search before saying it does not know?", default=False):
+        out(f"   Added to {claude_dir() / 'CLAUDE.md'}" if add_rule() else "   It was already there.")
+
+    out("\nAll set. Open the app with `hippocampus ui`, check things any time with `hippocampus doctor`.")
+    return 0
+
+
+# ---------- doctor ----------
+
+def _port_state(port: int = PORT) -> str:
+    """'ours' (the app is running), 'free', or 'taken' (something else is using it)."""
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/ping", timeout=0.6) as res:
+            return "ours" if b'"ok"' in res.read(200) else "taken"
+    except OSError:
+        pass
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.settimeout(0.4)
+        return "taken" if probe.connect_ex(("127.0.0.1", port)) == 0 else "free"
+
+
+def checks(paths: Paths, runner=subprocess.run) -> list[tuple[str, str, str, str]]:
+    """Every check as (state, name, what was found, how to fix). state: ok, warn or fail."""
+    found = []
+
+    def add(state, name, detail, fix=""):
+        found.append((state, name, detail, fix))
+
+    version = ".".join(str(n) for n in sys.version_info[:3])
+    if sys.version_info >= (3, 10):
+        add("ok", "Python", version)
+    else:
+        add("fail", "Python", f"{version} is too old", "Install Python 3.10 or newer from python.org.")
+    try:
+        sqlite3.connect(":memory:").execute("CREATE VIRTUAL TABLE t USING fts5(x)")
+        add("ok", "Search engine", f"SQLite {sqlite3.sqlite_version} with full-text search")
+    except sqlite3.Error:
+        add("fail", "Search engine", "this Python's SQLite has no full-text search (FTS5)",
+            "Use the Python from python.org, which includes it.")
+
+    count = len(store.list_memories(paths))
+    if paths.memory_dir.is_dir():
+        add("ok", "Memory folder", f"{paths.memory_dir} ({count} memories)")
+    else:
+        add("warn", "Memory folder", f"{paths.memory_dir} does not exist yet",
+            "Nothing to fix: Claude Code creates it when it first saves a memory. Try `hippocampus demo` meanwhile.")
+    load = review.index_load(paths)
+    if count and not store.read_index(paths):
+        add("warn", "MEMORY.md", "missing or unreadable, so Claude loads none of these memories",
+            "Ask Claude to rebuild MEMORY.md from the files in the memory folder.")
+    elif load["state"] != "ok":
+        add("warn", "MEMORY.md", f"{load['lines']} lines, {load['bytes'] / 1000:.1f} KB: "
+            + ("over" if load["state"] == "over" else "close to") + " what Claude Code loads (200 lines or 25 KB)",
+            "Shorten the one-line hooks or merge entries.")
+    elif count:
+        add("ok", "MEMORY.md", f"{load['lines']} lines, well inside what Claude Code loads")
+
+    if not shutil.which("claude"):
+        add("warn", "Claude Code", "the `claude` command was not found",
+            "Install Claude Code. The app works without it; the search tools need it.")
+    else:
+        add("ok", "Claude Code", shutil.which("claude"))
+        current = registered(runner)
+        by_hand = "claude mcp add --scope user hippocampus -- " + subprocess.list2cmdline(server_command())
+        if not current:
+            add("fail", "Search tools", "not connected to Claude Code", f"Run `hippocampus setup`, or: {by_hand}")
+        else:
+            missing = [part for part in current.replace('"', "").split()
+                       if part.endswith(("run.py", ".exe")) and os.sep in os.path.normpath(part)
+                       and not Path(part).exists()]
+            if missing:
+                add("fail", "Search tools", f"connected, but {missing[0]} no longer exists",
+                    f"Run `hippocampus setup` to reconnect, or: {by_hand}")
+            else:
+                add("ok", "Search tools", f"connected ({current})")
+
+    try:
+        excluded = index.load_exclusions(paths)
+        left_out = len(excluded["projects"]) + len(excluded["sessions"])
+        add("ok", "Exclusions", f"{left_out} left out of the index" if left_out else "nothing excluded")
+    except index.ExclusionError as exc:
+        add("fail", "Exclusions", str(exc), f"Open {paths.exclude_file} and repair it, or move it away.")
+    if not paths.db_file.exists():
+        add("warn", "Index", "not built yet", "Run `hippocampus index` (or `hippocampus setup`).")
+    else:
+        try:
+            db = index.connect(paths)
+            totals, refreshed = index.stats(db), index.last_session_refresh(db)
+            db.close()
+            age = (time.time() - refreshed) / 86400 if refreshed else None
+            detail = f"{totals['sessions']} sessions, {totals['session_messages']} messages, {totals['memories']} memories"
+            if age is None:
+                add("warn", "Index", detail + "; past sessions not indexed yet", "Run `hippocampus index`.")
+            elif age > 14:
+                add("warn", "Index", detail + f"; last refreshed {age:.0f} days ago",
+                    "Run `hippocampus index`. It also refreshes itself whenever Claude searches.")
+            else:
+                add("ok", "Index", detail)
+        except sqlite3.Error as exc:
+            add("fail", "Index", f"cannot be opened ({exc})",
+                f"Move {paths.db_file} aside and run `hippocampus index`; it is rebuilt from your files.")
+
+    port = _port_state()
+    if port == "taken":
+        add("warn", "App", f"another program is using port {PORT}", f"Start the app on another port: hippocampus ui --port {PORT + 1}")
+    else:
+        add("ok", "App", "running now" if port == "ours" else f"ready to start on port {PORT}")
+    return found
+
+
+def doctor(paths: Paths, out=print, runner=subprocess.run) -> int:
+    results = checks(paths, runner)
+    marks = {"ok": "ok  ", "warn": "note", "fail": "FAIL"}
+    width = max(len(name) for _, name, _, _ in results)
+    for state, name, detail, fix in results:
+        out(f"{marks[state]}  {name.ljust(width)}  {detail}")
+        if fix:
+            out(f"      {' ' * width}  -> {fix}")
+    failed = sum(1 for state, *_ in results if state == "fail")
+    notes = sum(1 for state, *_ in results if state == "warn")
+    out("")
+    out("Everything works." if not failed and not notes else
+        f"{failed} thing(s) to fix, {notes} note(s)." if failed else f"Working. {notes} note(s) above.")
+    return 1 if failed else 0

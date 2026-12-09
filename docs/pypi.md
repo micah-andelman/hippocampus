@@ -1,0 +1,26 @@
+# Hippocampus
+
+See, search and review what Claude Code remembers about you. Runs on your own
+computer, with nothing to sign up for.
+
+Claude Code saves what it learns about you as small notes, then loads only a
+one-line index of them into each session. Hippocampus is an app and a set of
+tools for Claude that let you see those notes, search them and every past
+session, approve new ones, and find the ones that have gone stale.
+
+- Four views of your memories: a brain, a link graph, a timeline and a list.
+- A search tool for Claude over your memories and every past session.
+- An inbox: nothing Claude suggests becomes a memory until you approve it.
+- A health report of memories that look out of date, overlap, or are never loaded.
+- Python standard library only: no packages, no account, no network.
+
+```
+pip install hippocampus-memory
+hippocampus setup
+```
+
+`hippocampus demo` opens the app on made-up data, and `hippocampus doctor`
+checks an install and says how to fix what is wrong.
+
+Screenshots, the install guide and the rest of the docs are at
+<https://github.com/micah-andelman/hippocampus>.

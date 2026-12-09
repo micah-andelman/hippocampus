@@ -5,7 +5,7 @@ A local tool that lets people see, search and review what Claude Code remembers 
 - Standard library only, on purpose: no install step can fail and nothing phones home. Do not add dependencies.
 - Entry points: `python run.py <command>` from a clone, or the `hippocampus` command once installed.
 - Tests: `python -X utf8 -m unittest discover -s tests`. They use temp folders and never touch real memory. CI runs them on Linux, macOS and Windows.
-- Layout: `hippocampus/config.py` finds the memory folder, `store.py` reads and writes memory files, `index.py` + `search.py` are the SQLite full-text index, `review.py` is the health check, `server.py` is the MCP server, `web.py` + `page.html` + `app.js` + `style.css` are the app, `demo.py` is the made-up data.
+- Layout: `hippocampus/config.py` finds the memory folder, `store.py` reads and writes memory files, `index.py` + `search.py` are the SQLite full-text index, `review.py` is the health check, `setup.py` is `setup` and `doctor`, `server.py` is the MCP server, `web.py` + `page.html` + `app.js` + `style.css` are the app, `demo.py` is the made-up data.
 - Never delete a user's memory file. Rejected proposals and replaced memories are moved to holding folders under the data folder.
 - No hooks and nothing automatic: memories are only proposed when the user asks, and only become live when they approve.
 - The demo data in `demo.py` is fictional. Keep real people and real paths out of the repo, including in tests and screenshots.

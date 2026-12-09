@@ -9,5 +9,6 @@ First release.
 - Full-text search over memories and past Claude Code sessions, in an index that several sessions can share.
 - Finds the memory folder by itself: a shared folder, or the one for the git repository a session runs in.
 - `exclude`, `include` and `forget` commands to keep projects or single conversations out of the index.
+- `setup` connects the tools, builds the index and makes a launcher; `doctor` checks each part and prints the fix.
 - `demo` command with a made-up memory folder.
 - Claude Code plugin with a `capture` skill.

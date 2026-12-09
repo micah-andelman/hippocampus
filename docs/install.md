@@ -1,0 +1,145 @@
+# Installing Hippocampus
+
+Written for someone who has not used a terminal before. If you have, the short
+version is at the bottom.
+
+The whole thing takes about five minutes, most of it waiting for Python to
+install if you do not have it yet.
+
+## What you need first
+
+**Python 3.10 or newer.** Hippocampus is written in Python and uses nothing
+beyond what Python ships with.
+
+**Claude Code, if you want Claude to search.** The app (the brain, the list,
+the health report) works without it. The search tools are for Claude Code, so
+they need it installed and signed in.
+
+**Memories to look at.** If you have used Claude Code for a while you already
+have them. If you have not, `hippocampus demo` shows the app on a made-up
+person so you can see what it does.
+
+## Step 1: open a terminal
+
+- **Windows:** press the Windows key, type `PowerShell`, press Enter.
+- **macOS:** press Cmd+Space, type `Terminal`, press Enter.
+- **Linux:** open your terminal app.
+
+You type a line, press Enter, and read what comes back.
+
+## Step 2: check Python
+
+Type this and press Enter:
+
+```
+python --version
+```
+
+On macOS and Linux, try `python3 --version` if that says the command is not
+found. You want to see `Python 3.10` or a higher number.
+
+If Python is missing or older:
+
+- **Windows:** install it from [python.org/downloads](https://www.python.org/downloads/). On the first screen of the installer, tick **Add python.exe to PATH**. Then close PowerShell and open it again.
+- **macOS:** install it from [python.org/downloads](https://www.python.org/downloads/).
+- **Linux:** use your package manager, for example `sudo apt install python3 python3-pip`.
+
+## Step 3: install
+
+```
+pip install hippocampus-memory
+```
+
+On macOS and Linux this may be `pip3`. If your system says the environment is
+"externally managed", use `pipx install hippocampus-memory` instead
+(`sudo apt install pipx` or `brew install pipx` first).
+
+Check it worked:
+
+```
+hippocampus --version
+```
+
+If that says the command is not found, Python's scripts folder is not on your
+PATH. You can skip fixing that: everywhere this guide says `hippocampus`, type
+`python -m hippocampus` instead.
+
+## Step 4: setup
+
+```
+hippocampus setup
+```
+
+Setup has four steps. Each one says what it will change before it does it, and
+you can answer no to any question.
+
+| Step | What it does | What it changes |
+|---|---|---|
+| 1. Memory folder | Finds where Claude Code keeps your memories | Nothing |
+| 2. Search tools | Connects the tools to Claude Code for every project | Adds one entry to Claude Code's settings |
+| 3. Index | Reads your past sessions so they can be searched | Creates `~/.hippocampus/index.db` |
+| 4. Optional | A desktop launcher, and one line for your `CLAUDE.md` | Only what you say yes to |
+
+Step 3 takes a few seconds for most people and about a minute if you have
+thousands of sessions. The first time, it reads everything; after that it only
+reads what changed.
+
+The `CLAUDE.md` line is: *Before saying you don't know something about me or my
+earlier work, search with memory_search.* Claude decides for itself when to
+search; this makes it search more readily. It is off unless you say yes.
+
+Running setup again is safe. It skips what is already done.
+
+## Step 5: look around
+
+```
+hippocampus ui
+```
+
+Your browser opens on the brain view. Click any bright point to read that
+memory. The tabs at the top switch between Brain, Graph, Timeline and List;
+Inbox and Health are on the right.
+
+Then start a **new** Claude Code session (the tools load when a session starts)
+and ask it something only an old conversation would know, such as "what did we
+decide about …?".
+
+## After that
+
+- **Capture a session.** Before you finish a session, say "capture this session". Claude suggests memories; they wait in the Inbox until you approve, edit or reject them.
+- **Check the health report now and then.** It lists memories that look out of date or are never loaded.
+- **Keep private work out.** `hippocampus exclude client-work` leaves every session from a project whose path contains `client-work` out of the search index.
+- **Several memory folders.** Claude Code keeps one per project unless you tell it otherwise. The picker in the app's top bar switches between them, and `hippocampus where` lists them. The tools Claude calls always use the folder of the project you are working in.
+
+## If something goes wrong
+
+```
+hippocampus doctor
+```
+
+It checks each part and prints the fix next to anything that is wrong.
+[`troubleshooting.md`](troubleshooting.md) explains each line.
+
+## Updating and removing
+
+```
+pip install --upgrade hippocampus-memory
+```
+
+To remove it:
+
+```
+claude mcp remove --scope user hippocampus
+pip uninstall hippocampus-memory
+```
+
+Then delete the `~/.hippocampus` folder and the desktop launcher if you made
+one. Your memories are untouched: they belong to Claude Code, not to Hippocampus.
+
+## The short version
+
+```
+pip install hippocampus-memory     # or pipx, or: git clone … && python run.py setup
+hippocampus setup                  # --yes to take the defaults
+hippocampus doctor
+```

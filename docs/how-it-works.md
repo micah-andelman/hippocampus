@@ -1,0 +1,114 @@
+# How Hippocampus works
+
+```
+memory folder + session transcripts  ->  index (SQLite full-text search)  ->  tools for Claude + the app
+Claude  ->  memory_propose  ->  _inbox folder  ->  you approve  ->  memory folder + MEMORY.md
+```
+
+Hippocampus reads files Claude Code already writes. It adds a search index, an
+approval step and a way to look at it all. It does not change how Claude Code
+saves or loads memories.
+
+## What Claude Code keeps
+
+**Memories.** One markdown file per fact, with a name, a one-line description
+and a type (`user`, `feedback`, `project` or `reference`). They can link to each
+other with `[[wikilinks]]`.
+
+**MEMORY.md.** The index. Each line points at one memory file. Claude Code loads
+the first 200 lines or 25 KB of this file at the start of every session, and
+reads the memory files themselves only when it decides to. A memory that is not
+listed here is never loaded; a `MEMORY.md` that is too long is cut off without
+warning. The health report flags both.
+
+**Transcripts.** Every session is saved in full under
+`~/.claude/projects/<project>/`.
+
+## Which memory folder
+
+By default Claude Code keeps one memory folder per project, at
+`~/.claude/projects/<project>/memory/`, where a project is a git repository
+(every folder inside it, and every worktree, shares one). If you set
+`autoMemoryDirectory` in Claude Code's settings, every project shares the one
+folder you name.
+
+Hippocampus picks the folder in this order:
+
+1. `--memory-dir` on the command line
+2. the `HIPPOCAMPUS_MEMORY_DIR` environment variable
+3. `autoMemoryDirectory` in Claude Code's settings
+4. for the tools Claude calls: the folder of the project the session runs in
+5. for the app and the command line: the most recently changed folder
+
+A project with no memories yet shows none. It never borrows another project's.
+`hippocampus where` shows which folder is in use and lists the others.
+
+## The index
+
+`~/.hippocampus/index.db` is one SQLite file with full-text search over every
+memory and every message of every past session. Tool calls, tool results and
+system notes are left out; what you and Claude said is kept.
+
+- It is rebuilt from your files, so moving it aside loses nothing.
+- It refreshes itself: memories before every search, sessions every ten minutes while Claude is using the tools. `hippocampus index` does it on demand.
+- Several Claude sessions can use it at once.
+- Search matches words, with stemming (so "soldering" finds "soldered"), best matches first. It does not match meaning, which is why Claude is told to try a few phrasings.
+
+Size and speed, measured with `python tools/bench.py` on a made-up history of
+5,000 sessions (300,000 messages, 500 MB of transcripts): the first index took
+about a minute and later refreshes about a second. The index is roughly 1.7
+times the size of the text it covers. Searches for rare words are instant;
+searches for words that appear in most messages take about 0.2 s at 150,000
+messages.
+
+## The tools Claude gets
+
+| Tool | What it does |
+|---|---|
+| `memory_search` | Ranked search over memories and past sessions, with snippets |
+| `memory_read` | One memory in full |
+| `session_read` | A past session around a search hit |
+| `memory_propose` | Queue a suggested memory for your approval |
+| `memory_review` | The health report |
+
+There are no hooks and nothing runs by itself. Claude calls these when it
+judges they will help, or when you ask.
+
+## The inbox
+
+`memory_propose` writes a file into `_inbox` inside the memory folder. It is not
+a memory yet and Claude Code does not load it. In the app you can edit the text,
+choose the section and approve it, which moves it into the memory folder and
+adds its line to `MEMORY.md`, or reject it, which moves it to
+`~/.hippocampus/rejected`. A suggestion that replaces an existing memory keeps
+the old version in `~/.hippocampus/replaced`.
+
+## The health report
+
+| It flags | Why it matters |
+|---|---|
+| Possibly stale | Nothing dated recently; project notes age fastest |
+| Possible overlaps | Two memories on one topic can contradict each other |
+| Not listed in MEMORY.md | Claude never loads it |
+| MEMORY.md points to missing files | A dead line using up the load limit |
+| Broken links | A `[[link]]` to a memory that does not exist |
+| MEMORY.md near the load limit | Past it, the end of the file is ignored |
+
+## Settings
+
+All optional.
+
+| Environment variable | Meaning |
+|---|---|
+| `HIPPOCAMPUS_MEMORY_DIR` | Use this memory folder |
+| `HIPPOCAMPUS_DATA_DIR` | Where the index and holding folders go (default `~/.hippocampus`) |
+| `CLAUDE_CONFIG_DIR` | Where Claude Code's own folder is, if not `~/.claude` |
+
+The memory folder is plain markdown with wikilinks, so it also opens as an
+Obsidian vault, and the detail panel has an "Open in Obsidian" button.
+
+## What it does not do
+
+- It does not understand meaning; it matches words.
+- It does not sync between computers.
+- It reads Claude Code's memory and transcript files. Those formats are not a published standard and may change. Content it does not recognise is skipped, not guessed at.
