@@ -321,12 +321,13 @@ function placeInBrain() {
 }
 
 /* ---------- timeline layout: one lane per section, placed by latest date ---------- */
+const TIMELINE_X0 = -1.42, TIMELINE_X1 = 1.5;             // its left and right ends, in the stage's units
 function layoutTimeline() {
   const day = 86400000, today = Date.now();
   const stamp = (n) => new Date(n.m.newest + 'T12:00:00').getTime();
   let min = Math.min(today - 30 * day, ...nodes.map(stamp));
   min -= 4 * day;
-  const X0 = -1.42, X1 = 1.5, lanes = [...data.sections];
+  const X0 = TIMELINE_X0, X1 = TIMELINE_X1, lanes = [...data.sections];
   if (nodes.some((n) => sectionIndex(n.m.section) < 0)) lanes.push('');
   const gap = lanes.length > 1 ? 1.62 / (lanes.length - 1) : 0;
   const laneY = (i) => (lanes.length > 1 ? 0.80 - i * gap : 0);
@@ -347,6 +348,16 @@ function layoutTimeline() {
     }
   });
   timeline = { min, max: today, X0, X1, lanes: lanes.map((name, i) => ({ name: name || 'Not in the index', y: laneY(i), color: name ? colorOf(name) : UNFILED })) };
+  ctx.font = LANE_FONT;
+  timeline.nameW = Math.max(0, ...timeline.lanes.map((lane) => ctx.measureText(lane.name).width));
+}
+/* How big the timeline is drawn and where its middle goes. The lane names stand in a margin at its left; in a window
+   too narrow to spare one, the timeline keeps the width and each name is set above its lane instead. */
+function fitTimeline(roomW) {
+  const base = Math.min(roomW / 3.5, (H - 170) / 2.15), margin = (timeline ? timeline.nameW : 0) + 44;
+  const unit = Math.min(base, (roomW - margin - 34) / (TIMELINE_X1 - TIMELINE_X0));
+  if (unit < base * 0.75) return { unit: base, cx: roomW / 2, above: true };
+  return { unit, cx: Math.max(roomW / 2, margin - TIMELINE_X0 * unit), above: false };
 }
 
 /* ---------- build everything from the server's state ---------- */
@@ -438,6 +449,7 @@ function bringToFront(node) {
   userTurned = true; lastTouch = performance.now(); spin = 0;
 }
 const FOCAL = 3.4, INK = '#0d0c0b', BONE = '#ece8df', PLATE = '"Sitka Text", "Iowan Old Style", Charter, Cambria, Georgia, serif';
+const LANE_FONT = `italic 14px ${PLATE}`;
 
 function resize() {
   dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -459,7 +471,9 @@ function frame(now) {
   const dt = Math.min(1000, now - (lastFrame || now - 16)); lastFrame = now;
   const onStage = STAGE_VIEWS.includes(view), ease = reduced ? 1 : 1 - Math.exp(-dt / 143);
   const roomW = W - panelWidth();
-  const unit = view === 'brain' || !onStage ? Math.min(roomW * 0.42, (H - 120) * 0.47) : Math.min(roomW / 3.5, (H - 170) / 2.15);
+  const fit = view === 'timeline' ? fitTimeline(roomW) : null;
+  const unit = fit ? fit.unit : Math.min(roomW * 0.42, (H - 120) * 0.47);
+  if (fit && timeline) timeline.above = fit.above;
   if (view === 'brain' && userTurned && !drag && !selected && !reduced && now - lastTouch > 9000) {
     userTurned = false;                                    // left alone for a while: drift back to the slow sway
     swayFrom = now - Math.asin(clamp((((cam.tRotY - Math.PI) % 6.2832 + 9.4248) % 6.2832 - Math.PI) / 0.42, -1, 1)) * 5200;
@@ -473,7 +487,7 @@ function frame(now) {
   }
   // with nothing remembered yet, the brain steps aside (and dims) to leave room for the welcome text
   const empty = !nodes.length, wide = W >= 1000;
-  cam.unit += (unit - cam.unit) * ease; cam.cx += (roomW * (empty && wide ? 0.72 : 0.5) - cam.cx) * ease;
+  cam.unit += (unit - cam.unit) * ease; cam.cx += ((fit ? fit.cx : roomW * (empty && wide ? 0.72 : 0.5)) - cam.cx) * ease;
   cam.rotY += (cam.tRotY - cam.rotY) * ease; cam.rotX += (cam.tRotX - cam.rotX) * ease;
   cam.stretch += (cam.tStretch - cam.stretch) * ease;
   cam.zoom += (cam.tZoom - cam.zoom) * ease; cam.panX += (cam.tPanX - cam.panX) * ease; cam.panY += (cam.tPanY - cam.panY) * ease;
@@ -690,15 +704,19 @@ function drawAxis() {
   ctx.globalAlpha = axisAlpha; ctx.fillStyle = '#d6ab62'; ctx.fillText('Today', right, bottom + 5);
   ctx.textAlign = 'left';
 }
-/* The lane names stay put at the left while the timeline slides under them, so they are drawn last, over a cleared margin. */
+/* The lane names stay put at the left while the timeline slides under them, so they are drawn last: over a cleared
+   margin, or (in a narrow window, see fitTimeline) above their lanes. */
 function drawLaneNames() {
   if (!timeline.lanes.length) return;
-  const frameL = cam.cx + timeline.X0 * cam.unit;
-  ctx.globalAlpha = Math.min(1, axisAlpha * 1.5) * clamp((cam.stretch - 1) * 20, 0, 1); ctx.fillStyle = INK; ctx.fillRect(0, 70, frameL - 16, H - 70);
-  ctx.font = `italic 14px ${PLATE}`; ctx.textBaseline = 'middle'; ctx.textAlign = 'right';
+  const frameL = cam.cx + timeline.X0 * cam.unit, above = timeline.above;
+  ctx.font = LANE_FONT; ctx.textBaseline = 'middle'; ctx.textAlign = above ? 'left' : 'right';
+  if (!above) { ctx.globalAlpha = Math.min(1, axisAlpha * 1.5) * clamp((cam.stretch - 1) * 20, 0, 1); ctx.fillStyle = INK; ctx.fillRect(0, 70, frameL - 16, H - 70); }
+  ctx.lineWidth = 4; ctx.strokeStyle = INK; ctx.lineJoin = 'round';
   for (const lane of timeline.lanes) {
+    const y = project(0, lane.y, 0)[1];
     ctx.globalAlpha = axisAlpha * 0.95; ctx.fillStyle = lane.color;
-    ctx.fillText(lane.name, frameL - 30, project(0, lane.y, 0)[1]);
+    if (above) { ctx.strokeText(lane.name, Math.max(12, frameL - 14), y - 15); ctx.fillText(lane.name, Math.max(12, frameL - 14), y - 15); }
+    else ctx.fillText(lane.name, frameL - 30, y);
   }
   ctx.textAlign = 'left'; ctx.globalAlpha = 1;
 }
@@ -861,6 +879,7 @@ $('panel-close').onclick = closePanel;
 function sheet(...content) { $('sheet').replaceChildren(...content); }
 
 function renderList() {
+  if (!nodes.length) return sheet(el('p', { className: 'empty', textContent: 'No memories yet. The Brain tab says how to get the first ones.' }));
   const cols = [['title', 'Memory'], ['section', 'Section'], ['type', 'Kind'], ['newest', 'Last dated'], ['deg', 'Links']];
   const head = el('tr');
   for (const [key, label] of cols) {
@@ -1095,11 +1114,15 @@ function renderInsights() {
       dot.addEventListener('click', () => select(node)); dot.addEventListener('keydown', (e) => { if (e.key === 'Enter') select(node); });
       dots.set(node, dot);
     });
+    let inked = -99;                                        // where the last name written ends
     starts.forEach(([x, node], i) => {                      // each name gets the room up to where the next section starts
-      const room = (i + 1 < starts.length ? starts[i + 1][0] : W + 12) - x - 8, full = node.m.section || 'Not in the index';
+      const last = i + 1 === starts.length, room = (last ? W + 12 : starts[i + 1][0]) - x - 8, full = node.m.section || 'Not in the index';
       const fit = Math.floor(room / 7.2), text = full.length <= fit ? full : fit >= 6 ? full.slice(0, fit - 1).trimEnd() + '…' : '';
-      if (!text) return;
-      const name = svg('text', { x: x - 4, y: floor + 34, class: 'lobe', fill: node.color }); name.textContent = text;
+      // the last section has nothing to its right, so a name too long for it is set back from the right edge if that is clear
+      const fromRight = last && text !== full && W - full.length * 7.2 > inked + 16;
+      if (!text && !fromRight) return;
+      const name = svg('text', fromRight ? { x: W, y: floor + 34, class: 'lobe', fill: node.color, 'text-anchor': 'end' } : { x: x - 4, y: floor + 34, class: 'lobe', fill: node.color });
+      name.textContent = fromRight ? full : text; inked = fromRight ? W : x - 4 + text.length * 7.2;
       const tip = svg('title'); tip.textContent = full; name.append(tip); arcs.append(name);
     });
     arcs.append(...dots.values());
@@ -1126,7 +1149,8 @@ function renderInsights() {
 function renderHealth() {
   const r = data.review;
   const col = el('div', { className: 'col' }, el('h1', { textContent: 'Health' }),
-    el('p', { className: 'note', textContent: `${r.total} memories checked. Click one to read it, then fix it in Obsidian or ask Claude to update it.` }));
+    el('p', { className: 'note', textContent: !r.total ? 'No memories to check yet.'
+      : `${r.total === 1 ? 'One memory' : r.total + ' memories'} checked. Click one to read it, then fix it in Obsidian or ask Claude to update it.` }));
   let found = 0;
   const group = (title, why, serious, rows, render) => {
     if (!rows.length) return;
@@ -1161,7 +1185,7 @@ function renderHealth() {
   group('May be out of date', 'These mention dates or plans that have probably passed.', false, r.stale, (s) => el('li', {}, memoryLink(s.name), el('span', { className: 'sub', textContent: `${s.age_days} ${s.age_days === 1 ? 'day' : 'days'} since its latest date. ${s.why[0].toUpperCase() + s.why.slice(1)}.` })));
   group('Overlap', 'Two memories cover the same ground. Check that they agree, or merge them.', false, r.possible_overlaps, (o) => el('li', {}, memoryLink(o.a), ' and ', memoryLink(o.b)));
   group('No description', 'The description is what Claude sees when deciding whether a memory is relevant.', false, r.missing_description, (f) => el('li', {}, memoryLink(f)));
-  if (!found) col.append(el('p', { className: 'empty', textContent: 'Nothing to fix.' }));
+  if (!found && r.total) col.append(el('p', { className: 'empty', textContent: 'Nothing to fix.' }));
   sheet(col);
 }
 
@@ -1186,6 +1210,7 @@ function renderLegend() {
   }
 }
 function setView(name) {
+  const changed = name !== view;
   view = name;
   for (const button of document.querySelectorAll('.views button')) button.setAttribute('aria-selected', String(button.dataset.view === name));
   const onStage = STAGE_VIEWS.includes(name);
@@ -1205,6 +1230,7 @@ function setView(name) {
   if (name === 'inbox') renderInbox();
   if (name === 'health') renderHealth();
   if (name === 'insights') renderInsights();
+  if (changed) $('sheet').scrollTop = 0;                   // a page opens at its top, not where the last one was left
   renderLegend();
 }
 for (const button of document.querySelectorAll('.views button')) button.onclick = () => setView(button.dataset.view);
@@ -1221,7 +1247,8 @@ $('q').addEventListener('keydown', async (e) => {
     for (const hit of found.sessions) {
       parts.push(el('div', { className: 'hit' },
         el('div', { className: 'when', textContent: `${niceDate(hit.ts.slice(0, 10))}, ${hit.role === 'user' ? 'you' : 'Claude'}${hit.title ? ', in "' + hit.title + '"' : ''}` }),
-        el('div', { className: 'snip', textContent: hit.snippet.replace(/\s+/g, ' ') })));
+        el('div', { className: 'snip' }, ...hit.snippet.replace(/\s+/g, ' ').split(/\x02([^\x03]*)\x03/)       // the matched words arrive marked
+          .map((part, i) => (i % 2 ? el('mark', { textContent: part }) : part)))));
     }
     selected = null; openPanel(...parts);
   } catch (err) { toast('Search failed. Is Hippocampus still running?', true); }
@@ -1315,6 +1342,10 @@ function setViewQuiet() {
 }
 
 window.addEventListener('resize', resize);
+// the bar wraps onto more rows in a narrow window; the pages under it start where it really ends
+const bar = document.querySelector('.bar'), measureBar = () => document.documentElement.style.setProperty('--bar-h', bar.offsetHeight + 'px');
+if (window.ResizeObserver) new ResizeObserver(measureBar).observe(bar); else window.addEventListener('resize', measureBar);
+measureBar();
 setInterval(() => { fetch('/api/ping').catch(() => {}); }, 30000);
 // opened as its own window (/?app) there is no title bar, so the page offers the way out; F11 brings the title bar back
 if (new URLSearchParams(location.search).has('app')) {
