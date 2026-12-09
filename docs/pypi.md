@@ -12,7 +12,7 @@ session, approve new ones, and find the ones that have gone stale.
 - A search tool for Claude over your memories and every past session.
 - An inbox: nothing Claude suggests becomes a memory until you approve it.
 - A health report of memories that look out of date, overlap, or are never loaded.
-- Python standard library only: no packages, no account, no network.
+- Runs on the Python standard library alone: no other packages, no account, no network.
 
 ```
 pip install hippocampus-memory

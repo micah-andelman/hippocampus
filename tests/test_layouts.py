@@ -287,6 +287,15 @@ class IndexStoreTests(Base):
         self.assertEqual(self.db.execute("SELECT count(*) FROM rows").fetchone()[0],
                          self.db.execute("SELECT (SELECT count(*) FROM fts) + (SELECT count(*) FROM notes)").fetchone()[0])
 
+    def test_deleted_transcript_leaves_the_index(self):
+        path = indexed_session(self)
+        self.assertTrue(search.search(self.db, "anything", "sessions") is not None)
+        holding = self.paths.data_dir / "gone.jsonl"
+        path.rename(holding)
+        index.refresh_sessions(self.paths, self.db)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM rows WHERE src=?", (str(path),)).fetchone()[0], 0)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM files WHERE path=?", (str(path),)).fetchone()[0], 0)
+
     def test_older_index_layout_is_rebuilt(self):
         self.db.execute("UPDATE meta SET v='1' WHERE k='schema'")
         self.db.commit()

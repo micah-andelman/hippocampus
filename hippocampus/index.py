@@ -279,6 +279,11 @@ def refresh_sessions(paths: Paths, db, progress=None) -> dict:
                 progress(done, len(files))
         except OSError:
             continue
+    if paths.projects_dir.is_dir():          # a transcript that was deleted must not stay searchable
+        here, current = str(paths.projects_dir), {str(p) for p in files}
+        for (path,) in db.execute("SELECT path FROM files WHERE ref NOT LIKE 'memory:%'").fetchall():
+            if path not in current and path.startswith(here):
+                _forget(db, path)
     db.execute("INSERT OR REPLACE INTO meta VALUES ('sessions_refreshed', ?)", (str(time.time()),))
     db.commit()
     return {"files_seen": len(files), "files_indexed": done, "rows_added": rows}

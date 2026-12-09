@@ -35,6 +35,9 @@ class FakeClaude:
         return types.SimpleNamespace(returncode=0, stdout="", stderr="")
 
 
+THIS_COPY = setup.server_command()[-2]          # what a registration of this checkout contains
+
+
 class SetupBase(Base):
     def setUp(self):
         super().setUp()
@@ -44,6 +47,7 @@ class SetupBase(Base):
             mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(self.home)}),
             mock.patch.object(setup.shutil, "which", lambda name: f"/fake/bin/{name}"),
             mock.patch.object(setup, "_port_state", lambda port=0: "free"),
+            mock.patch.object(setup, "_server_answers", lambda: True),
         ]
         for patch in patches:
             patch.start()
@@ -94,6 +98,44 @@ class SetupTests(SetupBase):
             setup.setup(self.paths, out=self.lines.append, asker=asker, runner=fake)
         self.assertEqual([call for call in fake.calls if call[:2] != ["mcp", "get"]], [])
 
+    def test_a_different_server_with_the_same_name_is_left_alone(self):
+        fake = FakeClaude(connected="x")
+        fake.connected = "someone-elses-tool --port 9"
+        with mock.patch.object(setup, "make_launcher", lambda: None):
+            setup.setup(self.paths, yes=True, out=self.lines.append, runner=fake)
+        self.assertEqual([call for call in fake.calls if call[:2] != ["mcp", "get"]], [])
+        self.assertIn("left alone", self.text())
+
+    def test_failed_reconnect_puts_the_old_connection_back(self):
+        fake = FakeClaude(connected="/old/hippocampus/run.py")
+        real = fake.__call__
+        state = {"first": True}
+
+        def flaky(command, **kw):
+            if command[1:3] == ["mcp", "add"] and state["first"]:
+                state["first"] = False
+                fake.calls.append(command[1:])
+                return types.SimpleNamespace(returncode=1, stdout="", stderr="boom")
+            return real(command, **kw)
+        with mock.patch.object(setup, "make_launcher", lambda: None):
+            setup.setup(self.paths, yes=True, out=self.lines.append, runner=flaky)
+        self.assertIn("put back", self.text())
+        self.assertIn("/old/hippocampus/run.py", fake.connected)
+
+    def test_launcher_never_replaces_a_file_that_is_not_ours(self):
+        desk = Path(self.tmp.name) / "desk2"
+        desk.mkdir()
+        (desk / "hippocampus.desktop").write_text("[Desktop Entry]\nName=My zoo notes\nExec=zoo\n", encoding="utf-8")
+        with mock.patch.object(setup.sys, "platform", "linux"):
+            first = setup.make_launcher(["/usr/bin/python3", "-m", "hippocampus", "ui"], desk)
+            again = setup.make_launcher(["/usr/bin/python3", "-m", "hippocampus", "ui"], desk)
+        self.assertEqual((first.name, again.name), ("hippocampus 2.desktop", "hippocampus 2.desktop"))
+        self.assertIn("zoo", (desk / "hippocampus.desktop").read_text(encoding="utf-8"))
+
+    def test_command_shown_for_pasting_is_quoted_for_the_shell(self):
+        with mock.patch.object(setup.sys, "platform", "linux"):
+            self.assertEqual(setup.show_command(["/opt/a b/py;thon", "x$(y)"]), "'/opt/a b/py;thon' 'x$(y)'")
+
     def test_rule_is_added_once(self):
         target = self.home / "CLAUDE.md"
         self.assertTrue(setup.add_rule())
@@ -109,7 +151,11 @@ class SetupTests(SetupBase):
         command = ["/opt/py thon/bin/hippocampus", "ui", "--auto-exit"]
         with mock.patch.object(setup.sys, "platform", "linux"):
             made = setup.make_launcher(command, desk)
-        self.assertIn("Exec='/opt/py thon/bin/hippocampus' 'ui' '--auto-exit'", made.read_text(encoding="utf-8"))
+        self.assertIn('Exec="/opt/py thon/bin/hippocampus" "ui" "--auto-exit"', made.read_text(encoding="utf-8"))
+        self.assertEqual(setup._desktop_quote('a "b" $c 50%'), '"a \\"b\\" \\$c 50%%"')
+        self.assertEqual(setup._sh_quote("it's"), "'it'\\''s'")
+        with mock.patch.object(setup.sys, "platform", "linux"):
+            self.assertIsNone(setup.make_launcher(["/bin/x\nrm -rf", "ui"], desk))
         with mock.patch.object(setup.sys, "platform", "darwin"):
             made = setup.make_launcher(command, desk)
         self.assertEqual(made.name, "Hippocampus.command")
@@ -122,7 +168,7 @@ class DoctorTests(SetupBase):
 
     def test_healthy_setup_passes(self):
         index.refresh_sessions(self.paths, self.db)
-        fake = FakeClaude(connected="hippocampus")
+        fake = FakeClaude(connected=THIS_COPY)
         self.assertEqual(setup.doctor(self.paths, out=self.lines.append, runner=fake), 0)
         self.assertNotIn("FAIL", self.text())
         self.assertEqual(self.states(fake)["Search tools"], "ok")
@@ -132,20 +178,34 @@ class DoctorTests(SetupBase):
         self.assertIn("claude mcp add --scope user hippocampus --", self.text())
 
     def test_connection_to_a_moved_copy_is_caught(self):
-        gone = str(Path(self.tmp.name) / "old-place" / "run.py")
-        self.assertEqual(self.states(FakeClaude(connected=gone))["Search tools"], "fail")
+        gone = str(Path(self.tmp.name) / "old-hippocampus" / "run.py")
+        found = {name: (state, detail) for state, name, detail, _ in setup.checks(self.paths, FakeClaude(connected=gone))}
+        self.assertEqual(found["Search tools"], ("fail", "connected to a copy that no longer exists"))
+
+    def test_other_states_of_the_connection(self):
+        elsewhere = Path(self.tmp.name) / "hippocampus-two"
+        elsewhere.mkdir()
+        (elsewhere / "run.py").write_text("", encoding="utf-8")
+        self.assertEqual(self.states(FakeClaude(connected=str(elsewhere / "run.py")))["Search tools"], "warn")
+        foreign = FakeClaude(connected="x")
+        foreign.connected = "--token SECRET123 something-else"
+        self.assertEqual(self.states(foreign)["Search tools"], "fail")
+        setup.doctor(self.paths, out=self.lines.append, runner=foreign)
+        self.assertNotIn("SECRET123", self.text())                       # never echo a registered command
+        with mock.patch.object(setup, "_server_answers", lambda: False):
+            self.assertEqual(self.states(FakeClaude(connected=THIS_COPY))["Search tools"], "fail")
 
     def test_damaged_exclusions_and_long_memory_index_are_reported(self):
         self.paths.exclude_file.write_text("{oops", encoding="utf-8")
         self.paths.index_file.write_text("\n".join(f"- [n{n}](n{n}.md)" for n in range(230)) + "\n", encoding="utf-8")
-        states = self.states(FakeClaude(connected="hippocampus"))
+        states = self.states(FakeClaude(connected=THIS_COPY))
         self.assertEqual((states["Exclusions"], states["MEMORY.md"]), ("fail", "warn"))
 
     def test_missing_memory_folder_is_a_note_not_a_failure(self):
         from hippocampus.config import Paths
         empty = Paths(memory_dir=Path(self.tmp.name) / "nowhere", projects_dir=self.paths.projects_dir,
                       data_dir=Path(self.tmp.name) / "fresh-data")
-        states = {name: state for state, name, _, _ in setup.checks(empty, FakeClaude(connected="hippocampus"))}
+        states = {name: state for state, name, _, _ in setup.checks(empty, FakeClaude(connected=THIS_COPY))}
         self.assertEqual((states["Memory folder"], states["Index"]), ("warn", "warn"))
 
 

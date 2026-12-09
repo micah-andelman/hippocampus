@@ -24,7 +24,7 @@ at all. Hippocampus is an app and a set of tools for Claude that fix that.
 - Gives Claude a search over your memories and every past session, so "we decided this three weeks ago" is findable.
 - Holds memories Claude suggests in an inbox; nothing becomes a memory until you approve it.
 - Reports memories that look out of date, overlap, or are never loaded.
-- Needs Python and nothing else: no packages, no account, no network.
+- Needs Python and nothing else to run: no other packages, no account, no network.
 
 ## Quick start
 
@@ -124,9 +124,10 @@ Press Enter in the search box to search past sessions too.
 ## Your data
 
 Everything stays on your computer. The program is the same for everyone;
-`~/.hippocampus` is yours: the search index and two holding folders for
-rejected and replaced memories. Delete it and nothing is lost, because the
-index is rebuilt from files Claude Code already keeps.
+`~/.hippocampus` is yours: the search index, your list of what to leave out
+of it, and two holding folders for rejected and replaced memories. The index
+can be deleted freely, because it is rebuilt from files Claude Code already
+keeps; the list and the holding folders are only there.
 
 - Nothing is sent anywhere. The only network traffic is the page talking to the app on your own machine.
 - The index holds the text of your past sessions, like the transcripts Claude Code already stores. `hippocampus exclude` keeps a project out of it.

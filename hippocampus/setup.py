@@ -1,5 +1,6 @@
 """`hippocampus setup` connects everything in one go; `hippocampus doctor` checks it and says how to fix it."""
 import os
+import shlex
 import shutil
 import socket
 import sqlite3
@@ -60,6 +61,24 @@ def registered(runner=subprocess.run) -> str | None:
     return f"{command} {args}".strip() or "(connected)"
 
 
+def is_ours(current: str) -> bool:
+    """True when a registered command is a Hippocampus server (this copy or another), not something else
+    that happens to use the name."""
+    words = current.replace("\\", "/").replace('"', "").lower().split()
+    return bool(words) and words[-1] == "serve" and any("hippocampus" in word for word in words[:-1])
+
+
+def is_this_copy(current: str) -> bool:
+    wanted = server_command()
+    key = wanted[-2].replace("\\", "/").lower()            # run.py of this clone, or the module name
+    return is_ours(current) and key in current.replace("\\", "/").lower()
+
+
+def show_command(parts: list[str]) -> str:
+    """A command line that is safe to paste into this system's shell."""
+    return subprocess.list2cmdline(parts) if sys.platform == "win32" else shlex.join(parts)
+
+
 # ---------- setup ----------
 
 class Asker:
@@ -85,7 +104,7 @@ def make_launcher(command: list[str] | None = None, desktop: Path | None = None)
     try:
         if sys.platform == "win32":
             desktop = desktop or _windows_desktop()
-            target = desktop / "Hippocampus.lnk"
+            target = _free_name(desktop, "Hippocampus", ".lnk", _shortcut_is_ours)
             exe = Path(command[0])
             windowless = exe.with_name("pythonw.exe")
             if exe.name.lower() == "python.exe" and windowless.is_file():
@@ -101,22 +120,52 @@ def make_launcher(command: list[str] | None = None, desktop: Path | None = None)
             subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
                            env=env, check=True, capture_output=True, timeout=60)
             return target
+        if any("\n" in part or "\r" in part for part in command):
+            return None                                             # no safe way to write that into a launcher
         quoted = " ".join(_sh_quote(part) for part in command)
         if sys.platform == "darwin":
-            target = (desktop or Path.home() / "Desktop") / "Hippocampus.command"
+            target = _free_name(desktop or Path.home() / "Desktop", "Hippocampus", ".command", _text_is_ours)
             target.write_text(f"#!/bin/sh\nexec {quoted}\n", encoding="utf-8")
             target.chmod(0o755)
             return target
         folder = desktop or Path.home() / ".local" / "share" / "applications"
         folder.mkdir(parents=True, exist_ok=True)
-        target = folder / "hippocampus.desktop"
+        target = _free_name(folder, "hippocampus", ".desktop", _text_is_ours)
         target.write_text("[Desktop Entry]\nType=Application\nName=Hippocampus\n"
                           "Comment=See what Claude Code remembers\n"
-                          f"Exec={quoted}\nTerminal=false\nCategories=Utility;\n", encoding="utf-8")
+                          f"Exec={' '.join(_desktop_quote(part) for part in command)}\n"
+                          "Terminal=false\nCategories=Utility;\n", encoding="utf-8")
         target.chmod(0o755)
         return target
     except (OSError, subprocess.SubprocessError):
         return None
+
+
+def _text_is_ours(path: Path) -> bool:
+    try:
+        return "hippocampus" in path.read_text(encoding="utf-8", errors="replace")[:4000].lower()
+    except OSError:
+        return False
+
+
+def _shortcut_is_ours(path: Path) -> bool:
+    try:
+        done = subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command",
+             "$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:HIPPO_LNK);$s.TargetPath+' '+$s.Arguments"],
+            env={**os.environ, "HIPPO_LNK": str(path)}, capture_output=True, text=True, timeout=60)
+        return "hippocampus" in done.stdout.lower()
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def _free_name(folder: Path, stem: str, suffix: str, ours) -> Path:
+    """`stem+suffix` in `folder`, unless a file of that name exists that we did not make: then a free name."""
+    target, n = folder / f"{stem}{suffix}", 2
+    while (target.exists() or target.is_symlink()) and not (target.is_file() and not target.is_symlink() and ours(target)):
+        target = folder / f"{stem} {n}{suffix}"
+        n += 1
+    return target
 
 
 def _windows_desktop() -> Path:
@@ -124,6 +173,13 @@ def _windows_desktop() -> Path:
                            "[Environment]::GetFolderPath('Desktop')"], capture_output=True, text=True, timeout=60)
     found = done.stdout.strip()
     return Path(found) if found else Path.home() / "Desktop"
+
+
+def _desktop_quote(text: str) -> str:
+    """Quote one argument for the Exec line of a .desktop file, which has its own rules (not the shell's)."""
+    for char in ("\\", '"', "`", "$"):
+        text = text.replace(char, "\\" + char)
+    return '"' + text.replace("%", "%%") + '"'
 
 
 def _sh_quote(text: str) -> str:
@@ -168,14 +224,25 @@ def setup(paths: Paths, yes: bool = False, out=print, asker: Asker | None = None
     if not shutil.which("claude"):
         out("   The `claude` command was not found, so this step is skipped. Install Claude Code, then run")
         out("   `hippocampus setup` again. The app itself works without it.")
-    elif current and wanted[-2].replace("\\", "/").lower() in current.replace("\\", "/").lower():
+    elif current and is_this_copy(current):
         out("   Already connected.")
-    elif ask.confirm("   Add the tools for every project (claude mcp add --scope user hippocampus)?"):
+    elif current and not is_ours(current):
+        out("   Claude Code already has a different server named `hippocampus`. It is left alone.")
+        out("   To use this one instead: claude mcp remove --scope user hippocampus, then run setup again.")
+    elif ask.confirm("   Claude Code is connected to another copy of Hippocampus. Point it at this one?" if current else
+                     "   Add the tools for every project (claude mcp add --scope user hippocampus)?"):
         if current:
             claude("mcp", "remove", "--scope", "user", "hippocampus", runner=runner)
         code, text = claude("mcp", "add", "--scope", "user", "hippocampus", "--", *wanted, runner=runner)
-        out("   Connected. New Claude Code sessions will have them." if code == 0
-            else f"   That did not work: {text.strip()[:300]}\n   Run `hippocampus doctor` for the command to try by hand.")
+        if code == 0:
+            out("   Connected. New Claude Code sessions will have them.")
+        else:
+            out(f"   That did not work: {text.strip()[:300]}")
+            if current:                                  # put back what was there
+                back, _ = claude("mcp", "add", "--scope", "user", "hippocampus", "--", *current.split(), runner=runner)
+                out("   The earlier connection was put back." if back == 0 else
+                    f"   The earlier connection could not be put back. It was: {current}")
+            out("   Run `hippocampus doctor` for the command to try by hand.")
     else:
         out("   Skipped.")
 
@@ -221,6 +288,17 @@ def _port_state(port: int = PORT) -> str:
         return "taken" if probe.connect_ex(("127.0.0.1", port)) == 0 else "free"
 
 
+def _server_answers() -> bool:
+    """Start this copy's server the way Claude Code would and see that it says hello."""
+    hello = ('{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18",'
+             '"capabilities":{},"clientInfo":{"name":"doctor","version":"1"}}}\n')
+    try:
+        done = subprocess.run(server_command(), input=hello.encode(), capture_output=True, timeout=60)
+        return b'"serverInfo"' in done.stdout and b"hippocampus" in done.stdout
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 def checks(paths: Paths, runner=subprocess.run) -> list[tuple[str, str, str, str]]:
     """Every check as (state, name, what was found, how to fix). state: ok, warn or fail."""
     found = []
@@ -263,18 +341,27 @@ def checks(paths: Paths, runner=subprocess.run) -> list[tuple[str, str, str, str
     else:
         add("ok", "Claude Code", shutil.which("claude"))
         current = registered(runner)
-        by_hand = "claude mcp add --scope user hippocampus -- " + subprocess.list2cmdline(server_command())
+        by_hand = "claude mcp add --scope user hippocampus -- " + show_command(server_command())
         if not current:
             add("fail", "Search tools", "not connected to Claude Code", f"Run `hippocampus setup`, or: {by_hand}")
         else:
             missing = [part for part in current.replace('"', "").split()
                        if part.lower().endswith(("run.py", ".exe")) and os.sep in os.path.normpath(part)
                        and not Path(part).exists()]
-            if missing:
-                add("fail", "Search tools", f"connected, but {missing[0]} no longer exists",
+            if not is_ours(current):
+                add("fail", "Search tools", "Claude Code has a server named `hippocampus` that is not this program",
+                    f"Remove it with `claude mcp remove --scope user hippocampus`, then: {by_hand}")
+            elif missing:
+                add("fail", "Search tools", "connected to a copy that no longer exists",
                     f"Run `hippocampus setup` to reconnect, or: {by_hand}")
+            elif not is_this_copy(current):
+                add("warn", "Search tools", "connected to a different copy of Hippocampus than the one you just ran",
+                    "Fine if that is what you want. To switch to this copy, run `hippocampus setup`.")
+            elif not _server_answers():
+                add("fail", "Search tools", "connected, but the server does not start",
+                    "Run `hippocampus serve` in a terminal to see the error (Ctrl+C to stop).")
             else:
-                add("ok", "Search tools", f"connected ({current})")
+                add("ok", "Search tools", "connected, and the server starts")
 
     try:
         excluded = index.load_exclusions(paths)

@@ -16,7 +16,7 @@ real memories. They run on Linux, macOS and Windows for every push.
 
 ## The rules
 
-- **Standard library only.** No dependencies, so no install step can fail and nothing phones home. This is the point of the project, not an oversight.
+- **Standard library only at run time.** No runtime dependencies, so nothing extra can fail to install and nothing phones home. (Building the package uses setuptools, as usual.) This is the point of the project, not an oversight.
 - **Never delete a user's memory file.** Move it to a holding folder.
 - **Nothing automatic.** No hooks, no background capture. Memories are suggested when the user asks and become live when they approve.
 - **No real people or paths in the repository.** Demo data, tests and screenshots use the made-up persona in `hippocampus/demo.py`.

@@ -18,7 +18,7 @@ printed underneath. This page explains each one.
 | **Memory folder** | It does not exist yet. Claude Code creates it the first time it saves a memory; nothing to fix. |
 | **MEMORY.md** | Missing: Claude loads no memories; ask Claude to rebuild it from the files. Too long: shorten the one-line hooks or merge entries. |
 | **Claude Code** | The `claude` command was not found. The app still works; the search tools need it. |
-| **Search tools** | Not connected, or connected to a copy that has moved. Run `hippocampus setup`. |
+| **Search tools** | Not connected, connected to a copy that has moved, or the server will not start. Run `hippocampus setup`; doctor prints the exact command for each case. |
 | **Exclusions** | The list of what to leave out is damaged. Indexing stops until it is repaired, so nothing you excluded gets indexed by mistake. Open the file doctor names and fix or move it. |
 | **Index** | Not built, or old. Run `hippocampus index`. |
 | **App** | Another program is using port 8377. Start the app with `hippocampus ui --port 8378`. |
@@ -70,5 +70,6 @@ lost; it is rebuilt from your files.
 ## Reporting a bug
 
 Open an issue with the output of `hippocampus doctor` and what you did. Doctor
-prints folder paths; change anything in them you would rather not share. Do not
+prints folder paths and nothing from inside your files; change anything in the
+paths you would rather not share. Do not
 paste memory or session text.

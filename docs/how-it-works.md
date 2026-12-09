@@ -46,10 +46,13 @@ A project with no memories yet shows none. It never borrows another project's.
 ## The index
 
 `~/.hippocampus/index.db` is one SQLite file with full-text search over every
-memory and every message of every past session. Tool calls, tool results and
-system notes are left out; what you and Claude said is kept.
+memory and the messages of every past session. Tool calls, tool results and
+system notes are left out; what you and Claude said is kept, up to limits that
+only unusual sessions reach (the first 24,000 characters of a message, 20,000
+messages a session, and a transcript line of 4 MB).
 
 - It is rebuilt from your files, so moving it aside loses nothing.
+- It follows your files: when a transcript is deleted, the next refresh removes it from the index too.
 - It refreshes itself: memories before every search, sessions every ten minutes while Claude is using the tools. `hippocampus index` does it on demand.
 - Several Claude sessions can use it at once.
 - Search matches words, with stemming (so "soldering" finds "soldered"), best matches first. It does not match meaning, which is why Claude is told to try a few phrasings.

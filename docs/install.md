@@ -8,8 +8,8 @@ install if you do not have it yet.
 
 ## What you need first
 
-**Python 3.10 or newer.** Hippocampus is written in Python and uses nothing
-beyond what Python ships with.
+**Python 3.10 or newer.** Hippocampus is written in Python and, once
+installed, runs on nothing beyond what Python ships with.
 
 **Claude Code, if you want Claude to search.** The app (the brain, the list,
 the health report) works without it. The search tools are for Claude Code, so
