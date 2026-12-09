@@ -106,9 +106,6 @@ def show_command(parts: list[str]) -> str:
 
 # ---------- ChatGPT: Codex keeps its tool servers in ~/.codex/config.toml ----------
 
-CLIENTS = ("claude", "chatgpt", "both")
-
-
 def codex_config() -> Path:
     return Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex") / "config.toml"
 
@@ -179,16 +176,106 @@ def codex_connect(config: Path | None = None) -> Path | None:
     return backup
 
 
-def ask_clients(ask: "Asker", default: str) -> str:
-    if ask.auto:
-        return default
-    choice = {"claude": "1", "chatgpt": "2", "both": "3"}[default]
+# ---------- the Claude desktop app keeps its tool servers in claude_desktop_config.json ----------
+
+def desktop_config() -> Path | None:
+    """The Claude desktop app's config file (it may not exist yet), or None when the app is not installed."""
+    if os.environ.get("HIPPOCAMPUS_DESKTOP_CONFIG"):              # for tests, or an install somewhere unusual
+        wanted = Path(os.environ["HIPPOCAMPUS_DESKTOP_CONFIG"])
+        return wanted if wanted.parent.is_dir() else None
+    home, name = Path.home(), "claude_desktop_config.json"
+    if sys.platform == "win32":
+        local, roaming = Path(os.environ.get("LOCALAPPDATA") or home / "AppData/Local"), Path(os.environ.get("APPDATA") or home / "AppData/Roaming")
+        # newer Store installs keep their data in Claude-Data, older ones in the package's own folder, the
+        # downloaded installer in Roaming\Claude
+        folders = sorted((local / "Claude-Data").glob("claude_*")) + sorted(
+            p / "LocalCache/Roaming/Claude" for p in (local / "Packages").glob("Claude_*")) + [roaming / "Claude"]
+    elif sys.platform == "darwin":
+        folders = [home / "Library/Application Support/Claude"]
+    else:
+        folders = [Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config") / "Claude"]
+    found = [f / name for f in folders if (f / name).is_file()]
+    if found:
+        return max(found, key=lambda f: f.stat().st_mtime)
+    return next((f / name for f in folders if f.is_dir()), None)
+
+
+def desktop_registered(config: Path | None = None) -> str | None:
+    config = config or desktop_config()
+    if not config or not is_plain_file(config):
+        return None
     try:
-        answer = ask.reader(f"   Connect the tools to: 1) Claude Code  2) ChatGPT (Codex)  3) Both  [{choice}] ").strip().lower()
+        entry = json.loads(config.read_text(encoding="utf-8")).get("mcpServers", {}).get("hippocampus")
+    except (ValueError, AttributeError):
+        return None
+    if not isinstance(entry, dict):
+        return None
+    return " ".join([str(entry.get("command", ""))] + [str(a) for a in entry.get("args", [])]).strip() or "(connected)"
+
+
+def desktop_connect(config: Path | None = None) -> Path | None:
+    """Add (or point at this copy) Hippocampus in the Claude desktop app's config, keeping every other setting.
+    A backup is kept beside it. Returns the backup, or None when the file was new."""
+    config = config or desktop_config()
+    if config is None:
+        raise ValueError("the Claude desktop app was not found")
+    if config.is_symlink():
+        raise ValueError(f"{config} is a link; refusing to write through it")
+    data, backup = {}, None
+    if config.is_file():
+        text = config.read_text(encoding="utf-8")
+        data = json.loads(text) if text.strip() else {}
+        if not isinstance(data, dict):
+            raise ValueError(f"{config} is not a settings object; leaving it alone")
+        backup = config.with_name(config.name + ".bak-hippocampus")
+        backup.write_text(text, encoding="utf-8")
+    command = server_command()
+    servers = data.get("mcpServers") if isinstance(data.get("mcpServers"), dict) else {}
+    servers["hippocampus"] = {"command": command[0], "args": command[1:]}
+    data["mcpServers"] = servers
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return backup
+
+
+# ---------- which apps to connect ----------
+
+TARGETS = {"claude": "Claude Code", "desktop": "the Claude desktop app", "chatgpt": "ChatGPT (desktop app and Codex)"}
+ALIASES = {"claude": {"claude"}, "code": {"claude"}, "claude-code": {"claude"}, "desktop": {"desktop"},
+           "claude-desktop": {"desktop"}, "chatgpt": {"chatgpt"}, "codex": {"chatgpt"},
+           "both": {"claude", "chatgpt"}, "all": set(TARGETS)}
+
+
+def parse_targets(text: str) -> set[str]:
+    """'claude,chatgpt' or 'all' -> the targets it names. Raises ValueError on a name it does not know."""
+    picked = set()
+    for word in re.split(r"[,\s]+", text.strip().lower()):
+        if word:
+            if word not in ALIASES:
+                raise ValueError(f"unknown app '{word}'; use claude, desktop, chatgpt, both or all")
+            picked |= ALIASES[word]
+    return picked
+
+
+def installed_targets() -> list[str]:
+    return [t for t, there in (("claude", bool(shutil.which("claude"))), ("desktop", desktop_config() is not None),
+                               ("chatgpt", codex_present())) if there]
+
+
+def ask_targets(ask: "Asker", found: list[str]) -> set[str]:
+    """Pick from the apps found. The default is the Claude ones; ChatGPT is connected only when picked, since it
+    sends what the tools return to another company."""
+    default = {t for t in found if t != "chatgpt"} or set(found)
+    if ask.auto or len(found) < 2:
+        return default
+    menu = "  ".join(f"{i}) {TARGETS[t].removeprefix('the ')}" for i, t in enumerate(found, 1))
+    keys = " ".join(str(found.index(t) + 1) for t in found if t in default)
+    try:
+        answer = ask.reader(f"   Connect the tools to: {menu}\n   Type the numbers, e.g. 1 3 [{keys}] ").strip()
     except EOFError:
         return default
-    return {"1": "claude", "2": "chatgpt", "3": "both", "claude": "claude", "chatgpt": "chatgpt", "codex": "chatgpt",
-            "both": "both"}.get(answer, default)
+    picked = {found[int(n) - 1] for n in re.findall(r"\d+", answer) if 0 < int(n) <= len(found)}
+    return picked or default
 
 
 # ---------- setup ----------
@@ -331,8 +418,13 @@ def install_ignore_command(target: Path | None = None) -> str:
 
 
 def setup(paths: Paths, yes: bool = False, out=print, asker: Asker | None = None, runner=subprocess.run,
-          clients: str | None = None) -> int:
+          clients: str | set | None = None) -> int:
     ask = asker or Asker(yes)
+    try:                                         # a mistyped --for is caught before anything changes
+        picked = parse_targets(clients) if isinstance(clients, str) else set(clients) if clients else None
+    except ValueError as exc:
+        out(f"hippocampus setup --for: {exc}")
+        return 2
     out("Hippocampus setup. Four steps; each one says what it will change before it does it.\n")
 
     # 1. the memory folder
@@ -349,17 +441,13 @@ def setup(paths: Paths, yes: bool = False, out=print, asker: Asker | None = None
         out("   No memories yet. That is fine: Claude Code creates the folder the first time it saves one.")
         out("   To see the app with content now, run: hippocampus demo")
 
-    # 2. the tools: ask only when both assistants are installed; otherwise connect the one that is
-    has_claude, has_codex = bool(shutil.which("claude")), codex_present()
-    if clients is None:
-        if has_claude and has_codex:
-            clients = ask_clients(ask, "claude")
-        else:
-            clients = "chatgpt" if has_codex and not has_claude else "claude"
-    names = {"claude": "Claude Code", "chatgpt": "ChatGPT (Codex)", "both": "Claude Code and ChatGPT (Codex)"}
-    out(f"\n2. Connect the search tools to {names[clients]}")
+    # 2. the tools: ask only when more than one app is installed; otherwise connect the one that is
+    found = installed_targets()
+    want = picked if picked is not None else ask_targets(ask, found or ["claude"])
+    listed = [TARGETS[t] for t in TARGETS if t in want]
+    out(f"\n2. Connect the search tools to {' and '.join(listed) if len(listed) < 3 else ', '.join(listed[:-1]) + ' and ' + listed[-1]}")
     wanted = server_command()
-    if clients in ("claude", "both"):
+    if "claude" in want:
         current = registered(runner)
         if not shutil.which("claude"):
             out("   The `claude` command was not found, so this step is skipped. Install Claude Code, then run")
@@ -396,21 +484,36 @@ def setup(paths: Paths, yes: bool = False, out=print, asker: Asker | None = None
             if state != "theirs":
                 out("   the search index and stop Claude saving memories from it.")
 
-    if clients in ("chatgpt", "both"):
+    if "desktop" in want:
+        current = desktop_registered()
+        if desktop_config() is None:
+            out("   The Claude desktop app was not found. Install it, then run `hippocampus setup --for desktop`.")
+        elif current and is_this_copy(current):
+            out("   Claude desktop app: already connected.")
+        elif current and not is_ours(current):
+            out(f"   The Claude desktop app already has a different server named `hippocampus` ({desktop_config()}). It is left alone.")
+        else:
+            try:
+                backup = desktop_connect()
+                out(f"   Claude desktop app: connected in {desktop_config()}" + (f" (old copy kept as {backup.name})." if backup else "."))
+                out("   Quit and reopen the app (from the tray too) to load the tools.")
+            except (OSError, ValueError) as exc:
+                out(f"   Could not update the Claude desktop app's settings: {exc}")
+    if "chatgpt" in want:
         current = codex_registered()
         if current and is_this_copy(current):
-            out("   Codex: already connected.")
+            out("   ChatGPT and Codex: already connected.")
         elif current and not is_ours(current):
             out(f"   Codex already has a different server named `hippocampus` in {codex_config()}. It is left alone.")
         else:
             try:
                 backup = codex_connect()
-                out(f"   Codex: connected in {codex_config()}" + (f" (old copy kept as {backup.name})." if backup else "."))
-                out("   New Codex sessions have the tools. The ChatGPT website cannot reach tools on your computer.")
+                out(f"   ChatGPT and Codex: connected in {codex_config()}" + (f" (old copy kept as {backup.name})." if backup else "."))
+                out("   Restart ChatGPT or Codex to load the tools. The ChatGPT website cannot reach tools on your computer.")
             except (OSError, ValueError) as exc:
                 out(f"   Could not write {codex_config()}: {exc}")
-    elif has_codex:
-        out("   You also have Codex. To use these tools from ChatGPT too: hippocampus setup --for chatgpt")
+    elif "chatgpt" in found:
+        out("   You also have ChatGPT or Codex. To use these tools there too: hippocampus setup --for chatgpt")
 
     # 3. the index
     out("\n3. Index your past sessions so they can be searched")
@@ -432,7 +535,7 @@ def setup(paths: Paths, yes: bool = False, out=print, asker: Asker | None = None
     if ask.confirm("   Put a Hippocampus launcher on your desktop (or in your app menu on Linux)?"):
         made = make_launcher()
         out(f"   Created {made}" if made else "   Could not create it. Start the app with: hippocampus ui")
-    if clients != "chatgpt" and shutil.which("claude") and ask.confirm(
+    if "claude" in want and shutil.which("claude") and ask.confirm(
             "   Add one line to your CLAUDE.md telling Claude to search before saying it does not know?", default=False):
         out(f"   Added to {claude_dir() / 'CLAUDE.md'}" if add_rule() else "   It was already there.")
 
@@ -529,15 +632,17 @@ def checks(paths: Paths, runner=subprocess.run) -> list[tuple[str, str, str, str
             else:
                 add("ok", "Search tools", "connected, and the server starts")
 
-    codex = codex_registered()
-    if codex is not None:
-        if not is_ours(codex):
-            add("warn", "Codex", f"has a server named `hippocampus` that is not this program ({codex_config()})")
-        elif not is_this_copy(codex):
-            add("warn", "Codex", "connected to a different copy of Hippocampus",
-                "Run `hippocampus setup --for chatgpt` to point it at this one.")
+    for label, current, where, flag in (("Claude desktop", desktop_registered(), desktop_config(), "desktop"),
+                                        ("ChatGPT/Codex", codex_registered(), codex_config(), "chatgpt")):
+        if current is None:
+            continue                                     # not connected there: nothing to report
+        if not is_ours(current):
+            add("warn", label, f"has a server named `hippocampus` that is not this program ({where})")
+        elif not is_this_copy(current):
+            add("warn", label, "connected to a different copy of Hippocampus",
+                f"Run `hippocampus setup --for {flag}` to point it at this one.")
         else:
-            add("ok", "Codex", f"connected ({codex_config()})")
+            add("ok", label, f"connected ({where})")
 
     try:
         excluded = index.load_exclusions(paths)

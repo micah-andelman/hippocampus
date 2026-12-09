@@ -1,4 +1,5 @@
 """Tests for `hippocampus setup` and `hippocampus doctor`. Claude Code itself is faked."""
+import json
 import os
 import sys
 import types
@@ -45,7 +46,8 @@ class SetupBase(Base):
         self.home = Path(self.tmp.name) / "claude-home"
         patches = [
             mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(self.home),
-                                         "CODEX_HOME": str(Path(self.tmp.name) / "codex-home")}),
+                                         "CODEX_HOME": str(Path(self.tmp.name) / "codex-home"),
+                                         "HIPPOCAMPUS_DESKTOP_CONFIG": str(Path(self.tmp.name) / "desktop" / "claude_desktop_config.json")}),
             mock.patch.object(setup.shutil, "which", lambda name: f"/fake/bin/{name}"),
             mock.patch.object(setup, "_port_state", lambda port=0: "free"),
             mock.patch.object(setup, "_server_answers", lambda: True),
@@ -203,7 +205,7 @@ class ChatGPTTests(SetupBase):
         self.assertTrue(config.with_name("config.toml.bak-hippocampus").is_file())
         self.run_setup(clients="chatgpt")
         self.assertEqual(config.read_text(encoding="utf-8"), text)
-        self.assertIn("Codex: already connected", self.text())
+        self.assertIn("ChatGPT and Codex: already connected", self.text())
 
     def test_another_copy_is_replaced_in_place_and_a_stranger_left_alone(self):
         config = setup.codex_config()
@@ -237,7 +239,7 @@ class ChatGPTTests(SetupBase):
         self.assertIsNone(setup.codex_registered())
         self.assertIn("setup --for chatgpt", self.text())
         asked = []
-        asker = setup.Asker(reader=lambda prompt: asked.append(prompt) or ("3" if "1)" in prompt else "n"))
+        asker = setup.Asker(reader=lambda prompt: asked.append(prompt) or ("1 2" if "1)" in prompt else "n"))
         asker.auto = False
         with mock.patch.object(setup, "make_launcher", lambda: None):
             setup.setup(self.paths, out=self.lines.append, asker=asker, runner=FakeClaude())
@@ -246,9 +248,77 @@ class ChatGPTTests(SetupBase):
 
     def test_doctor_reports_codex_only_when_connected(self):
         names = lambda: [name for _, name, _, _ in setup.checks(self.paths, runner=FakeClaude())]
-        self.assertNotIn("Codex", names())
+        self.assertNotIn("ChatGPT/Codex", names())
         setup.codex_connect()
-        self.assertIn("Codex", names())
+        self.assertIn("ChatGPT/Codex", names())
+
+
+class DesktopTests(SetupBase):
+    def config(self, text=None):
+        path = Path(self.tmp.name) / "desktop" / "claude_desktop_config.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if text is not None:
+            path.write_text(text, encoding="utf-8")
+        return path
+
+    def run_setup(self, **kw):
+        with mock.patch.object(setup, "make_launcher", lambda: None):
+            return setup.setup(self.paths, yes=True, out=self.lines.append, runner=FakeClaude(), **kw)
+
+    def test_desktop_app_gets_the_server_and_keeps_its_other_settings(self):
+        path = self.config('{"mcpServers": {"autocad": {"command": "acad"}}, "preferences": {"sidebarMode": "x"}}')
+        self.run_setup(clients="desktop")
+        data = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(data["mcpServers"]["autocad"], {"command": "acad"})
+        self.assertEqual(data["preferences"], {"sidebarMode": "x"})
+        self.assertEqual(data["mcpServers"]["hippocampus"]["args"][-1], "serve")
+        self.assertTrue(setup.is_this_copy(setup.desktop_registered()))
+        self.assertTrue(path.with_name(path.name + ".bak-hippocampus").is_file())
+        before = path.read_text(encoding="utf-8")
+        self.run_setup(clients="desktop")
+        self.assertEqual(path.read_text(encoding="utf-8"), before)
+        self.assertIn("already connected", self.text())
+
+    def test_a_stranger_and_a_broken_file_are_left_alone(self):
+        path = self.config('{"mcpServers": {"hippocampus": {"command": "something-else"}}}')
+        self.run_setup(clients="desktop")
+        self.assertIn("left alone", self.text())
+        path.write_text("[1, 2]", encoding="utf-8")
+        self.run_setup(clients="desktop")
+        self.assertEqual(path.read_text(encoding="utf-8"), "[1, 2]")
+
+    def test_claude_apps_are_the_default_and_chatgpt_is_offered(self):
+        self.config()
+        setup.codex_config().parent.mkdir(parents=True)
+        self.run_setup()
+        self.assertIsNotNone(setup.desktop_registered())
+        self.assertIsNone(setup.codex_registered())
+        self.assertIn("setup --for chatgpt", self.text())
+
+    def test_one_question_lists_only_what_is_installed(self):
+        self.config()
+        asked = []
+        asker = setup.Asker(reader=lambda prompt: asked.append(prompt) or ("2" if "1)" in prompt else "n"))
+        asker.auto = False
+        with mock.patch.object(setup, "make_launcher", lambda: None), \
+                mock.patch.object(setup.shutil, "which", lambda name: None if name == "codex" else f"/fake/bin/{name}"):
+            setup.setup(self.paths, out=self.lines.append, asker=asker, runner=FakeClaude())
+        menu = [p for p in asked if "1)" in p]
+        self.assertEqual(len(menu), 1)
+        self.assertNotIn("ChatGPT", menu[0])
+        self.assertIsNotNone(setup.desktop_registered())
+
+    def test_unknown_app_name_is_a_clear_message(self):
+        self.assertEqual(self.run_setup(clients="claude,gemini"), 2)
+        self.assertIn("unknown app 'gemini'", self.text())
+
+    def test_finds_the_store_app_folder_on_windows(self):
+        local = Path(self.tmp.name) / "local"
+        (local / "Claude-Data" / "claude_abc").mkdir(parents=True)
+        with mock.patch.dict(os.environ, {"HIPPOCAMPUS_DESKTOP_CONFIG": "", "LOCALAPPDATA": str(local),
+                                          "APPDATA": str(Path(self.tmp.name) / "roaming")}), \
+                mock.patch.object(setup.sys, "platform", "win32"):
+            self.assertEqual(setup.desktop_config(), local / "Claude-Data" / "claude_abc" / "claude_desktop_config.json")
 
 
 class DoctorTests(SetupBase):

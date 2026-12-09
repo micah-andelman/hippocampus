@@ -19,8 +19,9 @@ def main(argv=None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     p_setup = sub.add_parser("setup", help="connect everything: the tools, the index and a launcher")
     p_setup.add_argument("--yes", action="store_true", help="accept the defaults without asking")
-    p_setup.add_argument("--for", dest="clients", choices=["claude", "chatgpt", "both"],
-                         help="which assistant to connect (asked only when both are installed)")
+    p_setup.add_argument("--for", dest="clients", metavar="APPS",
+                         help="which apps to connect: claude, desktop, chatgpt (comma-separated), both or all. "
+                              "Asked only when more than one is installed")
     sub.add_parser("doctor", help="check that everything works, and say how to fix what does not")
     p_ui = sub.add_parser("ui", help="open the app in a window of its own")
     p_demo = sub.add_parser("demo", help="open the app on a made-up memory folder, to try it safely")

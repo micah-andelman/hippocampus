@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.5
+
+- The Claude desktop app: setup can connect the tools there too, keeping every other setting in its config file (with a backup beside it). It finds the file for the downloaded app, both Windows Store layouts, and macOS. Restart the app afterwards.
+- ChatGPT: the ChatGPT desktop app shares Codex's settings, so the ChatGPT option covers both.
+- Setup asks one question, listing only the apps it found, and only when it found more than one. Pressing Enter connects the Claude ones; ChatGPT is connected only when picked. `--for` takes `claude`, `desktop`, `chatgpt`, a comma-separated list, `both` or `all`, and a mistyped name stops setup before it changes anything.
+- `doctor` checks the Claude desktop app's connection as well as ChatGPT's.
+
 ## 0.2.4
 
 - Add a memory yourself: **+ New memory** in the top bar (or press N) opens a form for a title, the text, its kind and section, and an optional description (the first line of the text stands in when it is left empty). It goes live at once and gets its line in `MEMORY.md`, the same as one Claude saves. It never replaces an existing memory or a suggestion waiting in the inbox. The hosted demo lets visitors try it, in their own tab.

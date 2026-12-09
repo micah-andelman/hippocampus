@@ -107,7 +107,7 @@ you can answer no to any question.
 | Step | What it does | What it changes |
 |---|---|---|
 | 1. Memory folder | Finds where Claude Code keeps your memories | Nothing |
-| 2. Search tools | Connects the tools to Claude Code, ChatGPT (Codex) or both | Adds one entry to Claude Code's settings, and for ChatGPT one table to `~/.codex/config.toml` (the old file is kept beside it) |
+| 2. Search tools | Connects the tools to Claude Code, the Claude desktop app and ChatGPT (desktop app and Codex): whichever you pick | One entry in each app's settings; the old settings file is kept beside it |
 | 3. Index | Reads your past sessions so they can be searched | Creates `~/.hippocampus/index.db` |
 | 4. Optional | A desktop launcher, and one line for your `CLAUDE.md` | Only what you say yes to |
 
@@ -119,12 +119,21 @@ The `CLAUDE.md` line is: *Before saying you don't know something about me or my
 earlier work, search with memory_search.* Claude decides for itself when to
 search; this makes it search more readily. It is off unless you say yes.
 
-**ChatGPT.** Setup asks which assistant to connect only when both Claude Code and
-Codex are installed; with one of them, it connects that one. Codex (the app and
-the CLI) gets the tools from its config file. The ChatGPT website cannot reach
-tools on your computer, and ChatGPT's own chats are not indexed: the search
-covers your memories and your Claude Code sessions. To connect it later, run
-`hippocampus setup --for chatgpt`.
+**Which apps.** Setup finds which of these you have and asks only when there is
+more than one. Pressing Enter connects the Claude ones; ChatGPT is connected
+only when you pick it, because what the tools return then goes to OpenAI.
+
+| App | Where setup adds it | Then |
+|---|---|---|
+| Claude Code | `claude mcp add --scope user` | New sessions have the tools |
+| Claude desktop app | its `claude_desktop_config.json` (found for you; on Windows the Store version keeps it under `%LOCALAPPDATA%\Claude-Data`) | Quit the app from the tray and reopen it |
+| ChatGPT desktop app and Codex | `~/.codex/config.toml`, which Codex reads and recent ChatGPT desktop apps share | Restart the app |
+
+`hippocampus setup --for desktop` (or `claude`, `chatgpt`, a list such as
+`claude,desktop`, or `all`) connects without asking. The claude.ai and
+chatgpt.com websites cannot reach tools on your computer. Memories saved from
+any of these apps go into the same folder; search covers those memories and
+your Claude Code sessions, not chats held on Anthropic's or OpenAI's servers.
 
 Running setup again is safe. It skips what is already done.
 
