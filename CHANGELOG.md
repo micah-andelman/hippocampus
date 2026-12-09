@@ -3,6 +3,7 @@
 ## Unreleased
 
 - `/hippoignore`: type it in a chat to keep that whole chat out of the search index and stop Claude saving memories from it. Setup installs it; the plugin has it as `/hippocampus:hippoignore`.
+- The brain view draws its own pointer with a mouse: a glowing dot whose ring snaps around a memory and fires on a click, and a curved two-way arrow while you turn the brain. Touch screens keep their own.
 
 ## 0.1.1
 

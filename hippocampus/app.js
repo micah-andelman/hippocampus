@@ -448,7 +448,7 @@ function bringToFront(node) {
   cam.tRotX = 0.1;
   userTurned = true; lastTouch = performance.now(); spin = 0;
 }
-const FOCAL = 3.4, INK = '#0d0c0b', BONE = '#ece8df', PLATE = '"Sitka Text", "Iowan Old Style", Charter, Cambria, Georgia, serif';
+const FOCAL = 3.4, INK = '#0d0c0b', BONE = '#ece8df', COPPER = '#d6ab62', PLATE = '"Sitka Text", "Iowan Old Style", Charter, Cambria, Georgia, serif';
 const LANE_FONT = `italic 14px ${PLATE}`;
 
 function resize() {
@@ -666,6 +666,64 @@ function draw(now) {
     }
     ctx.globalAlpha = 1;
   }
+  drawPointer(now);
+}
+
+/* ---------- the pointer in the brain view ---------- */
+// With a mouse, the brain view draws its own pointer: a small glowing dot with a ring that trails it and
+// snaps around a memory (or widens over the hippocampus) when the dot is on one, and fires once on a click.
+// While the brain is being turned it becomes a curved two-way arrow. Touch screens keep the system's own.
+const finePointer = matchMedia('(hover: hover) and (pointer: fine)').matches;
+const pointer = { on: false, x: 0, y: 0, rx: 0, ry: 0, r: 10, lit: 0, fired: [], last: 0 };
+function pointerShown() { return finePointer && pointer.on && view === 'brain' && stageAlpha > 0.5; }
+function firePointer(x, y) { if (pointerShown() && !reduced) pointer.fired.push({ x, y, at: performance.now() }); }
+function drawPointer(now) {
+  const dt = Math.min(100, now - (pointer.last || now)); pointer.last = now;
+  const shown = pointerShown();
+  if (canvas.classList.contains('neuron') !== shown) canvas.classList.toggle('neuron', shown);
+  if (!shown) return;
+  const turning = !!(drag && drag.moved);
+  let tx = pointer.x, ty = pointer.y, tr = 10;
+  if (hover && !turning) { tx = hover.sx; ty = hover.sy; tr = hover.r * hover.ss * Math.sqrt(cam.zoom) + 8; }
+  else if (coreHover && !turning) tr = 18;
+  const k = reduced ? 1 : 1 - Math.exp(-dt / 60);
+  pointer.rx += (tx - pointer.rx) * k; pointer.ry += (ty - pointer.ry) * k; pointer.r += (tr - pointer.r) * k;
+  pointer.lit += (((hover || coreHover) && !turning ? 1 : 0) - pointer.lit) * (reduced ? 1 : 1 - Math.exp(-dt / 90));
+  ctx.save();
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  const { x, y } = pointer;
+  if (turning) {                                           // a curved two-way arrow: drag to turn
+    const R = 13, a0 = Math.PI * 1.1, a1 = Math.PI * 1.9, cy = y + 6;
+    const arrow = (a, dir) => {                            // an arrowhead at angle a, pointing along the circle
+      const px = x + R * Math.cos(a), py = cy + R * Math.sin(a), tdx = -Math.sin(a) * dir, tdy = Math.cos(a) * dir;
+      for (const turn of [0.55, -0.55]) {
+        const c = Math.cos(turn), s = Math.sin(turn), bx = tdx * c - tdy * s, by = tdx * s + tdy * c;
+        ctx.moveTo(px, py); ctx.lineTo(px - bx * 6.5, py - by * 6.5);
+      }
+    };
+    const path = () => { ctx.beginPath(); ctx.arc(x, cy, R, a0, a1); arrow(a0, -1); arrow(a1, 1); };
+    path(); ctx.strokeStyle = INK; ctx.globalAlpha = 0.75; ctx.lineWidth = 4.5; ctx.stroke();
+    path(); ctx.strokeStyle = BONE; ctx.globalAlpha = 1; ctx.lineWidth = 1.7; ctx.stroke();
+    ctx.beginPath(); ctx.arc(x, y + 1, 2, 0, 6.2832); ctx.fillStyle = BONE; ctx.fill();
+  } else {
+    // the ring: quiet bone while it trails, copper and glowing when it has caught a memory
+    ctx.globalAlpha = 0.45 + 0.5 * pointer.lit; ctx.lineWidth = 1.2 + 0.4 * pointer.lit;
+    ctx.strokeStyle = pointer.lit > 0.5 ? COPPER : BONE;
+    ctx.shadowColor = COPPER; ctx.shadowBlur = 10 * pointer.lit;
+    ctx.beginPath(); ctx.arc(pointer.rx, pointer.ry, pointer.r, 0, 6.2832); ctx.stroke();
+    // the dot, always exactly where the mouse is
+    ctx.globalAlpha = 1; ctx.shadowBlur = 8; ctx.shadowColor = pointer.lit > 0.5 ? COPPER : 'rgba(236,232,223,.8)';
+    ctx.fillStyle = BONE; ctx.beginPath(); ctx.arc(x, y, 2.6, 0, 6.2832); ctx.fill();
+  }
+  // a click fires: a ring that spreads out and fades, like a signal leaving a neuron
+  ctx.shadowBlur = 0;
+  pointer.fired = pointer.fired.filter((f) => now - f.at < 480);
+  for (const f of pointer.fired) {
+    const t = (now - f.at) / 480;
+    ctx.globalAlpha = 0.7 * (1 - t) * (1 - t); ctx.strokeStyle = COPPER; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(f.x, f.y, 6 + 28 * (1 - (1 - t) * (1 - t)), 0, 6.2832); ctx.stroke();
+  }
+  ctx.restore();
 }
 
 function drawAxis() {
@@ -737,11 +795,18 @@ function holdTimeline() {                                 // however wide it is 
   cam.tPanX = clamp(cam.tPanX, timeline.X1 * cam.unit * (1 - cam.tStretch), timeline.X0 * cam.unit * (1 - cam.tStretch));
   cam.tPanY = 0;
 }
+function trackPointer(e) {
+  if (e.pointerType !== 'mouse') { pointer.on = false; return; }
+  if (!pointer.on) { pointer.rx = e.clientX; pointer.ry = e.clientY; }
+  pointer.on = true; pointer.x = e.clientX; pointer.y = e.clientY;
+}
 canvas.addEventListener('pointerdown', (e) => {
+  trackPointer(e);
   drag = { x: e.clientX, y: e.clientY, moved: false }; spin = 0;
   canvas.setPointerCapture(e.pointerId);
 });
 canvas.addEventListener('pointermove', (e) => {
+  trackPointer(e);
   if (drag) {
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
     if (!drag.moved && Math.hypot(dx, dy) < 4) return;
@@ -764,10 +829,11 @@ canvas.addEventListener('pointermove', (e) => {
 });
 canvas.addEventListener('pointerup', (e) => {
   canvas.classList.remove('dragging');
+  if (drag && !drag.moved && view === 'brain') firePointer(e.clientX, e.clientY);
   if (drag && !drag.moved) { const node = nodeAt(e.clientX, e.clientY); if (node) select(node); else if (view === 'brain' && overCore(e.clientX, e.clientY)) openCore(); else closePanel(); }
   drag = null;
 });
-canvas.addEventListener('pointerleave', () => { hover = null; hoverSpot = null; coreHover = false; });
+canvas.addEventListener('pointerleave', () => { hover = null; hoverSpot = null; coreHover = false; pointer.on = false; });
 canvas.addEventListener('wheel', (e) => {
   e.preventDefault();
   if (view === 'timeline') {                               // the timeline widens under the pointer and never moves up or down
