@@ -1,7 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.2.2
 
+- Edit memories in the app. Press Edit in a memory's panel, or double-click its text, to change its title, description and text. Ctrl+S saves and Esc cancels. The rest of the file's frontmatter is kept, the old version goes to the holding folder, and a save is refused if the file changed on disk since you opened it. A title shared with other memories on one line of `MEMORY.md` is changed there instead.
+- The hosted demo lets visitors try editing. Their changes stay in their own tab, and a reload brings the demo back.
 - Install guide: a prompt to paste into Claude Code that installs and sets everything up.
 
 ## 0.2.1
