@@ -284,5 +284,28 @@ class WebTests(Base):
             self.assertEqual(caught.exception.code, 404, path)
 
 
+class DemoSiteTests(unittest.TestCase):
+    def test_static_demo_holds_only_the_demo(self):
+        """The read-only demo site is the app's own files plus the made-up data, with no path from this machine."""
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("make_demo_site", ROOT / "tools" / "make_demo_site.py")
+        tool = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(tool)
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            out = tool.build(Path(tmp) / "site")
+            for name in ["index.html", "app.js", "brain3d.js", "brain.bin", "style.css", "favicon.ico", "demo-shim.js",
+                         "vendor/three.module.js", "vendor/LICENSE-freesurfer.txt", "vendor/NOTICE-brain.txt"]:
+                self.assertTrue((out / name).is_file(), name)
+            self.assertIn("demo-shim.js", (out / "index.html").read_text(encoding="utf-8"))
+            text = (out / "state.json").read_text(encoding="utf-8")
+            state = json.loads(text)
+            self.assertTrue(state["demo"])
+            self.assertEqual((state["memory_dir"], state["folders"]), ("the demo folder", []))
+            self.assertEqual(len(state["memories"]), 34)
+            self.assertTrue(state["sessions"])
+            for private in (str(Path.home()), json.dumps(str(Path.home()))[1:-1], "hippocampus-demo-"):
+                self.assertNotIn(private, text)
+
+
 if __name__ == "__main__":
     unittest.main()

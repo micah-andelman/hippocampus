@@ -36,8 +36,11 @@ real memories. They run on Linux, macOS and Windows for every push.
 | `hippocampus/server.py` | the tools Claude calls (MCP over stdio) |
 | `hippocampus/setup.py` | `setup` and `doctor` |
 | `hippocampus/web.py`, `page.html`, `app.js`, `style.css` | the app |
+| `hippocampus/brain3d.js`, `brain.bin`, `vendor/` | the 3D drawing of the brain, its surface, and three.js |
 | `hippocampus/demo.py` | the made-up data |
 | `tools/bench.py`, `tools/smoke.py` | speed measurement; a check that an installed server answers |
+| `tools/make_brain.py`, `make_icon.py`, `make_banner.py` | how `brain.bin`, the icons and the README banner were made |
+| `tools/make_demo_site.py` | the app and the demo data as plain files, for a read-only demo on any static host |
 
 If the index layout changes, bump `SCHEMA` in `index.py` and every index
 rebuilds itself.
