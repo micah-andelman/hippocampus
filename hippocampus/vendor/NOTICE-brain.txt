@@ -3,8 +3,12 @@ MRI scans, made by the FreeSurfer project (Laboratory for Computational Neuroima
 Martinos Center for Biomedical Imaging, Massachusetts General Hospital).
 
   https://surfer.nmr.mgh.harvard.edu
-  License: https://surfer.nmr.mgh.harvard.edu/fswiki/FreeSurferSoftwareLicense
+  License: LICENSE-freesurfer.txt in this folder (the full text), from
+  https://surfer.nmr.mgh.harvard.edu/fswiki/FreeSurferSoftwareLicense
 
 It was converted from the copies the nilearn project ships (nilearn/datasets/data/fsaverage5,
 pial and sulc files for both hemispheres) with tools/make_brain.py: the points were rounded to
 16-bit steps and the groove depths to 8-bit ones. Nothing else was changed.
+
+brain.bin is therefore a MODIFIED version of fsaverage5, not the original. It is for drawing a
+picture only: it is not for research or clinical use.

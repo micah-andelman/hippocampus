@@ -180,7 +180,8 @@ is included in `hippocampus/vendor` with its license.
 
 The brain's shape is fsaverage5, the average cortical surface of 40 people's
 MRI scans, made by the [FreeSurfer](https://surfer.nmr.mgh.harvard.edu) project
-at the Martinos Center for Biomedical Imaging. See
-`hippocampus/vendor/NOTICE-brain.txt`.
+at the Martinos Center for Biomedical Imaging, included in a modified form under
+the FreeSurfer license (`hippocampus/vendor/LICENSE-freesurfer.txt`; what was
+changed is in `NOTICE-brain.txt` beside it).
 
-MIT licensed.
+Hippocampus's own code is MIT licensed.
