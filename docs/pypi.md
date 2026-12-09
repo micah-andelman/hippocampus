@@ -8,7 +8,7 @@ one-line index of them into each session. Hippocampus is an app and a set of
 tools for Claude that let you see those notes, search them and every past
 session, approve new ones, and find the ones that have gone stale.
 
-- Four views of your memories: a brain, a link graph, a timeline and a list.
+- Your memories as a brain, a timeline and a list, plus an Insights page that adds them up.
 - A search tool for Claude over your memories and every past session.
 - An inbox: nothing Claude suggests becomes a memory until you approve it.
 - A health report of memories that look out of date, overlap, or are never loaded.

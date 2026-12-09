@@ -1,4 +1,4 @@
-"""The local app: brain, graph, timeline and list views, the approval inbox and the health report.
+"""The local app: brain, timeline, list and insights views, the approval inbox and the health report.
 
 Binds to 127.0.0.1 only. Changes need a custom header, which a page on another
 site cannot send, so nothing outside this page can approve or reject.

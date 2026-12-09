@@ -20,7 +20,7 @@ one-line index of them into each session. Over time the folder fills up and you
 lose track of what is in it, what has gone stale, and what Claude never loads
 at all. Hippocampus is an app and a set of tools for Claude that fix that.
 
-- Shows every memory four ways: a brain, a link graph, a timeline and a plain list.
+- Shows every memory three ways: a brain, a timeline and a plain list, with an Insights page that adds them up.
 - Gives Claude a search over your memories and every past session, so "we decided this three weeks ago" is findable.
 - Holds memories Claude suggests in an inbox; nothing becomes a memory until you approve it.
 - Reports memories that look out of date, overlap, or are never loaded.
@@ -113,19 +113,21 @@ summary of the whole folder.
 
 ![A selected memory, its links and the detail panel](docs/detail.jpg)
 
-**Graph.** Memories that link to each other pull together. Bigger points have more links.
-
-![The graph view](docs/graph.jpg)
-
 **Timeline.** One lane per section, placed by the latest date each memory
 mentions. A red ring marks a memory that may be out of date. Scroll to widen
-the timeline down to single days, and drag to slide along it.
+the timeline down to single days, and drag or swipe sideways to slide along it.
 
 ![The timeline view](docs/timeline.jpg)
 
 **List.** Everything in one sortable table.
 
 ![The list view](docs/list.jpg)
+
+**Insights.** What the folder adds up to: the totals, how the memories divide
+by section and kind, a dot for each one in the week it was last dated, every
+link drawn as an arc, and the most connected and longest memories.
+
+![The insights page](docs/insights.jpg)
 
 **Inbox.** What Claude has suggested, shown the way it will read once saved.
 Edit it, approve it or reject it; a rejected one is moved to a holding folder,
@@ -138,7 +140,7 @@ that look out of date, overlap, or are never read.
 
 ![The health report](docs/health.jpg)
 
-Keys: `1` to `4` switch views, `/` jumps to search, `Esc` closes the panel.
+Keys: `1` to `4` switch between Brain, Timeline, List and Insights, `/` jumps to search, `Esc` closes the panel.
 Press Enter in the search box to search past sessions too.
 
 ## Your data

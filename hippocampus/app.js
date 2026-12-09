@@ -1,22 +1,21 @@
 'use strict';
-/* Hippocampus: one canvas, four layouts of the same memories (brain, graph, timeline) plus plain sheets. */
+/* Hippocampus: one canvas, two layouts of the same memories (brain, timeline) plus plain sheets. */
 
-const COLORS = ['#d4a94f', '#cf6a56', '#62b0a2', '#9f84c0', '#6c98c9', '#a9b86f'];   // pigments: ochre, madder, verdigris, mauve, smalt, sage
+const COLORS = ['#d4a94f', '#d9514e', '#62b0a2', '#9f84c0', '#6c98c9', '#a9b86f'];   // pigments: ochre, madder, verdigris, mauve, smalt, sage
 const REGIONS = ['stem', 'frontal', 'cerebellum', 'temporal', 'parietal', 'occipital'];
 const REGION_NAME = { stem: 'brain stem', frontal: 'frontal lobe', cerebellum: 'cerebellum',
                       temporal: 'temporal lobe', parietal: 'parietal lobe', occipital: 'occipital lobe' };
 const UNFILED = '#a39e94';
-const STAGE_VIEWS = ['brain', 'graph', 'timeline'];
+const STAGE_VIEWS = ['brain', 'timeline'];
 const HINTS = {
   brain: 'Drag to turn. Scroll to zoom. Click a point to read it.',
-  graph: 'Lines are links between memories. Drag to move, scroll to zoom.',
-  timeline: 'Placed by the latest date each memory mentions. Red rings may be out of date. Scroll to widen, drag to slide.',
+  timeline: 'Placed by the latest date each memory mentions. Red rings may be out of date. Scroll to widen, swipe or drag to slide.',
 };
 const TOUR = [
   { view: 'brain', title: 'Brain', text: 'Every bright point is one memory, and each section of MEMORY.md has its own lobe. Drag to turn it, scroll to zoom, click a point to read it.' },
-  { view: 'graph', title: 'Graph', text: 'The same memories, arranged by what links to what. Memories that mention each other end up side by side.' },
   { view: 'timeline', title: 'Timeline', text: 'Each memory is placed by the latest date it mentions. A red ring marks one that may be out of date.' },
   { view: 'list', title: 'List', text: 'Everything in one table. Click a column heading to sort by it.' },
+  { view: 'insights', title: 'Insights', text: 'What the folder adds up to: where the memories sit, how recent they are, which ones tie the rest together and which take the most room.' },
   { view: 'brain', point: 'tools', title: 'Search, Inbox and Health', text: 'Search filters as you type, and Enter also searches your past sessions. Click the glowing hippocampus for a summary of everything. Inbox holds what Claude has suggested until you approve it. Health lists what needs fixing.' },
 ];
 let tourStep = -1, tourOffered = false;
@@ -321,50 +320,6 @@ function placeInBrain() {
   }
 }
 
-/* ---------- graph layout: linked memories pull together, sections cluster ---------- */
-function layoutGraph() {
-  const S = Math.max(1, data.sections.length);
-  const P = nodes.map((node) => {
-    const h = hashOf(node.m.name), si = Math.max(0, sectionIndex(node.m.section));
-    const ang = (si / S) * 6.2832 + ((h % 100) / 100 - 0.5) * 0.9, rad = 0.5 + ((h >>> 8) % 100) / 100 * 0.4;
-    return { x: Math.cos(ang) * rad * 1.4, y: Math.sin(ang) * rad, vx: 0, vy: 0 };
-  });
-  const index = new Map(nodes.map((n, i) => [n.m.name, i]));
-  const pairs = links.map(([a, b]) => [index.get(a.m.name), index.get(b.m.name)]);
-  // every pair of memories pushes apart, so the work grows with the square of the count: do fewer rounds for big folders
-  const STEPS = Math.round(clamp(3e7 / (P.length * P.length || 1), 40, 460));
-  for (let step = 0; step < STEPS; step++) {
-    const cool = 1 - step / STEPS;
-    const cx = new Map(), cy = new Map(), cn = new Map();  // keyed by section name, which can be any text at all
-    nodes.forEach((node, i) => {
-      const s = node.m.section;
-      cx.set(s, (cx.get(s) || 0) + P[i].x); cy.set(s, (cy.get(s) || 0) + P[i].y); cn.set(s, (cn.get(s) || 0) + 1);
-    });
-    for (let i = 0; i < P.length; i++) {
-      for (let j = i + 1; j < P.length; j++) {
-        const dx = P[i].x - P[j].x, dy = P[i].y - P[j].y, d2 = dx * dx + dy * dy + 0.0006;
-        const f = 0.009 / d2, d = Math.sqrt(d2);
-        P[i].vx += dx / d * f; P[i].vy += dy / d * f; P[j].vx -= dx / d * f; P[j].vy -= dy / d * f;
-      }
-    }
-    for (const [i, j] of pairs) {
-      const dx = P[j].x - P[i].x, dy = P[j].y - P[i].y, d = Math.hypot(dx, dy) + 1e-6, f = (d - 0.34) * 0.045;
-      P[i].vx += dx / d * f; P[i].vy += dy / d * f; P[j].vx -= dx / d * f; P[j].vy -= dy / d * f;
-    }
-    nodes.forEach((node, i) => {
-      const s = node.m.section;
-      P[i].vx += (cx.get(s) / cn.get(s) - P[i].x) * 0.022 - P[i].x * 0.004;
-      P[i].vy += (cy.get(s) / cn.get(s) - P[i].y) * 0.022 - P[i].y * 0.010;
-      P[i].x += clamp(P[i].vx, -0.05, 0.05) * cool; P[i].y += clamp(P[i].vy, -0.05, 0.05) * cool;
-      P[i].vx *= 0.82; P[i].vy *= 0.82;
-    });
-  }
-  let maxX = 0.01, maxY = 0.01;
-  for (const p of P) { maxX = Math.max(maxX, Math.abs(p.x)); maxY = Math.max(maxY, Math.abs(p.y)); }
-  const sx = 1.5 / maxX, sy = Math.min(0.95 / maxY, sx * 1.5);     // fill the wide stage
-  nodes.forEach((node, i) => { node.targets.graph = { x: P[i].x * sx, y: P[i].y * sy, z: 0 }; });
-}
-
 /* ---------- timeline layout: one lane per section, placed by latest date ---------- */
 function layoutTimeline() {
   const day = 86400000, today = Date.now();
@@ -419,7 +374,7 @@ function build() {
     }
   }
   for (const node of nodes) { node.deg = node.near.size; node.r = 3.4 + Math.min(5, node.deg) * 0.95; }
-  placeInBrain(); layoutGraph(); layoutTimeline();
+  placeInBrain(); layoutTimeline();
   for (const node of nodes) if (!node.pos) node.pos = { ...node.targets[STAGE_VIEWS.includes(view) ? view : 'brain'] };
   if (selected) selected = byName.get(selected.m.name) || null;
   applyFilters();
@@ -646,11 +601,10 @@ function draw(now) {
     let show = strong || (focus && focus.near.has(node)) || (filtering && node.match && shown <= 14);
     // on the brain, name the best-connected memories that face you, so the points read as memories at a glance
     if (view === 'brain' && !focus && !filtering && node.match && node.far < 0.2 && named < 7) { show = true; named++; }
-    if (view === 'graph' && !focus && node.match && cam.zoom >= 0.85) show = true;
     if (!show || node.lit < 0.2) continue;
     const r = node.r * node.ss * Math.sqrt(cam.zoom);
     ctx.font = `italic ${strong ? 600 : 400} ${strong ? 16 : 13.5}px ${PLATE}`;      // named the way an anatomical plate names its parts
-    ctx.globalAlpha = stageAlpha * (strong ? 1 : view === 'graph' && !focus ? 0.72 : 0.92);
+    ctx.globalAlpha = stageAlpha * (strong ? 1 : 0.92);
     ctx.lineWidth = 4; ctx.strokeStyle = INK; ctx.lineJoin = 'round';
     const text = node.m.title, width = ctx.measureText(text).width;
     const lead = view === 'brain' ? 20 : 8;                // on the brain a short leader line runs from the memory to its name
@@ -778,11 +732,16 @@ canvas.addEventListener('pointerleave', () => { hover = null; hoverSpot = null; 
 canvas.addEventListener('wheel', (e) => {
   e.preventDefault();
   if (view === 'timeline') {                               // the timeline widens under the pointer and never moves up or down
-    const before = cam.tStretch, after = clamp(before * (e.deltaY < 0 ? 1.18 : 0.85), 1, 24), ox = e.clientX - cam.cx;
+    // a mouse wheel sends a few big steps, a trackpad a stream of small ones, so the change follows the amount scrolled;
+    // a sideways swipe slides the timeline, and a pinch (which arrives as ctrl + wheel) widens it faster
+    const unit = e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1, dx = e.deltaX * unit, dy = e.deltaY * unit;
+    if (!e.ctrlKey && Math.abs(dx) > Math.abs(dy)) { cam.tPanX -= dx; holdTimeline(); cam.panX = cam.tPanX; return; }
+    const before = cam.tStretch, after = clamp(before * Math.exp(-clamp(dy, -120, 120) * (e.ctrlKey ? 0.012 : 0.004)), 1, 24), ox = e.clientX - cam.cx;
     cam.tPanX = ox - (ox - cam.tPanX) * after / before; cam.tStretch = after; holdTimeline(); lastTouch = performance.now();
     return;
   }
-  const before = cam.tZoom, after = clamp(before * (e.deltaY < 0 ? 1.12 : 0.89), 0.5, 5);
+  const step = clamp(e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1), -120, 120);
+  const before = cam.tZoom, after = clamp(before * Math.exp(-step * (e.ctrlKey ? 0.01 : 0.0012)), 0.5, 5);
   // keep the point under the pointer where it is while zooming
   const ox = e.clientX - cam.cx, oy = e.clientY - (H / 2 + 22);
   if (view === 'brain') cam.tPanX = cam.tPanY = 0;        // the brain stays in the middle
@@ -970,6 +929,172 @@ function renderInbox() {
   sheet(col);
 }
 
+/* ---------- insights: what the folder adds up to ---------- */
+function svg(tag, attrs, ...kids) {
+  const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [key, value] of Object.entries(attrs || {})) node.setAttribute(key, value);
+  node.append(...kids.filter(Boolean));
+  return node;
+}
+function renderInsights() {
+  const all = nodes, n = all.length;
+  const col = el('div', { className: 'col insights' }, el('h1', { textContent: 'Insights' }));
+  if (!n) { col.append(el('p', { className: 'empty', textContent: 'Nothing to count yet.' })); sheet(col); return; }
+  const words = (node) => (node.m.body.match(/\S+/g) || []).length;
+  const total = all.reduce((sum, node) => sum + words(node), 0);
+  const pairs = [];                                        // each link once, whichever way it points
+  for (const node of all) for (const other of node.near) if (all.indexOf(node) < all.indexOf(other)) pairs.push([node, other]);
+  const plural = (k, one, many) => `${k.toLocaleString()} ${k === 1 ? one : many}`;
+  const link = (node) => el('button', { className: 'link', textContent: node.m.title, onclick: () => select(node) });
+  const recent = all.filter((node) => node.m.age_days <= 30).length;
+
+  // the four figures the rest of the page explains; they count up once as the page opens
+  const figure = (value, label, suffix = '') => {
+    const num = el('span', { className: 'num', textContent: value.toLocaleString() + suffix });
+    if (!reduced) {
+      const from = performance.now();
+      const tick = (now) => { const t = Math.min(1, (now - from) / 1100), eased = 1 - Math.pow(1 - t, 4);
+        num.textContent = Math.round(value * eased).toLocaleString() + suffix; if (t < 1 && num.isConnected) requestAnimationFrame(tick); };
+      num.textContent = '0' + suffix; requestAnimationFrame(tick);
+    }
+    return el('div', { className: 'figure' }, num, el('span', { className: 'what', textContent: label }));
+  };
+  const byAge = [...all].sort((a, b) => a.m.age_days - b.m.age_days), newest = byAge[0], eldest = byAge[n - 1];
+  const lengths = all.map(words).sort((a, b) => a - b), median = lengths[Math.floor(n / 2)];
+  const lede = el('p', { className: 'lede' },
+    `${n === 1 ? 'One memory' : 'Memories'} across ${plural(data.sections.length, 'section', 'sections')}. The most recent is `, link(newest), `, dated ${niceDate(newest.m.newest)}`,
+    ...(n > 1 ? ['; the one untouched longest is ', link(eldest), `, ${niceDate(eldest.m.newest)}.`] : ['.']));
+  const lead = figure(n, n === 1 ? 'memory' : 'memories'); lead.classList.add('lead');
+  col.append(el('div', { className: 'opening' }, lead, lede),
+    el('div', { className: 'hero' },
+      figure(total, 'words, all told'),
+      figure(median, 'words in a typical one'),
+      figure(pairs.length, pairs.length === 1 ? 'link between them' : 'links between them'),
+      figure(Math.round((recent / n) * 100), 'dated in the last month', '%')));
+
+  const part = (title, why, ...rows) => col.append(el('section', { className: 'part' }, el('h2', { textContent: title }), el('p', { className: 'why', textContent: why }), ...rows));
+  const tally = (key) => { const map = new Map(); for (const node of all) map.set(key(node), (map.get(key(node)) || 0) + 1); return [...map].sort((a, b) => b[1] - a[1]); };
+  // one band cut in proportion, with the count for each cut underneath
+  const band = (rows) => {                                 // rows: [label, count, colour]
+    const strip = el('div', { className: 'band' }), keys = el('div', { className: 'keys' });
+    for (const [label, count, color] of rows) {
+      const cut = el('span', { title: `${label}: ${count}` }); cut.style.flexGrow = count; cut.style.background = color; strip.append(cut);
+      const big = el('span', { className: 'n', textContent: String(count) }); big.style.color = color;
+      keys.append(el('div', {}, big, el('span', { className: 'name', textContent: label }), el('span', { className: 'share', textContent: `${Math.round((count / n) * 100)}%` })));
+    }
+    return el('div', {}, strip, keys);
+  };
+  part('Where they sit', 'Memories in each section of MEMORY.md.',
+    band(tally((node) => node.m.section || 'Not in the index').map(([name, count]) => [name, count, name === 'Not in the index' ? UNFILED : colorOf(name)])));
+  // every memory as one dot, set out by section (rows) and kind (columns)
+  const kinds = tally((node) => node.m.type || 'no kind').map(([name]) => name), rowsOf = tally((node) => node.m.section || '').map(([name]) => name);
+  const grid = el('div', { className: 'matrix' }); grid.style.gridTemplateColumns = `minmax(110px, 190px) repeat(${kinds.length}, 1fr) 44px`;
+  grid.append(el('span', { className: 'head' }), ...kinds.map((kind) => el('span', { className: 'head', textContent: kind })), el('span', { className: 'head' }));
+  for (const name of rowsOf) {
+    const mine = all.filter((node) => (node.m.section || '') === name), label = el('span', { className: 'row-name', textContent: name || 'Not in the index' });
+    label.style.color = name ? colorOf(name) : UNFILED; grid.append(label);
+    for (const kind of kinds) {
+      const cell = el('span', { className: 'cell' });
+      for (const node of mine.filter((m) => (m.m.type || 'no kind') === kind)) {
+        const unit = el('button', { className: 'unit', title: node.m.title, onclick: () => select(node) }); unit.setAttribute('aria-label', node.m.title); unit.style.background = node.color; cell.append(unit);
+      }
+      grid.append(cell);
+    }
+    grid.append(el('span', { className: 'sum', textContent: String(mine.length) }));
+  }
+  part('What kind they are', 'One dot per memory: its section down the side, the kind it says it is across the top.', grid);
+
+  // every memory as a dot in the week of its latest date
+  const W = 1000, DAY = 864e5, now = Date.now();
+  const oldest = Math.max(...all.map((node) => node.m.age_days)), span = Math.max(28, oldest + 1), bins = Math.min(48, Math.ceil(span / 7)), per = span / bins;
+  const stacks = Array.from({ length: bins }, () => []);
+  for (const node of [...all].sort((a, b) => sectionIndex(a.m.section) - sectionIndex(b.m.section))) stacks[bins - 1 - Math.min(bins - 1, Math.floor(node.m.age_days / per))].push(node);
+  const tallest = Math.max(...stacks.map((stack) => stack.length)), step = Math.min(18, 200 / tallest), dotR = Math.min(6.5, step * 0.4);
+  const base = tallest * step + 34, colW = W / bins, rhythm = svg('svg', { viewBox: `0 0 ${W} ${base + 30}`, class: 'rhythm', role: 'img', 'aria-label': 'Memories by the week of their latest date' });
+  rhythm.append(svg('line', { x1: 0, x2: W, y1: base, y2: base, class: 'axis' }));
+  let lastMonth = -1, lastX = -99;
+  for (let b = 0; b < bins; b++) {
+    const start = new Date(now - (bins - b) * per * DAY), x = b * colW + colW / 2;
+    if (start.getMonth() !== lastMonth && x - lastX > 60 && W - x > 90) {
+      const label = svg('text', { x: b * colW, y: base + 20, class: 'tick' }); label.textContent = start.toLocaleDateString(undefined, start.getMonth() === 0 ? { month: 'short', year: 'numeric' } : { month: 'short' });
+      rhythm.append(svg('line', { x1: b * colW, x2: b * colW, y1: base, y2: base + 6, class: 'axis' }), label); lastMonth = start.getMonth(); lastX = x;
+    }
+    stacks[b].forEach((node, k) => {
+      const dot = svg('circle', { cx: x, cy: base - step * (k + 0.5) - 2, r: dotR, fill: node.color, class: 'dot' + (node.m.stale ? ' old' : ''), tabindex: 0 });
+      const title = svg('title'); title.textContent = `${node.m.title}, ${niceDate(node.m.newest)}`; dot.append(title);
+      dot.addEventListener('click', () => select(node)); dot.addEventListener('keydown', (e) => { if (e.key === 'Enter') select(node); });
+      rhythm.append(dot);
+    });
+  }
+  const today = svg('text', { x: W, y: base + 20, class: 'tick now', 'text-anchor': 'end' }); today.textContent = 'Today';
+  rhythm.append(today);
+  const peak = stacks.findIndex((stack) => stack.length === tallest);
+  if (tallest > 1) {                                       // the busiest week is named, the way a plate names a part
+    const x = peak * colW + colW / 2, left = x > W * 0.5, top = base - tallest * step - 2, tx = x + (left ? -70 : 70);
+    const note = svg('text', { x: tx + (left ? -6 : 6), y: top - 8, class: 'note', 'text-anchor': left ? 'end' : 'start' });
+    note.textContent = `Busiest week: ${tallest} memories`;
+    rhythm.append(svg('line', { x1: x + (left ? -9 : 9), y1: top + 2, x2: tx, y2: top - 12, class: 'leader' }), note);
+  }
+  part('When they were last touched', 'One dot per memory, stacked in the week of the latest date it mentions. A ring marks one that may be out of date.', rhythm);
+
+  // the links, drawn as arcs over the memories laid out section by section
+  if (pairs.length) {
+    const order = [...all].sort((a, b) => sectionIndex(a.m.section) - sectionIndex(b.m.section) || b.deg - a.deg || a.m.title.localeCompare(b.m.title));
+    const pad = 16, gap = (W - pad * 2) / Math.max(1, order.length - 1), xOf = new Map(order.map((node, i) => [node, pad + i * gap]));
+    const widest = Math.max(...pairs.map(([a, b]) => Math.abs(xOf.get(a) - xOf.get(b)))), rise = Math.min(260, widest * 0.42), floor = rise + 14;
+    const arcs = svg('svg', { viewBox: `0 0 ${W} ${floor + 44}`, class: 'arcs', role: 'img', 'aria-label': 'Links between memories' });
+    const caption = el('p', { className: 'caption', textContent: 'Point at a memory to see what it is tied to.' });
+    const drawn = [];
+    pairs.forEach(([a, b], i) => {
+      const x1 = Math.min(xOf.get(a), xOf.get(b)), x2 = Math.max(xOf.get(a), xOf.get(b)), rx = (x2 - x1) / 2, ry = Math.max(10, rise * Math.pow((x2 - x1) / widest, 0.75));
+      const arc = svg('path', { d: `M${x1},${floor} A${rx},${ry} 0 0 1 ${x2},${floor}`, class: 'arc', pathLength: 1, stroke: a.m.section === b.m.section ? a.color : '#b9b2a4' });
+      arc.style.animationDelay = `${(i / pairs.length) * 500}ms`;
+      drawn.push([arc, a, b]); arcs.append(arc);
+    });
+    const light = (node) => {
+      arcs.classList.toggle('hot', !!node);
+      for (const [arc, a, b] of drawn) arc.classList.toggle('on', !!node && (a === node || b === node));
+      for (const [other, dot] of dots) dot.classList.toggle('on', !!node && (other === node || node.near.has(other)));
+      caption.textContent = node ? `${node.m.title}: ${node.deg ? plural(node.deg, 'link', 'links') : 'no links'}` : 'Point at a memory to see what it is tied to.';
+    };
+    const dots = new Map();
+    let lastSection = null, lastName = -999;
+    order.forEach((node, i) => {
+      const x = xOf.get(node);
+      if (node.m.section !== lastSection) {
+        lastSection = node.m.section;
+        const tail = x > W - 150;                             // the last names end at the edge instead of running past it
+        const name = svg('text', { x: tail ? W : x - 4, y: floor + 34, class: 'lobe', fill: node.color, 'text-anchor': tail ? 'end' : 'start' }); name.textContent = node.m.section || 'Not in the index';
+        if (x - lastName > 110) { arcs.append(name); lastName = x; }
+      }
+      const dot = svg('circle', { cx: x, cy: floor, r: 3 + Math.min(6, node.deg) * 0.75, fill: node.color, class: 'dot', tabindex: 0 });
+      const title = svg('title'); title.textContent = node.m.title; dot.append(title);
+      dot.addEventListener('mouseenter', () => light(node)); dot.addEventListener('mouseleave', () => light(null));
+      dot.addEventListener('focus', () => light(node)); dot.addEventListener('blur', () => light(null));
+      dot.addEventListener('click', () => select(node)); dot.addEventListener('keydown', (e) => { if (e.key === 'Enter') select(node); });
+      dots.set(node, dot);
+    });
+    arcs.append(...dots.values());
+    const alone = all.filter((node) => !node.deg).length;
+    part('How they connect', `Each arc is a link from one memory to another. ${alone ? `${plural(alone, 'memory stands', 'memories stand')} alone, which is fine for a one-off fact.` : 'Every memory is tied to at least one other.'}`, arcs, caption);
+  }
+
+  // two short rankings side by side
+  const ranked = (title, why, rows, amount, unit) => {
+    const most = Math.max(1, ...rows.map(amount)), ul = el('ul');
+    for (const node of rows) {
+      const fill = el('span'); fill.style.width = `${(amount(node) / most) * 100}%`; fill.style.background = node.color;
+      ul.append(el('li', {}, el('div', { className: 'line' }, link(node), el('span', { className: 'sub', textContent: unit(amount(node)) })), el('span', { className: 'track' }, fill)));
+    }
+    return el('section', { className: 'part' }, el('h2', { textContent: title }), el('p', { className: 'why', textContent: why }), ul);
+  };
+  const hubs = [...all].filter((node) => node.deg).sort((a, b) => b.deg - a.deg || a.m.title.localeCompare(b.m.title)).slice(0, 5);
+  const long = [...all].sort((a, b) => words(b) - words(a)).slice(0, 5);
+  col.append(el('div', { className: 'pair' },
+    hubs.length ? ranked('Most connected', 'The ones the others lean on. If one is wrong, the mistake travels.', hubs, (node) => node.deg, (k) => plural(k, 'link', 'links')) : null,
+    ranked('Longest', 'Claude reads a whole memory when it opens one, so these cost the most.', long, words, (k) => plural(k, 'word', 'words'))));
+  sheet(col);
+}
 function renderHealth() {
   const r = data.review;
   const col = el('div', { className: 'col' }, el('h1', { textContent: 'Health' }),
@@ -1038,7 +1163,7 @@ function setView(name) {
   const onStage = STAGE_VIEWS.includes(name);
   $('sheet').hidden = onStage;
   $('sheet').classList.toggle('beside-legend', name === 'list');
-  $('legend').hidden = name === 'inbox' || name === 'health' || name === 'timeline';
+  $('legend').hidden = name === 'inbox' || name === 'health' || name === 'timeline' || name === 'insights';
   $('hint').textContent = HINTS[name] || '';
   canvas.style.pointerEvents = onStage ? 'auto' : 'none';
   hover = null;
@@ -1051,6 +1176,7 @@ function setView(name) {
   if (name === 'list') renderList();
   if (name === 'inbox') renderInbox();
   if (name === 'health') renderHealth();
+  if (name === 'insights') renderInsights();
   renderLegend();
 }
 for (const button of document.querySelectorAll('.views button')) button.onclick = () => setView(button.dataset.view);
@@ -1082,7 +1208,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') { if (typing) document.activeElement.blur(); else closePanel(); }
   if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key === '/') { e.preventDefault(); $('q').focus(); }
-  const quick = { 1: 'brain', 2: 'graph', 3: 'timeline', 4: 'list' }[e.key];
+  const quick = { 1: 'brain', 2: 'timeline', 3: 'list', 4: 'insights' }[e.key];
   if (quick) setView(quick);
 });
 
@@ -1103,7 +1229,7 @@ function showTour(step) {
   const count = nodes.length === 1 ? 'one memory' : `${nodes.length} memories`;
   box.replaceChildren(
     el('h2', { id: 'tour-title', textContent: stop ? stop.title : 'This is what Claude Code remembers' }),
-    el('p', { textContent: stop ? stop.text : `${count[0].toUpperCase() + count.slice(1)}, read from ${data.memory_dir}. Nothing here leaves your computer. A short tour shows the four ways to look at them.` }),
+    el('p', { textContent: stop ? stop.text : `${count[0].toUpperCase() + count.slice(1)}, read from ${data.memory_dir}. Nothing here leaves your computer. A short tour shows the ways to look at them.` }),
     el('div', { className: 'row' },
       stop ? el('span', { className: 'step', textContent: `${step} of ${TOUR.length}` }) : null,
       stop ? button('Back', step - 1, false) : button('Skip', -1, false),
@@ -1155,6 +1281,7 @@ function setViewQuiet() {
   if (view === 'list') renderList();
   if (view === 'inbox') renderInbox();
   if (view === 'health') renderHealth();
+  if (view === 'insights') renderInsights();
   renderLegend();
   $('hint').textContent = HINTS[view] || '';
 }

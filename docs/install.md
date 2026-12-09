@@ -98,7 +98,7 @@ hippocampus ui
 ```
 
 Your browser opens on the brain view. Click any bright point to read that
-memory. The tabs at the top switch between Brain, Graph, Timeline and List;
+memory. The tabs at the top switch between Brain, Timeline, List and Insights;
 Inbox and Health are on the right.
 
 Then start a **new** Claude Code session (the tools load when a session starts)
