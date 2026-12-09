@@ -23,6 +23,9 @@ body {
 button { font: inherit; color: inherit; }
 :focus-visible { outline: 2px solid var(--copper); outline-offset: 2px; border-radius: 3px; }
 
+/* the GPU layer: drawn on black and laid over the page as light */
+#gl { position: fixed; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; mix-blend-mode: screen; }
+#gl[hidden] { display: none; }
 #stage { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
 #stage.dragging { cursor: grabbing; }
 #stage.pointing { cursor: pointer; }
@@ -143,6 +146,69 @@ td .old { color: var(--alarm); }
 .group li { padding: 9px 0; border-top: 1px solid var(--rule); }
 .group li .sub { color: var(--fog); font-size: 13.5px; display: block; }
 
+/* list */
+.tally { max-width: 1180px; margin: 2px auto 14px; color: var(--fog); font-size: 13.5px; display: flex; gap: 14px; }
+thead th { position: sticky; top: -18px; z-index: 1; padding-top: 8px; background: linear-gradient(var(--night) 70%, transparent); }
+th[aria-sort] button::after { content: ""; display: inline-block; margin-left: 7px; border: 4px solid transparent; vertical-align: 1px; }
+th[aria-sort="ascending"] button::after { border-bottom-color: var(--copper); border-top-width: 0; }
+th[aria-sort="descending"] button::after { border-top-color: var(--copper); border-bottom-width: 0; }
+tr.row td:first-child { padding-left: 12px; box-shadow: inset 2px 0 0 transparent; }
+tr.row:hover td:first-child, tr.row:focus-visible td:first-child { box-shadow: inset 2px 0 0 var(--c, var(--copper)); }
+td .flag { margin-left: 9px; font-size: 12px; color: var(--alarm); border: 1px solid rgba(239, 111, 108, .45); border-radius: 3px; padding: 0 5px; }
+th:first-child { padding-left: 12px; }
+
+/* inbox */
+.card-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-bottom: 10px; }
+.card-head h2 { margin: 0; }
+.card-head .meta { margin: 0 0 0 auto; }
+.chip { font-size: 12.5px; color: var(--fog); border: 1px solid var(--rule); border-radius: 10px; padding: 0 8px; }
+.card .why { color: var(--fog); font-size: 13.5px; margin: 0 0 12px; max-width: 70ch; }
+.card p.replaces { font-size: 13.5px; margin: -4px 0 12px; }
+.preview { border-top: 1px solid var(--rule); padding-top: 14px; }
+.preview .lede { font-size: 15.5px; margin: 0 0 14px; padding-left: 12px; border-left: 2px solid var(--copper); }
+.card details { margin-top: 6px; }
+.card summary { cursor: pointer; color: var(--fog); font-size: 13.5px; padding: 4px 0; width: fit-content; }
+.card summary:hover, .card details[open] summary { color: var(--paper); }
+.card details textarea { margin-top: 8px; }
+
+/* health */
+.load { background: var(--slate); border: 1px solid var(--rule); border-radius: 5px; padding: 16px 20px 18px; margin-bottom: 8px; }
+.load h2 { font-size: 16px; margin: 0 0 4px; }
+.why { color: var(--fog); font-size: 13.5px; margin: 0 0 12px; max-width: 70ch; }
+.meter { display: grid; grid-template-columns: 52px 1fr 130px; gap: 14px; align-items: center; margin-top: 8px; font-size: 13.5px; }
+.meter .what { color: var(--fog); }
+.meter .track { height: 6px; border-radius: 3px; background: var(--deep); overflow: hidden; }
+.meter .track span { display: block; height: 100%; border-radius: 3px; background: #5cc8c2; }
+.load.near .track span { background: var(--copper); }
+.load.over .track span { background: var(--alarm); }
+.meter .amount { text-align: right; font-variant-numeric: tabular-nums; }
+.group h2 { display: flex; align-items: center; gap: 10px; }
+.group h2::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--copper); flex: none; }
+.group.serious h2::before { background: var(--alarm); }
+.group h2 .n { color: var(--fog); font-weight: 400; font-variant-numeric: tabular-nums; }
+.group .why { margin: 0 0 8px 18px; }
+.group ul { margin-left: 18px; }
+
+/* welcome: an empty folder, and the tour */
+@media (min-width: 1000px) { .sheet .col.welcome { margin: 4vh 0 0 max(22px, 7vw); max-width: 520px; } }
+.welcome ol { padding-left: 22px; margin: 0 0 22px; max-width: 64ch; }
+.welcome li { margin-bottom: 10px; color: #cfd5e1; }
+.welcome li strong { color: var(--paper); }
+.welcome h2 { font-size: 16px; margin: 30px 0 10px; }
+.welcome dl { display: grid; grid-template-columns: 90px 1fr; gap: 10px 16px; margin: 0; max-width: 70ch; }
+.welcome dt { font-weight: 600; }
+.welcome dd { margin: 0; color: var(--fog); }
+.help { background: none; border: 1px solid var(--rule); border-radius: 4px; padding: 4px 10px; cursor: pointer; color: var(--fog); font-size: 13.5px; margin-left: -8px; }
+.help:hover { color: var(--paper); border-color: var(--fog); }
+.tour { position: fixed; right: 22px; bottom: 52px; z-index: 8; width: min(430px, calc(100vw - 24px));
+  background: var(--slate); border: 1px solid var(--rule); border-top: 2px solid var(--copper); border-radius: 5px;
+  padding: 18px 22px 16px; box-shadow: 0 18px 50px rgba(0, 0, 0, .5); }
+.tour h2 { font-size: 21px; font-stretch: 86%; margin: 0 0 6px; }
+.tour p { margin: 0 0 16px; color: #cfd5e1; }
+.tour .row { display: flex; align-items: center; gap: 10px; justify-content: flex-end; }
+.tour .step { margin-right: auto; color: var(--fog); font-size: 13.5px; font-variant-numeric: tabular-nums; }
+body[data-tour="tools"] .search input, body[data-tour="tools"] .views.side { outline: 2px solid var(--copper); outline-offset: 3px; border-radius: 4px; }
+
 .toast { position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%); z-index: 9; background: var(--paper); color: #10151f;
   padding: 9px 16px; border-radius: 4px; font-weight: 500; opacity: 0; pointer-events: none; transition: opacity .2s; max-width: 80vw; }
 .toast.on { opacity: 1; }
@@ -155,6 +221,9 @@ td .old { color: var(--alarm); }
   .sheet { inset: 108px 0 0 0; padding: 12px 14px 80px; }
   .legend { left: 10px; bottom: 10px; }
   .legend .where, .hint { display: none; }
+  .tour { right: 12px; bottom: 12px; }
+  .help { margin-left: 0; }
   body.panel-open .sheet, body.panel-open .bar { right: 0; }
 }
+@media (max-width: 700px) { .sheet { inset: 164px 0 0 0; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

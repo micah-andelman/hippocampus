@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/brain.jpg" alt="Hippocampus: every bright point is one thing Claude Code remembers about you" width="100%">
+  <img src="docs/brand/banner.jpg" alt="Hippocampus: see, search and review what Claude Code remembers. Every bright point on the brain is one memory." width="100%">
 </p>
 
 <p align="center">
@@ -24,7 +24,7 @@ at all. Hippocampus is an app and a set of tools for Claude that fix that.
 - Gives Claude a search over your memories and every past session, so "we decided this three weeks ago" is findable.
 - Holds memories Claude suggests in an inbox; nothing becomes a memory until you approve it.
 - Reports memories that look out of date, overlap, or are never loaded.
-- Needs Python and nothing else to run: no other packages, no account, no network.
+- Needs Python and nothing else: no other packages to install, no account, no network. The one library the app draws with, three.js, ships inside it.
 
 ## Quick start
 
@@ -98,11 +98,18 @@ more readily.
 
 ## The views
 
-![A selected memory, its links and the detail panel](docs/detail.jpg)
+The first time you open the app, a short tour walks you through each view.
+The **Tour** button at the top right brings it back.
 
-**Brain.** Each section of your `MEMORY.md` gets a region of the brain. The
-bright points are your memories; the faint ones only draw the outline. Click a
-point to read the memory and follow its links.
+![The brain view](docs/brain.jpg)
+
+**Brain.** Each section of your `MEMORY.md` gets a lobe. The bright points are
+your memories; the folded surface around them is only there to give them a
+place. Drag to turn it, scroll to zoom, and point at a section in the legend to
+light its lobe. Click a point to read the memory and follow its links; a memory
+on the far side turns to face you.
+
+![A selected memory, its links and the detail panel](docs/detail.jpg)
 
 **Graph.** Memories that link to each other pull together. Bigger points have more links.
 
@@ -113,10 +120,20 @@ mentions. A red ring marks a memory that may be out of date.
 
 ![The timeline view](docs/timeline.jpg)
 
-**List, Inbox and Health.** A sortable table; the memories waiting for your
-approval; and the report of what needs attention.
+**List.** Everything in one sortable table.
+
+![The list view](docs/list.jpg)
+
+**Inbox.** What Claude has suggested, shown the way it will read once saved.
+Edit it, approve it or reject it; a rejected one is moved to a holding folder,
+never deleted.
 
 ![The inbox](docs/inbox.jpg)
+
+**Health.** How much of `MEMORY.md` Claude actually loads, and the memories
+that look out of date, overlap, or are never read.
+
+![The health report](docs/health.jpg)
 
 Keys: `1` to `4` switch views, `/` jumps to search, `Esc` closes the panel.
 Press Enter in the search box to search past sessions too.
@@ -152,5 +169,8 @@ text from old sessions is kept from acting as instructions.
 The idea of drawing a knowledge base as a brain made of points comes from
 [mindcorpus](https://mindcorpus.org/). Hippocampus is an independent project
 with its own code, and is not affiliated with mindcorpus or with Anthropic.
+
+The brain is drawn with [three.js](https://threejs.org/) (MIT), a copy of which
+is included in `hippocampus/vendor` with its license.
 
 MIT licensed.

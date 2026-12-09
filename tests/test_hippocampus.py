@@ -263,6 +263,23 @@ class WebTests(Base):
         with urllib.request.urlopen(self.base + "/api/search?q=copper") as res:
             self.assertTrue(json.loads(res.read())["sessions"])
 
+    def test_bundled_scripts(self):
+        """Every script the page asks for comes from the app itself, and nothing else in the folder is served."""
+        with urllib.request.urlopen(self.base + "/") as res:
+            page = res.read().decode("utf-8")
+        self.assertNotIn("https://", page)                       # no CDN: the page loads nothing from the internet
+        wanted = ["/app.js", "/brain3d.js", "/style.css", "/vendor/three.module.js", "/vendor/three.core.js",
+                  "/vendor/addons/postprocessing/EffectComposer.js", "/vendor/addons/postprocessing/UnrealBloomPass.js",
+                  "/vendor/addons/shaders/CopyShader.js"]
+        for path in wanted:
+            with urllib.request.urlopen(self.base + path) as res:
+                self.assertEqual(res.status, 200, path)
+                self.assertTrue(res.read(), path)
+        for path in ["/vendor/LICENSE-three.txt", "/vendor/../web.py", "/web.py", "/vendor/", "/vendor/nothing.js"]:
+            with self.assertRaises(urllib.error.HTTPError, msg=path) as caught:
+                urllib.request.urlopen(self.base + path)
+            self.assertEqual(caught.exception.code, 404, path)
+
 
 if __name__ == "__main__":
     unittest.main()

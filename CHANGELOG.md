@@ -5,6 +5,8 @@
 First release.
 
 - App with Brain, Graph, Timeline and List views, an Inbox for suggested memories and a Health report.
+- The brain is a folded surface of 170,000 points drawn on the GPU with a bundled copy of three.js, with a plain fallback where WebGL is missing.
+- A welcome tour on first open, and a getting-started page when the memory folder is empty.
 - MCP server with `memory_search`, `memory_read`, `session_read`, `memory_propose` and `memory_review`.
 - Full-text search over memories and past Claude Code sessions, in an index that several sessions can share.
 - Finds the memory folder by itself: a shared folder, or the one for the git repository a session runs in.

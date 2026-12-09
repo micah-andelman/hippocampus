@@ -122,6 +122,13 @@ class SetupTests(SetupBase):
         self.assertIn("put back", self.text())
         self.assertIn("/old/hippocampus/run.py", fake.connected)
 
+    def test_a_path_with_a_space_is_put_back_whole(self):
+        spaced = Path(self.tmp.name) / "My Tools" / "run.py"
+        spaced.parent.mkdir()
+        spaced.write_text("", encoding="utf-8")
+        fake = FakeClaude(str(spaced))
+        self.assertEqual(setup.registered_parts(fake), ["python", "-X", "utf8", str(spaced), "serve"])
+
     def test_launcher_never_replaces_a_file_that_is_not_ours(self):
         desk = Path(self.tmp.name) / "desk2"
         desk.mkdir()

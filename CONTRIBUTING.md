@@ -17,6 +17,7 @@ real memories. They run on Linux, macOS and Windows for every push.
 ## The rules
 
 - **Standard library only at run time.** No runtime dependencies, so nothing extra can fail to install and nothing phones home. (Building the package uses setuptools, as usual.) This is the point of the project, not an oversight.
+- **One browser library, kept in the repository.** The brain is drawn with three.js. The files in `hippocampus/vendor` are copied unchanged from the `three` package on npm (see `vendor/VERSION.txt`), and the page loads them from the app itself, never from a CDN. There is no build step for the front end, and `app.js` must keep working without WebGL (open `/?plain` to check).
 - **Never delete a user's memory file.** Move it to a holding folder.
 - **Nothing automatic.** No hooks, no background capture. Memories are suggested when the user asks and become live when they approve.
 - **No real people or paths in the repository.** Demo data, tests and screenshots use the made-up persona in `hippocampus/demo.py`.

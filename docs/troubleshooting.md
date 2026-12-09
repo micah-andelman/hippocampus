@@ -29,6 +29,12 @@ printed underneath. This page explains each one.
 Python's scripts folder is not on your PATH. Use `python -m hippocampus` in its
 place, or reinstall Python with "Add python.exe to PATH" ticked.
 
+**The brain looks flat, with no glow or folds.**
+The app draws the brain with WebGL, which every current browser has. If the
+graphics driver has it switched off, Hippocampus falls back to a plainer
+drawing and everything else works the same. To use the plain drawing on
+purpose (on a slow machine, say), open `http://127.0.0.1:8377/?plain`.
+
 **Windows says "An Application Control policy has blocked this file".**
 Smart App Control sometimes blocks the small `hippocampus` launcher that pip
 creates. Python itself is allowed, so type `python -m hippocampus` wherever

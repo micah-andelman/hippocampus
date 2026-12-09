@@ -1,0 +1,11 @@
+three.js 0.187.0, MIT license (see LICENSE-three.txt)
+Source: the "three" package on the npm registry, https://www.npmjs.com/package/three
+
+Copied unchanged:
+  build/three.module.js, build/three.core.js            -> here
+  examples/jsm/postprocessing/{EffectComposer,RenderPass,ShaderPass,UnrealBloomPass,OutputPass,Pass,MaskPass}.js
+                                                        -> addons/postprocessing/
+  examples/jsm/shaders/{CopyShader,LuminosityHighPassShader,OutputShader}.js
+                                                        -> addons/shaders/
+
+To update: download the new package, copy the same files over these, and change the version above.

@@ -61,6 +61,28 @@ def registered(runner=subprocess.run) -> str | None:
     return f"{command} {args}".strip() or "(connected)"
 
 
+def registered_parts(runner=subprocess.run) -> list[str]:
+    """The registered command as separate words, for putting it back. Claude Code prints the arguments joined
+    by spaces, so a path with a space in it is put together again by checking which run of words is a real path."""
+    code, out = claude("mcp", "get", "hippocampus", runner=runner)
+    command, words = "", []
+    for line in out.splitlines() if code == 0 else []:
+        key, _, value = line.strip().partition(":")
+        if key == "Command":
+            command = value.strip()
+        elif key == "Args":
+            words = value.split()
+    parts, i = ([command] if command else []), 0
+    while i < len(words):
+        for j in range(len(words), i, -1):
+            piece = " ".join(words[i:j])
+            if j - i == 1 or Path(piece).exists():
+                parts.append(piece)
+                i = j
+                break
+    return parts
+
+
 def is_ours(current: str) -> bool:
     """True when a registered command is a Hippocampus server (this copy or another), not something else
     that happens to use the name."""
@@ -231,6 +253,7 @@ def setup(paths: Paths, yes: bool = False, out=print, asker: Asker | None = None
         out("   To use this one instead: claude mcp remove --scope user hippocampus, then run setup again.")
     elif ask.confirm("   Claude Code is connected to another copy of Hippocampus. Point it at this one?" if current else
                      "   Add the tools for every project (claude mcp add --scope user hippocampus)?"):
+        before = registered_parts(runner) if current else []
         if current:
             claude("mcp", "remove", "--scope", "user", "hippocampus", runner=runner)
         code, text = claude("mcp", "add", "--scope", "user", "hippocampus", "--", *wanted, runner=runner)
@@ -239,9 +262,9 @@ def setup(paths: Paths, yes: bool = False, out=print, asker: Asker | None = None
         else:
             out(f"   That did not work: {text.strip()[:300]}")
             if current:                                  # put back what was there
-                back, _ = claude("mcp", "add", "--scope", "user", "hippocampus", "--", *current.split(), runner=runner)
-                out("   The earlier connection was put back." if back == 0 else
-                    f"   The earlier connection could not be put back. It was: {current}")
+                back, _ = claude("mcp", "add", "--scope", "user", "hippocampus", "--", *before, runner=runner) if before else (1, "")
+                out(f"   The earlier connection was put back. Check it with `claude mcp get hippocampus`; it was: {current}"
+                    if back == 0 else f"   The earlier connection could not be put back. It was: {current}")
             out("   Run `hippocampus doctor` for the command to try by hand.")
     else:
         out("   Skipped.")

@@ -296,6 +296,13 @@ class IndexStoreTests(Base):
         self.assertEqual(self.db.execute("SELECT count(*) FROM rows WHERE src=?", (str(path),)).fetchone()[0], 0)
         self.assertEqual(self.db.execute("SELECT count(*) FROM files WHERE path=?", (str(path),)).fetchone()[0], 0)
 
+    def test_removed_projects_folder_leaves_the_index(self):
+        path = indexed_session(self)
+        self.paths.projects_dir.rename(self.paths.data_dir / "projects-gone")
+        index.refresh_sessions(self.paths, self.db)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM rows WHERE src=?", (str(path),)).fetchone()[0], 0)
+        self.assertEqual(index.stats(self.db)["session_messages"], 0)
+
     def test_older_index_layout_is_rebuilt(self):
         self.db.execute("UPDATE meta SET v='1' WHERE k='schema'")
         self.db.commit()

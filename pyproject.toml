@@ -36,4 +36,4 @@ hippocampus = "hippocampus.__main__:main"
 packages = ["hippocampus"]
 
 [tool.setuptools.package-data]
-hippocampus = ["page.html", "app.js", "style.css", "icon.ico"]
+hippocampus = ["page.html", "app.js", "brain3d.js", "style.css", "icon.ico", "vendor/*.js", "vendor/*.txt", "vendor/addons/*/*.js"]

@@ -21,8 +21,13 @@ STATIC = {
     "/": ("page.html", "text/html"),
     "/app.js": ("app.js", "text/javascript"),
     "/style.css": ("style.css", "text/css"),
+    "/brain3d.js": ("brain3d.js", "text/javascript"),
 }
 HERE = Path(__file__).parent
+# the bundled three.js files: only what is actually in the folder can be asked for
+STATIC.update({f"/vendor/{p.relative_to(HERE / 'vendor').as_posix()}": (str(p.relative_to(HERE)), "text/javascript")
+               for p in sorted((HERE / "vendor").rglob("*.js"))
+               if p.is_file() and not p.is_symlink() and (HERE / "vendor").resolve() in p.resolve().parents})
 TYPE_GROUPS = [("user", "About you"), ("feedback", "How to work with you"), ("project", "Projects"),
                ("reference", "Reference"), ("", "Other")]
 

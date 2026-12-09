@@ -5,8 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hippocampus</title>
 <link rel="stylesheet" href="/style.css">
+<script type="importmap">{"imports": {"three": "/vendor/three.module.js"}}</script>
 </head>
 <body>
+<canvas id="gl" aria-hidden="true" hidden></canvas>
 <canvas id="stage" aria-hidden="true"></canvas>
 
 <header class="bar">
@@ -30,6 +32,7 @@
     <button role="tab" data-view="inbox" aria-selected="false" id="tab-inbox">Inbox</button>
     <button role="tab" data-view="health" aria-selected="false" id="tab-health">Health</button>
   </nav>
+  <button class="help" id="tour-open" title="Show the welcome tour again">Tour</button>
 </header>
 
 <aside class="legend" id="legend" aria-label="Sections"></aside>
@@ -42,7 +45,10 @@
   <div id="panel-body"></div>
 </aside>
 
+<section class="tour" id="tour" hidden role="dialog" aria-labelledby="tour-title"></section>
+
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script src="/app.js"></script>
+<script type="module" src="/brain3d.js"></script>
 </body>
 </html>
