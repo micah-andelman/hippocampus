@@ -101,5 +101,66 @@ class DemoTests(unittest.TestCase):
             self.assertTrue(found["memories"] and found["sessions"])
 
 
+class HardeningTests(Base):
+    def test_oversized_proposal_is_refused(self):
+        with self.assertRaises(ValueError):
+            store.propose(self.paths, "huge", "too big", "project", "A" * (store.MAX_BODY_CHARS + 1))
+        self.assertFalse((self.paths.inbox_dir / "huge.md").exists())
+
+    def test_links_in_the_memory_folder_are_ignored(self):
+        secret = Path(self.tmp.name) / "outside.txt"
+        secret.write_text("---\nname: loot\ndescription: x\n---\nsecret", encoding="utf-8")
+        try:
+            (self.paths.memory_dir / "loot.md").symlink_to(secret)
+        except OSError:
+            self.skipTest("this account cannot create links")
+        self.assertIsNone(store.find_memory(self.paths, "loot"))
+        self.paths.inbox_dir.mkdir(exist_ok=True)
+        (self.paths.inbox_dir / "loot.md").symlink_to(secret)
+        with self.assertRaises(ValueError):
+            store.propose(self.paths, "loot", "overwrite", "project", "gone")
+        self.assertIn("secret", secret.read_text(encoding="utf-8"))
+
+    def test_oversized_transcript_line_is_skipped(self):
+        folder = self.paths.projects_dir / "-home-sam-big"
+        folder.mkdir(parents=True)
+        good = json.dumps({"type": "user", "timestamp": "2026-01-01T00:00:00Z", "cwd": "/home/sam/big",
+                           "message": {"role": "user", "content": "keep this heron note"}})
+        huge = json.dumps({"type": "user", "message": {"role": "user", "content": "x" * 50}})
+        with mock.patch.object(index, "MAX_LINE_CHARS", 120):
+            (folder / "s.jsonl").write_text(huge + "y" * 500 + "\n" + good[:0] + "\n", encoding="utf-8")
+            self.assertEqual(index.read_session(folder / "s.jsonl")["messages"], [])
+        (folder / "s.jsonl").write_text(good + "\n", encoding="utf-8")
+        self.assertEqual(len(index.read_session(folder / "s.jsonl")["messages"]), 1)
+
+    def test_tool_results_are_marked_as_stored_text(self):
+        from hippocampus.server import STORED, Tools
+        tools = Tools(self.paths)
+        self.assertTrue(tools.call("memory_read", {"name": "comms-style"}).startswith(STORED))
+        self.assertTrue(tools.call("memory_search", {"query": "blunt"}).startswith(STORED))
+
+    def test_requests_from_other_sites_are_refused(self):
+        import threading
+        import urllib.error
+        import urllib.request
+        from hippocampus.web import make_server
+        server = make_server(self.paths, 0)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        base = f"http://127.0.0.1:{server.server_address[1]}"
+        try:
+            for headers in ({"Sec-Fetch-Site": "cross-site"}, {"Origin": "https://evil.example"},
+                            {"Host": "evil.example"}):
+                with self.assertRaises(urllib.error.HTTPError) as caught:
+                    urllib.request.urlopen(urllib.request.Request(base + "/api/state", headers=headers))
+                self.assertEqual(caught.exception.code, 403)
+            page = urllib.request.Request(base + "/", headers={"Sec-Fetch-Site": "cross-site"})
+            self.assertEqual(urllib.request.urlopen(page).status, 200)      # a link to the app still opens it
+            ok = urllib.request.Request(base + "/api/state", headers={"Sec-Fetch-Site": "same-origin", "Origin": base})
+            self.assertEqual(urllib.request.urlopen(ok).status, 200)
+        finally:
+            server.shutdown()
+            server.server_close()
+
+
 if __name__ == "__main__":
     unittest.main()

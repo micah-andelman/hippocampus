@@ -21,9 +21,20 @@ def slugify(name: str) -> str:
     return slug[:80]
 
 
+MAX_FILE_BYTES = 1_000_000        # a memory is a note; anything bigger is read up to here
+MAX_BODY_CHARS = 20_000           # limits on what a tool call may queue
+MAX_LINE_CHARS = 400
+
+
+def is_plain_file(path: Path) -> bool:
+    """A real file in its folder. Links are skipped so nothing outside the memory folder is read or written."""
+    return path.is_file() and not path.is_symlink()
+
+
 def parse_memory(path: Path) -> dict:
     """Read one memory file. Frontmatter is simple `key: value` with one nested `metadata:` block."""
-    raw = path.read_text(encoding="utf-8", errors="replace")
+    with open(path, "rb") as handle:
+        raw = handle.read(MAX_FILE_BYTES).decode("utf-8", errors="replace")
     meta, body = {}, raw
     if raw.startswith("---"):
         end = raw.find("\n---", 3)
@@ -57,7 +68,8 @@ def parse_memory(path: Path) -> dict:
 def list_memories(paths: Paths) -> list[dict]:
     if not paths.memory_dir.is_dir():
         return []
-    return [parse_memory(p) for p in sorted(paths.memory_dir.glob("*.md")) if p.name != "MEMORY.md"]
+    return [parse_memory(p) for p in sorted(paths.memory_dir.glob("*.md"))
+            if p.name != "MEMORY.md" and is_plain_file(p)]
 
 
 def find_memory(paths: Paths, name: str) -> dict | None:
@@ -73,6 +85,8 @@ def list_inbox(paths: Paths) -> list[dict]:
         return []
     items = []
     for p in sorted(paths.inbox_dir.glob("*.md")):
+        if not is_plain_file(p):
+            continue
         item = parse_memory(p)
         existing = find_memory(paths, item["name"])
         item["replaces"] = existing["file"] if existing else ""
@@ -98,8 +112,16 @@ def propose(paths: Paths, name: str, description: str, mem_type: str, body: str,
         raise ValueError(f"type must be one of {', '.join(TYPES)}")
     if not description.strip() or not body.strip():
         raise ValueError("description and body are required")
+    if len(body) > MAX_BODY_CHARS:
+        raise ValueError(f"body is too long ({len(body)} characters; the limit is {MAX_BODY_CHARS}). "
+                         "A memory is a short note: split it or cut it down.")
+    description, reason = description[:MAX_LINE_CHARS], reason[:MAX_LINE_CHARS]
+    if paths.inbox_dir.is_symlink():
+        raise ValueError("the inbox folder is a link; refusing to write through it")
     paths.inbox_dir.mkdir(parents=True, exist_ok=True)
     target = paths.inbox_dir / f"{slug}.md"
+    if target.is_symlink():
+        raise ValueError(f"'{target.name}' in the inbox is a link; refusing to write through it")
     text = render(slug, description, mem_type, body, {"proposed": date.today().isoformat(), "reason": reason})
     target.write_text(text, encoding="utf-8")
     return target
@@ -182,9 +204,11 @@ def approve(paths: Paths, name: str, section: str, text: str | None = None, titl
     """Move a queued proposal into the live memory folder and index it."""
     slug = slugify(name)
     source = paths.inbox_dir / f"{slug}.md"
-    if not source.exists():
+    if not is_plain_file(source):
         raise FileNotFoundError(f"nothing queued under '{slug}'")
     if text is not None and text.strip():
+        if len(text) > MAX_BODY_CHARS + 2000:
+            raise ValueError("the memory text is too long")
         source.write_text(text, encoding="utf-8")
     item = parse_memory(source)
     if not item["description"]:
@@ -207,7 +231,7 @@ def reject(paths: Paths, name: str) -> Path:
     """Move a queued proposal to the rejected holding folder."""
     slug = slugify(name)
     source = paths.inbox_dir / f"{slug}.md"
-    if not source.exists():
+    if not source.exists() and not source.is_symlink():
         raise FileNotFoundError(f"nothing queued under '{slug}'")
     paths.rejected_dir.mkdir(parents=True, exist_ok=True)
     target = paths.rejected_dir / f"{slug}.{_stamp()}.md"

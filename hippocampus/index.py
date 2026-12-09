@@ -99,11 +99,33 @@ def _message_text(record: dict) -> str:
     return ""
 
 
+MAX_LINE_CHARS = 4_000_000        # one transcript record; longer ones (pasted files, images) are skipped
+MAX_MESSAGE_CHARS = 100_000       # text kept from one message
+MAX_SESSION_MESSAGES = 20_000     # messages kept from one transcript
+
+
+def _lines(handle):
+    """Lines of a file, never holding more than MAX_LINE_CHARS of one line in memory."""
+    while True:
+        line = handle.readline(MAX_LINE_CHARS)
+        if not line:
+            return
+        if len(line) == MAX_LINE_CHARS and not line.endswith("\n"):
+            while True:                                   # throw the rest of an oversized line away
+                rest = handle.readline(MAX_LINE_CHARS)
+                if not rest or rest.endswith("\n"):
+                    break
+            continue
+        yield line
+
+
 def read_session(path: Path) -> dict:
     """Parse one transcript into {title, project, skip, messages:[(role, ts, text)]}."""
     title, project, skip, messages = "", "", False, []
     with open(path, encoding="utf-8", errors="replace") as handle:
-        for line in handle:
+        for line in _lines(handle):
+            if len(messages) >= MAX_SESSION_MESSAGES:
+                break
             head = line[:4000]
             is_msg = any(mark in line for mark in _MESSAGE_MARKS)
             if not is_msg and "ai-title" not in head:
@@ -124,7 +146,7 @@ def read_session(path: Path) -> dict:
             project = project or record.get("cwd", "")
             text = _message_text(record)
             if text:
-                messages.append((kind, record.get("timestamp", ""), text))
+                messages.append((kind, record.get("timestamp", ""), text[:MAX_MESSAGE_CHARS]))
     return {"title": title, "project": project, "skip": skip, "messages": messages}
 
 

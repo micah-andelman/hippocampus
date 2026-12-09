@@ -92,9 +92,19 @@ def make_handler(holder: dict, seen: dict | None = None):
             self.end_headers()
             self.wfile.write(data)
 
-        def _local(self) -> bool:
+        def _local(self, page: bool = False) -> bool:
+            """True when the request is addressed to this machine and was not sent by another website."""
             host = (self.headers.get("Host") or "").split(":")[0]
-            return host in ("127.0.0.1", "localhost")
+            if host not in ("127.0.0.1", "localhost"):
+                return False                               # stops DNS rebinding
+            if page:
+                return True                                # opening the page from a link elsewhere is fine
+            if self.headers.get("Sec-Fetch-Site") not in (None, "same-origin", "none"):
+                return False                               # a page on another site asked for this
+            origin = self.headers.get("Origin")
+            if origin and urlparse(origin).hostname not in ("127.0.0.1", "localhost"):
+                return False
+            return True
 
         def _folders(self, paths: Paths) -> list[Path]:
             found = discover_memory_dirs(paths.projects_dir)
@@ -103,10 +113,10 @@ def make_handler(holder: dict, seen: dict | None = None):
             return found
 
         def do_GET(self):
-            if not self._local():
+            url = urlparse(self.path)
+            if not self._local(page=url.path in STATIC):
                 return self._send(403, {"error": "local only"})
             paths: Paths = holder["paths"]
-            url = urlparse(self.path)
             if url.path in STATIC:
                 name, kind = STATIC[url.path]
                 return self._send(200, (HERE / name).read_bytes(), kind)
@@ -126,7 +136,7 @@ def make_handler(holder: dict, seen: dict | None = None):
                     "review": report, "memories": cards, "memory_dir": shown_dir,
                     "vault": paths.memory_dir.name, "folders": folders, "demo": bool(holder.get("demo"))})
             if url.path == "/api/search":
-                query = parse_qs(url.query).get("q", [""])[0]
+                query = parse_qs(url.query).get("q", [""])[0][:300]
                 db = index.connect(paths)
                 try:
                     index.refresh_memories(paths, db)
@@ -144,6 +154,8 @@ def make_handler(holder: dict, seen: dict | None = None):
             paths: Paths = holder["paths"]
             try:
                 length = int(self.headers.get("Content-Length") or 0)
+                if length > 200_000:
+                    return self._send(413, {"error": "too large"})
                 data = json.loads(self.rfile.read(length) or b"{}")
                 if self.path == "/api/approve":
                     target = store.approve(paths, data["name"], data.get("section", ""), data.get("text"))

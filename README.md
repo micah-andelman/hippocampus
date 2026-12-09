@@ -113,9 +113,10 @@ Settings, all optional:
 ## Privacy
 
 - Nothing is sent anywhere. There is no network code apart from the local page talking to the local server.
-- The app listens on `127.0.0.1` only, and refuses requests that do not come from the page itself.
+- The app listens on `127.0.0.1` only. It refuses requests that another website tries to make to it from your browser, and anything that changes a file also needs a header only the app's own page sends. Other programs running under your account can still reach it, as they can your files.
 - The search index holds the text of your past sessions in plain form, like the transcripts Claude Code already keeps. Anyone who can read your home folder can read it. If you paste secrets into sessions, they are in both.
-- When Claude calls `memory_search` or `session_read`, the text it reads goes to Claude like anything else in your session.
+- When Claude calls `memory_search` or `session_read`, the text it reads goes to Claude like anything else in your session. That text is marked as stored content to be read, not obeyed, but treat a memory folder you did not write yourself with the same care as any file you hand to Claude.
+- Links (symlinks) inside the memory folder are ignored, so the tools only read and write real files in that folder.
 - Hippocampus never deletes a memory file.
 
 ## Limits
