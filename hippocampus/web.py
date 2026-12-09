@@ -4,6 +4,7 @@ Binds to 127.0.0.1 only. Changes need a custom header, which a page on another
 site cannot send, so nothing outside this page can approve or reject.
 """
 import json
+import re
 import threading
 import time
 import urllib.request
@@ -72,9 +73,18 @@ def memory_cards(paths: Paths, report: dict) -> tuple[list[dict], list[str]]:
 
 
 def folder_label(folder: Path, projects_dir: Path) -> str:
+    """A short name for the folder menu: the project for a per-project folder, the last two parts for any other."""
     if folder.name == "memory" and folder.parent.parent == projects_dir:
-        return folder.parent.name.strip("-") or str(folder)
-    return str(folder)
+        name = folder.parent.name                          # Claude Code's name for a project: its path with - for each separator
+        home = re.sub(r"[^A-Za-z0-9]", "-", str(Path.home()))
+        if name.lower().startswith(home.lower() + "-") and len(name) > len(home) + 1:
+            name = name[len(home) + 1:]                    # the part under the home folder is enough
+        elif name.lower() == home.lower():
+            name = "home folder"
+        if len(name) > 40:
+            name = name[:18] + "…" + name[-20:]
+        return name.strip("-") or str(folder)
+    return "/".join(folder.parts[-2:]) if len(folder.parts) > 2 else str(folder)
 
 
 def make_handler(holder: dict, seen: dict | None = None):

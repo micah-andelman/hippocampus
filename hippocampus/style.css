@@ -75,7 +75,8 @@ button { font: inherit; color: inherit; }
 .search:focus-within::after, .search:has(input:not(:placeholder-shown))::after, .search:has(.count:not(:empty))::after { display: none; }
 
 /* legend: sections double as filters */
-.legend { position: fixed; left: 20px; bottom: 18px; z-index: 4; display: grid; gap: 0; max-width: 280px; }
+.legend { position: fixed; left: 20px; bottom: 18px; z-index: 4; display: grid; gap: 0; max-width: min(380px, 40vw); }
+.legend button > span:nth-child(2) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .legend button {
   display: grid; grid-template-columns: 8px 1fr auto; gap: 11px; align-items: center; text-align: left;
   background: none; border: 0; padding: 4px 6px; cursor: pointer; color: var(--fog); font-size: 14px; transition: color .15s, opacity .15s;

@@ -594,6 +594,10 @@ function draw(now) {
   const shown = nodes.filter((n) => n.match).length;
   ctx.textBaseline = 'middle';
   const boxes = [];
+  const marks = view === 'brain' ? nodes.filter((n) => n.lit >= 0.2 && n.far < 0.6).map((n) => [n, n.sx, n.sy, n.r * n.ss * Math.sqrt(cam.zoom) + 2]) : [];
+  // a name must not sit on another name, or on a memory that is not its own
+  const clashes = (box, own) => boxes.filter((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1]).length
+    + marks.filter(([n, x, y, r]) => n !== own && x + r > box[0] && x - r < box[2] && y + r > box[1] && y - r < box[3]).length;
   const byWeight = [...nodes].sort((a, b) => (b === focus) - (a === focus) || b.deg - a.deg);
   let named = 0;
   for (const node of byWeight) {
@@ -608,10 +612,12 @@ function draw(now) {
     ctx.lineWidth = 4; ctx.strokeStyle = INK; ctx.lineJoin = 'round';
     const text = node.m.title, width = ctx.measureText(text).width;
     const lead = view === 'brain' ? 20 : 8;                // on the brain a short leader line runs from the memory to its name
-    const left = node.sx + r + lead + width > W - panelWidth() - 8;
-    const tx = left ? node.sx - r - lead - width : node.sx + r + lead;
-    const box = [tx - 4, node.sy - 9, tx + width + 4, node.sy + 9];
-    if (!strong && boxes.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) continue;
+    const boxAt = (toLeft) => { const x = toLeft ? node.sx - r - lead - width : node.sx + r + lead; return [x - 4, node.sy - 9, x + width + 4, node.sy + 9]; };
+    const fits = (toLeft) => (toLeft ? node.sx - r - lead - width > 8 : node.sx + r + lead + width < W - panelWidth() - 8);
+    // the name goes to the right unless that side is taken or off the edge; a memory with no clear side goes unnamed
+    const sides = [false, true].filter(fits).map((toLeft) => [toLeft, clashes(boxAt(toLeft), node)]).sort((a, b) => a[1] - b[1]);
+    if (!sides.length || (!strong && sides[0][1] > 0)) { if (!strong && view === 'brain' && !focus && !filtering) named--; continue; }
+    const left = sides[0][0], box = boxAt(left), tx = box[0] + 4;
     boxes.push(box);
     if (lead > 8) {
       ctx.save(); ctx.globalAlpha *= 0.55; ctx.lineWidth = 1; ctx.strokeStyle = BONE; ctx.beginPath();
@@ -623,13 +629,28 @@ function draw(now) {
   if (dustAlpha > 0.5 && nodes.length && grow > 0.5) {     // the hippocampus is named, quietly, on whichever side is nearer
     const h0 = coreAt(0.1, 0), h1 = coreAt(0.1, 1), a = project(h0.x, h0.y, h0.z), b = project(h1.x, h1.y, h1.z), [sx, sy] = a[3] < b[3] ? a : b;
     // a leader line runs down and out from its head to the name, clear of the memories around it
-    const k = Math.sqrt(cam.zoom), ex = sx - 46 * k, ey = sy + 52 * k;
-    ctx.globalAlpha = dustAlpha * stageAlpha * clamp(grow - 0.5, 0, 1) * (focus && !coreHover ? 0.3 : 0.85 + 0.15 * coreBoost);
-    ctx.save(); ctx.globalAlpha *= 0.6; ctx.lineWidth = 1; ctx.strokeStyle = CORE_COLOR; ctx.beginPath(); ctx.moveTo(sx - 8 * k, sy + 9 * k); ctx.lineTo(ex, ey); ctx.stroke(); ctx.restore();
-    ctx.font = `italic 600 14px ${PLATE}`; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
-    ctx.lineWidth = 4; ctx.strokeStyle = INK; ctx.lineJoin = 'round'; ctx.strokeText('Hippocampus', ex - 6, ey + 4);
-    ctx.fillStyle = CORE_COLOR; ctx.fillText('Hippocampus', ex - 6, ey + 4);
-    ctx.textAlign = 'left'; ctx.globalAlpha = 1;
+    const k = Math.sqrt(cam.zoom);
+    ctx.font = `italic 600 14px ${PLATE}`; ctx.textBaseline = 'middle';
+    const wide = ctx.measureText('Hippocampus').width;
+    // tried in turn: below left, below right, above left, above right, then further out; the first clear spot wins,
+    // and if every spot is taken the least crowded one is used
+    let best = null;
+    for (const reach of [1, 1.7, 2.4]) { if (best && !best.hits) break; for (const [dx, dy] of [[-46, 52], [46, 52], [-46, -52], [46, -52]]) {
+      const ex = sx + dx * k * reach, ey = sy + dy * k * reach, tx = dx < 0 ? ex - 6 - wide : ex + 6;
+      const box = [tx - 4, ey - 6, tx + wide + 4, ey + 14];
+      if (box[0] < 8 || box[2] > W - panelWidth() - 8 || box[1] < 70 || box[3] > H - 8) continue;
+      const hits = clashes(box, null);
+      if (!best || hits < best.hits) best = { ex, ey, tx, dx, dy, hits };
+      if (!hits) break;
+    } }
+    if (best) {
+      ctx.globalAlpha = dustAlpha * stageAlpha * clamp(grow - 0.5, 0, 1) * (focus && !coreHover ? 0.3 : 0.85 + 0.15 * coreBoost);
+      ctx.save(); ctx.globalAlpha *= 0.6; ctx.lineWidth = 1; ctx.strokeStyle = CORE_COLOR; ctx.beginPath();
+      ctx.moveTo(sx + Math.sign(best.dx) * 8 * k, sy + Math.sign(best.dy) * 9 * k); ctx.lineTo(best.ex, best.ey); ctx.stroke(); ctx.restore();
+      ctx.lineWidth = 4; ctx.strokeStyle = INK; ctx.lineJoin = 'round'; ctx.strokeText('Hippocampus', best.tx, best.ey + 4);
+      ctx.fillStyle = CORE_COLOR; ctx.fillText('Hippocampus', best.tx, best.ey + 4);
+    }
+    ctx.globalAlpha = 1;
   }
 }
 
@@ -1009,8 +1030,9 @@ function renderInsights() {
   const oldest = Math.max(...all.map((node) => node.m.age_days)), span = Math.max(28, oldest + 1), bins = Math.min(48, Math.ceil(span / 7)), per = span / bins;
   const stacks = Array.from({ length: bins }, () => []);
   for (const node of [...all].sort((a, b) => sectionIndex(a.m.section) - sectionIndex(b.m.section))) stacks[bins - 1 - Math.min(bins - 1, Math.floor(node.m.age_days / per))].push(node);
-  const tallest = Math.max(...stacks.map((stack) => stack.length)), step = Math.min(18, 200 / tallest), dotR = Math.min(6.5, step * 0.4);
-  const base = tallest * step + 34, colW = W / bins, rhythm = svg('svg', { viewBox: `0 0 ${W} ${base + 30}`, class: 'rhythm', role: 'img', 'aria-label': 'Memories by the week of their latest date' });
+  const busiest = Math.max(...stacks.map((stack) => stack.length)), colW0 = W / bins, step = Math.max(9, Math.min(18, colW0 / 2.2)), dotR = Math.min(6.5, step * 0.4);
+  const across = Math.max(1, Math.min(Math.floor((colW0 - 4) / step), Math.ceil(busiest / 8))), tallest = Math.ceil(busiest / across);   // dots side by side in one week, and rows that makes
+  const base = tallest * step + 34, colW = colW0, rhythm = svg('svg', { viewBox: `0 0 ${W} ${base + 30}`, class: 'rhythm', role: 'img', 'aria-label': 'Memories by the week of their latest date' });
   rhythm.append(svg('line', { x1: 0, x2: W, y1: base, y2: base, class: 'axis' }));
   let lastMonth = -1, lastX = -99;
   for (let b = 0; b < bins; b++) {
@@ -1020,7 +1042,7 @@ function renderInsights() {
       rhythm.append(svg('line', { x1: b * colW, x2: b * colW, y1: base, y2: base + 6, class: 'axis' }), label); lastMonth = start.getMonth(); lastX = x;
     }
     stacks[b].forEach((node, k) => {
-      const dot = svg('circle', { cx: x, cy: base - step * (k + 0.5) - 2, r: dotR, fill: node.color, class: 'dot' + (node.m.stale ? ' old' : ''), tabindex: 0 });
+      const dot = svg('circle', { cx: x + (k % across - (Math.min(across, stacks[b].length) - 1) / 2) * step, cy: base - step * (Math.floor(k / across) + 0.5) - 2, r: dotR, fill: node.color, class: 'dot' + (node.m.stale ? ' old' : ''), tabindex: 0 });
       const title = svg('title'); title.textContent = `${node.m.title}, ${niceDate(node.m.newest)}`; dot.append(title);
       dot.addEventListener('click', () => select(node)); dot.addEventListener('keydown', (e) => { if (e.key === 'Enter') select(node); });
       rhythm.append(dot);
@@ -1028,12 +1050,12 @@ function renderInsights() {
   }
   const today = svg('text', { x: W, y: base + 20, class: 'tick now', 'text-anchor': 'end' }); today.textContent = 'Today';
   rhythm.append(today);
-  const peak = stacks.findIndex((stack) => stack.length === tallest);
-  if (tallest > 1) {                                       // the busiest week is named, the way a plate names a part
+  const peak = stacks.findIndex((stack) => stack.length === busiest);
+  if (busiest > 1) {                                       // the busiest week is named, the way a plate names a part
     const x = peak * colW + colW / 2, left = x > W * 0.5, top = base - tallest * step - 2, tx = x + (left ? -70 : 70);
     const note = svg('text', { x: tx + (left ? -6 : 6), y: top - 8, class: 'note', 'text-anchor': left ? 'end' : 'start' });
-    note.textContent = `Busiest week: ${tallest} memories`;
-    rhythm.append(svg('line', { x1: x + (left ? -9 : 9), y1: top + 2, x2: tx, y2: top - 12, class: 'leader' }), note);
+    note.textContent = `Busiest week: ${busiest} memories`;
+    rhythm.append(svg('line', { x1: x + (left ? -1 : 1) * (across * step / 2 + 4), y1: top + 6, x2: tx, y2: top - 12, class: 'leader' }), note);
   }
   part('When they were last touched', 'One dot per memory, stacked in the week of the latest date it mentions. A ring marks one that may be out of date.', rhythm);
 
@@ -1058,14 +1080,13 @@ function renderInsights() {
       caption.textContent = node ? `${node.m.title}: ${node.deg ? plural(node.deg, 'link', 'links') : 'no links'}` : 'Point at a memory to see what it is tied to.';
     };
     const dots = new Map();
-    let lastSection = null, lastName = -999;
+    let lastSection = null;
+    const starts = [];
     order.forEach((node, i) => {
       const x = xOf.get(node);
       if (node.m.section !== lastSection) {
         lastSection = node.m.section;
-        const tail = x > W - 150;                             // the last names end at the edge instead of running past it
-        const name = svg('text', { x: tail ? W : x - 4, y: floor + 34, class: 'lobe', fill: node.color, 'text-anchor': tail ? 'end' : 'start' }); name.textContent = node.m.section || 'Not in the index';
-        if (x - lastName > 110) { arcs.append(name); lastName = x; }
+        starts.push([x, node]);
       }
       const dot = svg('circle', { cx: x, cy: floor, r: 3 + Math.min(6, node.deg) * 0.75, fill: node.color, class: 'dot', tabindex: 0 });
       const title = svg('title'); title.textContent = node.m.title; dot.append(title);
@@ -1073,6 +1094,13 @@ function renderInsights() {
       dot.addEventListener('focus', () => light(node)); dot.addEventListener('blur', () => light(null));
       dot.addEventListener('click', () => select(node)); dot.addEventListener('keydown', (e) => { if (e.key === 'Enter') select(node); });
       dots.set(node, dot);
+    });
+    starts.forEach(([x, node], i) => {                      // each name gets the room up to where the next section starts
+      const room = (i + 1 < starts.length ? starts[i + 1][0] : W + 12) - x - 8, full = node.m.section || 'Not in the index';
+      const fit = Math.floor(room / 7.2), text = full.length <= fit ? full : fit >= 6 ? full.slice(0, fit - 1).trimEnd() + '…' : '';
+      if (!text) return;
+      const name = svg('text', { x: x - 4, y: floor + 34, class: 'lobe', fill: node.color }); name.textContent = text;
+      const tip = svg('title'); tip.textContent = full; name.append(tip); arcs.append(name);
     });
     arcs.append(...dots.values());
     const alone = all.filter((node) => !node.deg).length;
@@ -1130,7 +1158,7 @@ function renderHealth() {
   group('Not listed in MEMORY.md', 'Claude only loads what the index lists, so these are never read.', true, r.not_in_index, (f) => el('li', {}, memoryLink(f)));
   group('MEMORY.md points to files that are gone', 'The index promises a memory that is not there.', true, r.index_points_to_missing, (f) => el('li', { textContent: f }));
   group('Links to memories that do not exist', 'A [[link]] in one memory names another that was renamed or never written.', true, r.broken_links, (f) => el('li', { textContent: f }));
-  group('May be out of date', 'These mention dates or plans that have probably passed.', false, r.stale, (s) => el('li', {}, memoryLink(s.name), el('span', { className: 'sub', textContent: `${s.age_days} days since its latest date. ${s.why[0].toUpperCase() + s.why.slice(1)}.` })));
+  group('May be out of date', 'These mention dates or plans that have probably passed.', false, r.stale, (s) => el('li', {}, memoryLink(s.name), el('span', { className: 'sub', textContent: `${s.age_days} ${s.age_days === 1 ? 'day' : 'days'} since its latest date. ${s.why[0].toUpperCase() + s.why.slice(1)}.` })));
   group('Overlap', 'Two memories cover the same ground. Check that they agree, or merge them.', false, r.possible_overlaps, (o) => el('li', {}, memoryLink(o.a), ' and ', memoryLink(o.b)));
   group('No description', 'The description is what Claude sees when deciding whether a memory is relevant.', false, r.missing_description, (f) => el('li', {}, memoryLink(f)));
   if (!found) col.append(el('p', { className: 'empty', textContent: 'Nothing to fix.' }));
