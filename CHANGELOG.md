@@ -7,6 +7,7 @@ First release.
 - App with Brain, Timeline and List views, an Insights page, an Inbox for suggested memories and a Health report.
 - The brain is a real cortical surface (FreeSurfer fsaverage5) drawn as about 250,000 points on the GPU with a bundled copy of three.js, with a plain fallback where WebGL is missing. The hippocampus sits at its centre, tied to every memory.
 - The timeline widens sideways down to single days.
+- The app opens in a window of its own with no tabs or address bar, and on Windows no title bar either: it fills the screen above the taskbar and has its own close button. `--tab` opens it in the browser.
 - A welcome tour on first open, and a getting-started page when the memory folder is empty.
 - MCP server with `memory_search`, `memory_read`, `session_read`, `memory_propose` and `memory_review`.
 - Full-text search over memories and past Claude Code sessions, in an index that several sessions can share.

@@ -1316,6 +1316,20 @@ function setViewQuiet() {
 
 window.addEventListener('resize', resize);
 setInterval(() => { fetch('/api/ping').catch(() => {}); }, 30000);
+// opened as its own window (/?app) there is no title bar, so the page offers the way out; F11 brings the title bar back
+if (new URLSearchParams(location.search).has('app')) {
+  $('quit').hidden = false; $('quit').onclick = () => window.close();
+  // On Windows the app then asks Hippocampus to slide this window up until its title bar is off the top of the screen
+  // and stretch it down to the taskbar (a page may not move its own window there). The bar's height is measured here.
+  const fit = () => {
+    if (!/^Win/.test(navigator.platform)) return;
+    // the window has an unseen border for resizing on three sides; that much goes past the screen edges too
+    const edge = Math.max(0, Math.round((outerWidth - innerWidth) / 2 * devicePixelRatio));
+    const bar = Math.round((outerHeight - innerHeight) * devicePixelRatio) - edge;
+    if (bar > 0) post('/api/fit', { bar, edge }).catch(() => {});
+  };
+  setTimeout(fit, 150); setTimeout(fit, 1200);
+}
 document.addEventListener('visibilitychange', () => { if (!document.hidden && data) load(); });
 resize();
 cam.cx = W / 2;

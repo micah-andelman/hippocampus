@@ -20,11 +20,12 @@ def main(argv=None) -> int:
     p_setup = sub.add_parser("setup", help="connect everything: the tools, the index and a launcher")
     p_setup.add_argument("--yes", action="store_true", help="accept the defaults without asking")
     sub.add_parser("doctor", help="check that everything works, and say how to fix what does not")
-    p_ui = sub.add_parser("ui", help="open the app in your browser")
+    p_ui = sub.add_parser("ui", help="open the app in a window of its own")
     p_demo = sub.add_parser("demo", help="open the app on a made-up memory folder, to try it safely")
     for p in (p_ui, p_demo):
         p.add_argument("--port", type=int, default=8377)
-        p.add_argument("--no-open", action="store_true", help="do not open the browser")
+        p.add_argument("--no-open", action="store_true", help="do not open a window")
+        p.add_argument("--tab", action="store_true", help="open in a browser tab, not a window of its own")
         p.add_argument("--auto-exit", action="store_true", help="stop a few minutes after the page is closed")
     sub.add_parser("serve", help="run the MCP server (Claude Code starts this itself)")
     sub.add_parser("index", help="index new or changed memories and session transcripts")
@@ -53,7 +54,7 @@ def main(argv=None) -> int:
             index.refresh_sessions(paths, db)
             db.close()
             print("Demo data: everything you see is made up, and changes are thrown away when you stop.")
-            run(paths, port=args.port, open_browser=not args.no_open, auto_exit=args.auto_exit, demo=True)
+            run(paths, port=args.port, open_browser=not args.no_open, auto_exit=args.auto_exit, demo=True, tab=args.tab)
         return 0
 
     # the MCP server follows the project it was started in; everything else uses the most recent folder
@@ -78,7 +79,7 @@ def _run(args, paths) -> int:
         serve(paths)
     elif args.command == "ui":
         from .web import run
-        run(paths, port=args.port, open_browser=not args.no_open, auto_exit=args.auto_exit)
+        run(paths, port=args.port, open_browser=not args.no_open, auto_exit=args.auto_exit, tab=args.tab)
     elif args.command == "index":
         db = index.connect(paths)
         changed = index.refresh_memories(paths, db)

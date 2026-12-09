@@ -306,3 +306,9 @@ body[data-tour="tools"] .search input, body[data-tour="tools"] .views.side { out
 @keyframes band-in { from { transform: scaleX(0); } }
 @media (max-width: 760px) { .insights .opening { grid-template-columns: 1fr; } .insights .hero { grid-template-columns: 1fr 1fr; } .insights .pair { grid-template-columns: 1fr; } }
 @media (prefers-reduced-motion: reduce) { .insights .arcs .arc { animation: none; stroke-dashoffset: 0; } .insights .band span { animation: none; } }
+
+/* the app's own window has no title bar, so the page carries the one control it needs */
+.quit { display: grid; place-items: center; width: 34px; height: 34px; margin: -6px -10px -6px -8px; padding: 0; border: 0; border-radius: 6px;
+  background: none; color: var(--fog); cursor: pointer; transition: color .15s, background .15s; }
+.quit[hidden] { display: none; }
+.quit:hover, .quit:focus-visible { color: var(--paper); background: var(--alarm); }

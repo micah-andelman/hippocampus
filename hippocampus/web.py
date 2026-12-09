@@ -4,7 +4,11 @@ Binds to 127.0.0.1 only. Changes need a custom header, which a page on another
 site cannot send, so nothing outside this page can approve or reject.
 """
 import json
+import os
 import re
+import shutil
+import subprocess
+import sys
 import threading
 import time
 import urllib.request
@@ -179,6 +183,8 @@ def make_handler(holder: dict, seen: dict | None = None):
                 if self.path == "/api/reject":
                     target = store.reject(paths, data["name"])
                     return self._send(200, {"ok": True, "moved_to": str(target)})
+                if self.path == "/api/fit":
+                    return self._send(200, {"ok": fit_window(int(data.get("bar", 0)), int(data.get("edge", 0)))})
                 if self.path == "/api/folder":
                     wanted = Path(data["dir"])
                     match = next((f for f in self._folders(paths) if f.resolve() == wanted.resolve()), None)
@@ -197,15 +203,94 @@ def make_server(paths: Paths, port: int = 8377, seen: dict | None = None, demo: 
     return ThreadingHTTPServer(("127.0.0.1", port), make_handler({"paths": paths, "demo": demo}, seen))
 
 
+def _app_browser() -> str | None:
+    """A browser that can show one page as its own window (Chrome, Edge, Chromium or Brave), if one is installed."""
+    found = [shutil.which(name) for name in ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser",
+                                             "microsoft-edge", "brave-browser", "chrome", "msedge")]
+    if sys.platform == "win32":
+        roots = [os.environ.get(v) for v in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA")]
+        found += [str(Path(root) / tail) for root in roots if root for tail in (
+            "Google/Chrome/Application/chrome.exe", "Microsoft/Edge/Application/msedge.exe",
+            "BraveSoftware/Brave-Browser/Application/brave.exe")]
+    elif sys.platform == "darwin":
+        found += [f"/Applications/{name}.app/Contents/MacOS/{name}" for name in
+                  ("Google Chrome", "Microsoft Edge", "Chromium", "Brave Browser")]
+    return next((exe for exe in found if exe and Path(exe).is_file()), None)
+
+
+def fit_window(bar: int, edge: int = 0) -> bool:
+    """Windows only: put the app's own window over everything above the taskbar, with its title bar off the top.
+
+    `bar` is the title bar's height and `edge` the unseen resize border's width, in screen pixels, as the page
+    measured them. The window is found by its exact
+    title, which only the app's own window has (a browser tab's title also names the browser).
+    """
+    if sys.platform != "win32" or not 0 < bar <= 200 or not 0 <= edge <= 40:
+        return False
+    import ctypes
+    from ctypes import wintypes
+    user = ctypes.windll.user32
+    user.FindWindowW.restype = wintypes.HWND
+    user.MonitorFromWindow.restype = wintypes.HANDLE
+    user.MonitorFromWindow.argtypes = [wintypes.HWND, wintypes.DWORD]
+    user.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wintypes.UINT]
+
+    class MonitorInfo(ctypes.Structure):
+        _fields_ = [("size", wintypes.DWORD), ("screen", wintypes.RECT), ("work", wintypes.RECT), ("flags", wintypes.DWORD)]
+
+    try:                                  # measure in real pixels whatever the display scaling is
+        user.SetThreadDpiAwarenessContext.restype = ctypes.c_void_p
+        user.SetThreadDpiAwarenessContext.argtypes = [ctypes.c_void_p]
+        before = user.SetThreadDpiAwarenessContext(ctypes.c_void_p(-4))
+    except AttributeError:
+        before = None
+    try:
+        window = user.FindWindowW("Chrome_WidgetWin_1", "Hippocampus")
+        if not window or user.IsZoomed(window):
+            return False
+        info = MonitorInfo(); info.size = ctypes.sizeof(MonitorInfo)
+        if not user.GetMonitorInfoW(user.MonitorFromWindow(window, 2), ctypes.byref(info)):
+            return False
+        work = info.work
+        # 0x0014: keep its place in the stack of windows, and do not take the keyboard
+        return bool(user.SetWindowPos(window, None, work.left - edge, work.top - bar, work.right - work.left + 2 * edge,
+                                      work.bottom - work.top + bar + edge, 0x0014))
+    finally:
+        if before:
+            user.SetThreadDpiAwarenessContext(ctypes.c_void_p(before))
+
+
+def show(url: str, data_dir: Path, tab: bool = False) -> None:
+    """Open the app: in a window of its own that fills the screen, with no title bar, tabs or address bar; or in a
+    browser tab.
+
+    The page draws its own close button there (it is told by the ?app in the address). On Windows the page then
+    asks for fit_window, which hides the title bar and leaves the taskbar showing; elsewhere it opens maximized. The window keeps its own small browser profile in the data folder, so it opens the same way
+    every time and carries none of your extensions. Without a browser that can do this, it opens as a tab.
+    """
+    exe = None if tab else _app_browser()
+    if exe:
+        try:
+            # on Windows it must not start maximized: a maximized window cannot be placed (see fit_window)
+            size = ["--window-position=0,0", "--window-size=1280,800"] if sys.platform == "win32" else ["--start-maximized"]
+            subprocess.Popen([exe, f"--app={url}?app", f"--user-data-dir={data_dir / 'window'}", *size,
+                              "--no-first-run", "--no-default-browser-check"],
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return
+        except OSError:
+            pass
+    webbrowser.open(url)
+
+
 def run(paths: Paths, port: int = 8377, open_browser: bool = True, auto_exit: bool = False,
-        idle_seconds: int = 180, demo: bool = False) -> None:
+        idle_seconds: int = 180, demo: bool = False, tab: bool = False) -> None:
     """Serve the app. With auto_exit, stop once the page has been closed for a few minutes."""
     url = f"http://127.0.0.1:{port}/"
     seen = {"at": time.time()}
     try:                                  # already running? then just show it
         with urllib.request.urlopen(url + "api/ping", timeout=0.6):
             if open_browser:
-                webbrowser.open(url)
+                show(url, paths.data_dir, tab)
             print(f"Hippocampus is already running at {url}")
             return
     except OSError:
@@ -214,7 +299,7 @@ def run(paths: Paths, port: int = 8377, open_browser: bool = True, auto_exit: bo
     print(f"Hippocampus: {url}  (Ctrl+C to stop)")
     print(f"Memory folder: {paths.memory_dir}")
     if open_browser:
-        threading.Timer(0.4, lambda: webbrowser.open(url)).start()
+        threading.Timer(0.4, lambda: show(url, paths.data_dir, tab)).start()
     if auto_exit:
         def watch():
             while time.time() - seen["at"] < idle_seconds:

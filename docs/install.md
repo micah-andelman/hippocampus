@@ -97,7 +97,11 @@ Running setup again is safe. It skips what is already done.
 hippocampus ui
 ```
 
-Your browser opens on the brain view. Click any bright point to read that
+Hippocampus opens in a window of its own, on the brain view. On Windows it fills
+the screen above the taskbar with no title bar; close it with the × at the top
+right. (It uses Chrome,
+Edge, Chromium or Brave for this; without one of them, or with `--tab`, it opens
+as a browser tab.) Click any bright point to read that
 memory. The tabs at the top switch between Brain, Timeline, List and Insights;
 Inbox and Health are on the right.
 
