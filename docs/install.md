@@ -61,8 +61,9 @@ hippocampus --version
 ```
 
 If that says the command is not found, Python's scripts folder is not on your
-PATH. You can skip fixing that: everywhere this guide says `hippocampus`, type
-`python -m hippocampus` instead.
+PATH. If Windows says an Application Control policy blocked the file, Smart App
+Control has stopped the launcher pip made. Either way you can skip fixing it:
+everywhere this guide says `hippocampus`, type `python -m hippocampus` instead.
 
 ## Step 4: setup
 

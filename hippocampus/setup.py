@@ -23,9 +23,8 @@ def server_command() -> list[str]:
     """The command Claude Code should run to start the tools, for however Hippocampus was installed."""
     if (REPO / "run.py").is_file() and (REPO / "pyproject.toml").is_file():     # running from a clone
         return [sys.executable, "-X", "utf8", str(REPO / "run.py"), "serve"]
-    installed = shutil.which("hippocampus")
-    if installed:
-        return [installed, "serve"]
+    # Python itself, not the `hippocampus` launcher that pip writes: it works when the scripts folder is
+    # not on PATH, and Windows application control can block that launcher while allowing Python.
     return [sys.executable, "-X", "utf8", "-m", "hippocampus", "serve"]
 
 
@@ -269,7 +268,7 @@ def checks(paths: Paths, runner=subprocess.run) -> list[tuple[str, str, str, str
             add("fail", "Search tools", "not connected to Claude Code", f"Run `hippocampus setup`, or: {by_hand}")
         else:
             missing = [part for part in current.replace('"', "").split()
-                       if part.endswith(("run.py", ".exe")) and os.sep in os.path.normpath(part)
+                       if part.lower().endswith(("run.py", ".exe")) and os.sep in os.path.normpath(part)
                        and not Path(part).exists()]
             if missing:
                 add("fail", "Search tools", f"connected, but {missing[0]} no longer exists",

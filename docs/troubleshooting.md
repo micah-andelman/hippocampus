@@ -29,6 +29,12 @@ printed underneath. This page explains each one.
 Python's scripts folder is not on your PATH. Use `python -m hippocampus` in its
 place, or reinstall Python with "Add python.exe to PATH" ticked.
 
+**Windows says "An Application Control policy has blocked this file".**
+Smart App Control sometimes blocks the small `hippocampus` launcher that pip
+creates. Python itself is allowed, so type `python -m hippocampus` wherever
+this guide says `hippocampus`. Setup already connects Claude Code and the
+desktop launcher through Python, so those keep working.
+
 **Claude does not use the tools.**
 The tools load when a session starts, so start a new one after setup. Type
 `/mcp` in Claude Code: `hippocampus` should be listed as connected. Claude also
