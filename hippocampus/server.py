@@ -194,11 +194,20 @@ def serve(paths: Paths | None = None, stdin=None, stdout=None) -> None:
         except ValueError:
             send({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}})
             continue
+        if not isinstance(request, dict):            # an array (a batch), a number, a string, null: not supported
+            send({"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Invalid Request"}})
+            continue
         method, req_id = request.get("method"), request.get("id")
         if req_id is None:            # a notification: nothing to answer
             continue
+        params = request.get("params")
+        if params is None:
+            params = {}
+        if not isinstance(params, dict):
+            send({"jsonrpc": "2.0", "id": req_id, "error": {"code": -32600, "message": "Invalid Request: params must be an object"}})
+            continue
         if method == "initialize":
-            version = (request.get("params") or {}).get("protocolVersion", "2025-06-18")
+            version = params.get("protocolVersion", "2025-06-18")
             result = {"protocolVersion": version, "capabilities": {"tools": {}},
                       "serverInfo": {"name": "hippocampus", "version": __version__}, "instructions": INSTRUCTIONS}
         elif method == "ping":
@@ -206,9 +215,11 @@ def serve(paths: Paths | None = None, stdin=None, stdout=None) -> None:
         elif method == "tools/list":
             result = {"tools": TOOLS}
         elif method == "tools/call":
-            params = request.get("params") or {}
             try:
-                text = tools.call(params.get("name", ""), params.get("arguments") or {})
+                arguments = params.get("arguments") or {}
+                if not isinstance(arguments, dict):
+                    raise ValueError("arguments must be an object")
+                text = tools.call(str(params.get("name", "")), arguments)
                 result = {"content": [{"type": "text", "text": text}], "isError": False}
             except Exception as exc:
                 result = {"content": [{"type": "text", "text": f"Error: {exc}"}], "isError": True}

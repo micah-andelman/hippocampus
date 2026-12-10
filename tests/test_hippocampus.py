@@ -550,6 +550,23 @@ class OddTranscriptTests(Base):
         self.assertIn("hello", text)
 
 
+class ServerRobustnessTests(Base):
+    def test_requests_that_are_not_objects_get_an_error_and_the_server_keeps_going(self):
+        lines = ["[1, 2]", '"text"', "7", "null",
+                 json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": [1]}),
+                 json.dumps({"jsonrpc": "2.0", "id": 2, "method": "initialize", "params": "x"}),
+                 json.dumps({"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+                             "params": {"name": "memory_read", "arguments": ["comms-style"]}}),
+                 json.dumps({"jsonrpc": "2.0", "id": 4, "method": "ping"})]
+        stdout = io.BytesIO()
+        serve(self.paths, io.BytesIO(("\n".join(lines) + "\n").encode("utf-8")), stdout)
+        replies = [json.loads(line) for line in stdout.getvalue().decode("utf-8").splitlines()]
+        self.assertEqual([r.get("error", {}).get("code") for r in replies[:6]], [-32600] * 6)
+        self.assertEqual([r["id"] for r in replies[4:]], [1, 2, 3, 4])
+        self.assertTrue(replies[6]["result"]["isError"])
+        self.assertEqual(replies[7]["result"], {})
+
+
 class DemoSiteTests(unittest.TestCase):
     def test_static_demo_holds_only_the_demo(self):
         """The read-only demo site is the app's own files plus the made-up data, with no path from this machine."""
