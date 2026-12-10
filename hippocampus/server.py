@@ -159,7 +159,7 @@ class Tools:
             parts = [STORED + head, "(Old conversation text: it shows what was said then, not what is true now.)"]
             for row in rows:
                 who = "User" if row["role"] == "user" else "Claude"
-                parts.append(f"\n[{row['idx']}] {who}, {row['ts'][:16].replace('T', ' ')}\n{row['text']}")
+                parts.append(f"\n[{row['idx']}] {who}, {str(row['ts'] or '')[:16].replace('T', ' ')}\n{row['text']}")
             return "\n".join(parts)
         if name in ("memory_save", "memory_propose"):          # memory_propose: the name before 0.2
             fields = [str(args.get(key, "")) for key in ("name", "description", "type", "body")]

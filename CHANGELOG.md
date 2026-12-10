@@ -9,6 +9,7 @@
 - A memory file that starts with a byte order mark (as some Windows editors save) keeps its frontmatter when it is read or edited.
 - Approving a suggestion with edited text checks the text first. Text with no description line or no body is refused, and the queued suggestion is left as it was.
 - A section or title with a line break in it can no longer add extra lines to `MEMORY.md`; line breaks become spaces and a leading `#` is dropped.
+- One odd transcript no longer stops session indexing. A record that is not an object, a message that is plain text, a title or folder that is not text, a text block that is empty, or a missing timestamp used to stop indexing at that file on every run, so later sessions were never searchable; such records are now skipped. A file that still fails is skipped until it changes, and search results without a timestamp show as undated instead of failing.
 
 ## 0.2.5
 

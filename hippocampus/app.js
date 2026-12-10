@@ -1416,7 +1416,7 @@ $('q').addEventListener('keydown', async (e) => {
     parts.push(el('h3', { className: 'sub', textContent: found.sessions.length ? 'Past sessions' : 'No past sessions mention this' }));
     for (const hit of found.sessions) {
       parts.push(el('div', { className: 'hit' },
-        el('div', { className: 'when', textContent: `${niceDate(hit.ts.slice(0, 10))}, ${hit.role === 'user' ? 'you' : 'Claude'}${hit.title ? ', in "' + hit.title + '"' : ''}` }),
+        el('div', { className: 'when', textContent: `${hit.ts ? niceDate(hit.ts.slice(0, 10)) : 'Undated'}, ${hit.role === 'user' ? 'you' : 'Claude'}${hit.title ? ', in "' + hit.title + '"' : ''}` }),
         el('div', { className: 'snip' }, ...hit.snippet.replace(/\s+/g, ' ').split(/\x02([^\x03]*)\x03/)       // the matched words arrive marked
           .map((part, i) => (i % 2 ? el('mark', { textContent: part }) : part)))));
     }

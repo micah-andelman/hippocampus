@@ -498,6 +498,58 @@ class SafeWritingTests(Base):
         self.assertNotIn("## ## Drinks", self.paths.index_file.read_text(encoding="utf-8"))
 
 
+class OddTranscriptTests(Base):
+    """One strange record or file must not stop the rest from being indexed."""
+
+    def _write(self, name, *lines):
+        path = self.paths.projects_dir / "-home-sam-code-website" / f"{name}.jsonl"
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        return path
+
+    def test_malformed_records_are_skipped(self):
+        self._write("sess-a-odd",
+                    json.dumps(["ai-title"]),
+                    json.dumps({"type": "ai-title", "aiTitle": 42}),
+                    json.dumps({"type": "user", "message": "a plain string message"}),
+                    json.dumps({"type": "user", "message": {"content": [{"type": "text", "text": None}]}}),
+                    record("user", "the pelican survey is odd", cwd=["not", "a", "string"]),
+                    record("assistant", "the pelican count was nine", timestamp=None),
+                    json.dumps({"type": "user", "message": {"content": 5}, "timestamp": "2026-12-01T10:00:00Z"}))
+        self._write("sess-b-good", record("user", "the heron survey is fine"))
+        index.refresh_sessions(self.paths, self.db)
+        self.assertTrue(search.search(self.db, "heron", "sessions")["sessions"])
+        results = search.search(self.db, "pelican", "sessions")
+        self.assertTrue(results["sessions"])
+        text = search.format_results(results, "pelican")
+        self.assertIn("pelican", text)
+        tools = Tools(self.paths)
+        hit = next(h for h in results["sessions"] if h["role"] == "assistant")
+        self.assertIn("nine", tools.call("session_read", {"session_id": hit["ref"], "message": hit["idx"]}))
+
+    def test_a_file_that_fails_is_not_retried_and_does_not_stop_the_rest(self):
+        from unittest import mock
+        self._write("sess-a-breaks", record("user", "the osprey nest"))
+        self._write("sess-b-good", record("user", "the heron survey is fine"))
+        real = index.read_session
+
+        def flaky(path):
+            if path.stem == "sess-a-breaks":
+                raise RuntimeError("unexpected")
+            return real(path)
+        with mock.patch.object(index, "read_session", flaky):
+            index.refresh_sessions(self.paths, self.db)
+            self.assertTrue(search.search(self.db, "heron", "sessions")["sessions"])
+            self.assertEqual(index.refresh_sessions(self.paths, self.db)["files_indexed"], 0)
+
+    def test_format_results_tolerates_missing_fields(self):
+        results = {"memories": [{"ref": "memory:/x:note", "role": None, "ts": None, "snippet": None}],
+                   "sessions": [{"ref": "s", "idx": 0, "role": "user", "ts": None, "project": None, "title": None,
+                                 "snippet": "hello"}]}
+        text = search.format_results(results, "hello")
+        self.assertIn("note", text)
+        self.assertIn("hello", text)
+
+
 class DemoSiteTests(unittest.TestCase):
     def test_static_demo_holds_only_the_demo(self):
         """The read-only demo site is the app's own files plus the made-up data, with no path from this machine."""

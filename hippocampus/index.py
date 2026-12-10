@@ -3,6 +3,7 @@ import json
 import os
 import re
 import sqlite3
+import sys
 import time
 from pathlib import Path
 
@@ -185,29 +186,34 @@ def _clean(text: str) -> str:
     return text
 
 
+def _texts(record: dict) -> list[str] | None:
+    """The text parts of a record's message, or None when it has none in a shape we know."""
+    message = record.get("message")
+    content = message.get("content") if isinstance(message, dict) else None
+    if isinstance(content, str):
+        return [content]
+    if isinstance(content, list):
+        return [b["text"] for b in content
+                if isinstance(b, dict) and b.get("type") == "text" and isinstance(b.get("text"), str)]
+    return None
+
+
 def _asks_to_be_left_out(record: dict) -> bool:
     """True for the user's own /hippoignore command (not a mention of it in a reply, a tool result or a paste)."""
     if record.get("type") != "user":
         return False
-    content = (record.get("message") or {}).get("content")
-    if isinstance(content, str):
-        texts = [content]
-    elif isinstance(content, list):
-        texts = [b.get("text", "") for b in content if isinstance(b, dict) and b.get("type") == "text"]
-    else:
-        return False
-    return any(_IGNORE_COMMAND.match(t) for t in texts)
+    return any(_IGNORE_COMMAND.match(t) for t in _texts(record) or [])
 
 
 def _message_text(record: dict) -> str:
     """The human-readable text of a transcript record (tool calls and tool results are skipped)."""
-    content = (record.get("message") or {}).get("content")
-    if isinstance(content, str):
-        return _clean(content)
-    if isinstance(content, list):
-        parts = [b.get("text", "") for b in content if isinstance(b, dict) and b.get("type") == "text"]
-        return _clean("\n".join(p for p in parts if p))
-    return ""
+    texts = _texts(record)
+    return _clean("\n".join(t for t in texts if t)) if texts else ""
+
+
+def _text_field(record: dict, key: str) -> str:
+    value = record.get(key)
+    return value if isinstance(value, str) else ""
 
 
 MAX_LINE_CHARS = 4_000_000        # one transcript record; longer ones (pasted files, images) are skipped
@@ -245,9 +251,11 @@ def read_session(path: Path) -> dict:
                 record = json.loads(line)
             except ValueError:
                 continue
+            if not isinstance(record, dict):                # a record in a shape we do not know: skip it
+                continue
             kind = record.get("type")
             if kind == "ai-title":
-                title = record.get("aiTitle") or title
+                title = _text_field(record, "aiTitle") or title
                 continue
             if _asks_to_be_left_out(record):
                 skip = True
@@ -257,10 +265,10 @@ def read_session(path: Path) -> dict:
             if record.get("entrypoint") in SKIP_ENTRYPOINTS:
                 skip = True
                 break
-            project = project or record.get("cwd", "")
+            project = project or _text_field(record, "cwd")
             text = _message_text(record)
             if text:
-                messages.append((kind, record.get("timestamp", ""), text[:MAX_MESSAGE_CHARS]))
+                messages.append((kind, _text_field(record, "timestamp"), text[:MAX_MESSAGE_CHARS]))
     return {"title": title, "project": project, "skip": skip, "messages": messages}
 
 
@@ -298,8 +306,18 @@ def refresh_sessions(paths: Paths, db, progress=None) -> dict:
             done += 1
             if progress and done % 20 == 0:
                 progress(done, len(files))
-        except OSError:
+        except OSError:                      # locked or vanished: try again next time
+            db.rollback()
             continue
+        except Exception as exc:             # anything else about this one file: skip it until it changes
+            db.rollback()
+            print(f"hippocampus: skipped {path.name}: {exc}", file=sys.stderr)
+            try:
+                _drop(db, str(path), "fts")
+                _remember(db, path, path.stem)
+                db.commit()
+            except OSError:
+                db.rollback()
     # a transcript that was deleted must not stay searchable, and that holds when the whole folder is gone too
     here, current = str(paths.projects_dir), {str(p) for p in files}
     for (path,) in db.execute("SELECT path FROM files WHERE ref NOT LIKE 'memory:%'").fetchall():

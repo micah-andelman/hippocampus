@@ -108,18 +108,20 @@ def format_results(results: dict, query: str) -> str:
         lines.append("MEMORIES (saved facts; open one with memory_read)")
         for n, hit in enumerate(results["memories"], 1):
             name = memory_name(hit["ref"])
-            lines.append(f"{n}. {name} [{hit['role'] or 'memory'}, file changed {hit['ts']}]")
-            lines.append(f"   {hit['snippet'].strip()}")
+            changed = f", file changed {hit['ts']}" if hit.get("ts") else ""
+            lines.append(f"{n}. {name} [{hit.get('role') or 'memory'}{changed}]")
+            lines.append(f"   {(hit.get('snippet') or '').strip()}")
     if results["sessions"]:
         if lines:
             lines.append("")
         lines.append("PAST SESSIONS (what was said at the time; may be out of date; "
                      "read around a hit with session_read)")
         for n, hit in enumerate(results["sessions"], 1):
-            title = f' "{hit["title"]}"' if hit["title"] else ""
-            lines.append(f"{n}. {hit['ts'][:10]} · {hit['project']}{title} · "
-                         f"session {hit['ref']} message {hit['idx']} ({hit['role']})")
-            lines.append(f"   {' '.join(hit['snippet'].split())}")
+            title = f' "{hit["title"]}"' if hit.get("title") else ""
+            when = str(hit.get("ts") or "")[:10] or "undated"
+            lines.append(f"{n}. {when} · {hit.get('project') or ''}{title} · "
+                         f"session {hit['ref']} message {hit['idx']} ({hit.get('role') or ''})")
+            lines.append(f"   {' '.join(str(hit.get('snippet') or '').split())}")
     if not lines:
         return f"No matches for: {query}. Try different or fewer words."
     return "\n".join(lines)
