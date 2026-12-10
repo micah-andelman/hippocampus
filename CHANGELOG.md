@@ -3,6 +3,12 @@
 ## Unreleased
 
 - The app opens one window, every time. After Windows had stopped its browser without a clean close (a restart, say), the browser brought the old window back beside the new one, and only one of them was stretched to fill the screen. The app's own browser profile is now marked as cleanly closed before each launch, never restores pages and does not keep running in the background. Opening the app while its window is already open (even minimized) brings that window to the front instead of opening another.
+- Windows line endings: memories and `MEMORY.md` are written with plain `\n` line endings on every system. On Windows each save, approval or edit used to add another `\r`, so a memory's blank lines grew with every change. Files that already have `\r\n` endings are read as plain lines.
+- Nothing in holding is written over. Two changes to one memory within the same second used to give both old versions the same holding file name, so the older one was lost. Holding names now carry microseconds and a counter when needed.
+- Saving a memory no longer destroys a suggestion of the same name waiting in the inbox: the save goes straight to the memory folder and the suggestion stays queued. A second suggestion under one name moves the first to the holding folder instead of overwriting it.
+- A memory file that starts with a byte order mark (as some Windows editors save) keeps its frontmatter when it is read or edited.
+- Approving a suggestion with edited text checks the text first. Text with no description line or no body is refused, and the queued suggestion is left as it was.
+- A section or title with a line break in it can no longer add extra lines to `MEMORY.md`; line breaks become spaces and a leading `#` is dropped.
 
 ## 0.2.5
 

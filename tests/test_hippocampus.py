@@ -396,6 +396,108 @@ class WebTests(Base):
             self.assertEqual(caught.exception.code, 404, path)
 
 
+class SafeWritingTests(Base):
+    """Saving, approving and editing never lose a version and never change line endings."""
+
+    def assertLF(self, path):
+        data = path.read_bytes()
+        self.assertNotIn(b"\r", data, path.name)
+
+    def test_files_are_written_with_plain_newlines(self):
+        target = store.save(self.paths, "likes-tea", "drinks tea", "user", "Line one.\r\nLine two.", "Who Sam is")
+        self.assertLF(target)
+        self.assertLF(self.paths.index_file)
+        store.save(self.paths, "likes-tea", "drinks green tea", "user", "Line one.\r\nLine three.")
+        self.assertLF(target)
+        queued = store.propose(self.paths, "gym-days", "lifts", "user", "Mon\r\nWed\r\nFri")
+        self.assertLF(queued)
+        text = queued.read_text(encoding="utf-8").replace("Fri", "Fri\nSat").replace("\n", "\r\n")
+        approved = store.approve(self.paths, "gym-days", "Who Sam is", text=text)
+        self.assertLF(approved)
+        self.assertEqual(store.find_memory(self.paths, "gym-days")["body"], "Mon\nWed\nFri\nSat\n")
+        store.edit(self.paths, "gym-days", "lifts four days", "Mon\r\nWed\r\nFri\r\nSun")
+        self.assertLF(approved)
+        store.save(self.paths, "gym-days", "lifts four days", "user", "Mon\nTue")
+        self.assertLF(approved)
+        self.assertLF(self.paths.index_file)
+        for kept in self.paths.replaced_dir.glob("*.md"):
+            self.assertLF(kept)
+
+    def test_windows_line_endings_are_read_as_plain_newlines(self):
+        path = self.paths.memory_dir / "crlf.md"
+        path.write_bytes(b'---\r\nname: crlf\r\ndescription: "made on windows"\r\n---\r\n\r\nBody.\r\nMore.\r\n')
+        mem = store.parse_memory(path)
+        self.assertEqual((mem["description"], mem["body"]), ("made on windows", "Body.\nMore.\n"))
+        self.assertNotIn("\r", mem["raw"])
+        self.paths.index_file.write_bytes(MEMORY_INDEX.replace("\n", "\r\n").encode("utf-8"))
+        self.assertNotIn("\r", store.read_index(self.paths))
+        self.assertEqual(store.index_sections(self.paths), ["Who Sam is", "Projects"])
+
+    def test_quick_saves_keep_every_old_version(self):
+        for n in range(3):
+            store.save(self.paths, "likes-tea", "drinks tea", "user", f"Version {n}.", "Who Sam is")
+        kept = sorted(p.read_text(encoding="utf-8") for p in self.paths.replaced_dir.glob("likes-tea.*.md"))
+        self.assertEqual(len(kept), 2)
+        self.assertTrue(any("Version 0." in k for k in kept) and any("Version 1." in k for k in kept))
+        for n in range(3):
+            store.edit(self.paths, "comms-style", "direct", f"Edit {n}.")
+        kept = [p.read_text(encoding="utf-8") for p in self.paths.replaced_dir.glob("comms-style.*.md")]
+        self.assertEqual(len(kept), 3)
+        for text in ("blunt answers", "Edit 0.", "Edit 1."):
+            self.assertTrue(any(text in k for k in kept), text)
+        for n in range(2):
+            store.propose(self.paths, f"guess", "a guess", "user", f"Guess {n}.")
+            store.reject(self.paths, "guess")
+        self.assertEqual(len(list(self.paths.rejected_dir.glob("guess.*.md"))), 2)
+
+    def test_save_leaves_a_queued_proposal_alone(self):
+        queued = store.propose(self.paths, "likes-tea", "drinks tea", "user", "Queued: Sam drinks tea.", "he said so")
+        store.save(self.paths, "likes-tea", "drinks coffee", "user", "Saved: Sam drinks coffee.", "Who Sam is")
+        self.assertIn("Queued: Sam drinks tea.", queued.read_text(encoding="utf-8"))
+        self.assertIn("Saved: Sam drinks coffee.", (self.paths.memory_dir / "likes-tea.md").read_text(encoding="utf-8"))
+        self.assertEqual(store.list_inbox(self.paths)[0]["replaces"], "likes-tea.md")
+
+    def test_a_second_proposal_keeps_the_first_in_holding(self):
+        store.propose(self.paths, "likes-tea", "drinks tea", "user", "First guess.")
+        store.propose(self.paths, "likes-tea", "drinks tea", "user", "Second guess.")
+        self.assertIn("Second guess.", (self.paths.inbox_dir / "likes-tea.md").read_text(encoding="utf-8"))
+        kept = [p.read_text(encoding="utf-8") for p in self.paths.replaced_dir.glob("likes-tea.*.md")]
+        self.assertTrue(any("First guess." in k for k in kept))
+
+    def test_edit_keeps_frontmatter_after_a_byte_order_mark(self):
+        path = self.paths.memory_dir / "comms-style.md"
+        path.write_bytes(b"\xef\xbb\xbf" + path.read_bytes().replace(b"metadata:", b"originSessionId: abc\nmetadata:"))
+        mem = store.find_memory(self.paths, "comms-style")
+        self.assertEqual((mem["type"], mem["description"]), ("user", "direct, lead with the risk"))
+        store.edit(self.paths, "comms-style", "plain", "New body.")
+        saved = path.read_text(encoding="utf-8-sig")
+        self.assertTrue(saved.startswith("---\nname: comms-style\n"), saved)
+        self.assertEqual(saved.count("---"), 2)
+        self.assertIn("originSessionId: abc", saved)
+        self.assertIn('description: "plain"', saved)
+
+    def test_approve_with_bad_text_leaves_the_proposal_as_it_was(self):
+        queued = store.propose(self.paths, "likes-tea", "drinks tea", "user", "Sam drinks tea.")
+        before = queued.read_bytes()
+        with self.assertRaises(ValueError):
+            store.approve(self.paths, "likes-tea", "Who Sam is", text="no frontmatter, so no description")
+        self.assertEqual(queued.read_bytes(), before)
+        self.assertFalse((self.paths.memory_dir / "likes-tea.md").exists())
+
+    def test_section_and_title_cannot_add_lines_to_a_flat_index(self):
+        self.paths.index_file.write_text("# Memory index\n- [Comms style](comms-style.md) — direct\n", encoding="utf-8")
+        store.save(self.paths, "likes-tea", "drinks tea", "user", "Tea.", section="Drinks\n- [Fake](fake.md) — x",
+                   title="Tea\r\n## Planted")
+        lines = self.paths.index_file.read_text(encoding="utf-8").splitlines()
+        self.assertFalse([l for l in lines if l.startswith("- [Fake]") or l.startswith("## Planted")], lines)
+        self.assertEqual(len([l for l in lines if l.startswith("## ")]), 1)
+        self.assertEqual(len([l for l in lines if "(likes-tea.md)" in l]), 1)
+        self.paths.index_file.write_text("# Memory index\n- [Comms style](comms-style.md) — direct\n", encoding="utf-8")
+        store.save(self.paths, "likes-milk", "drinks milk", "user", "Milk.", section="## Drinks")
+        self.assertIn("## Drinks", self.paths.index_file.read_text(encoding="utf-8").splitlines())
+        self.assertNotIn("## ## Drinks", self.paths.index_file.read_text(encoding="utf-8"))
+
+
 class DemoSiteTests(unittest.TestCase):
     def test_static_demo_holds_only_the_demo(self):
         """The read-only demo site is the app's own files plus the made-up data, with no path from this machine."""

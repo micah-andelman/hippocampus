@@ -32,10 +32,24 @@ def is_plain_file(path: Path) -> bool:
     return path.is_file() and not path.is_symlink()
 
 
-def parse_memory(path: Path) -> dict:
-    """Read one memory file. Frontmatter is simple `key: value` with one nested `metadata:` block."""
+def _plain_newlines(text: str) -> str:
+    """Windows (\r\n) and old Mac (\r) line endings as plain \n, so nothing doubles them on the next save."""
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def _read_text(path: Path) -> str:
+    """Up to MAX_FILE_BYTES of a text file: a leading byte order mark dropped, line endings made plain."""
     with open(path, "rb") as handle:
-        raw = handle.read(MAX_FILE_BYTES).decode("utf-8", errors="replace")
+        return _plain_newlines(handle.read(MAX_FILE_BYTES).decode("utf-8-sig", errors="replace"))
+
+
+def _write_text(path: Path, text: str) -> None:
+    """Write UTF-8 with \n line endings on every system (write_text would turn \n into \r\n on Windows)."""
+    path.write_bytes(_plain_newlines(text).encode("utf-8"))
+
+
+def _split(raw: str) -> tuple[dict, str]:
+    """Frontmatter fields and body of a memory's text."""
     meta, body = {}, raw
     if raw.startswith("---"):
         end = raw.find("\n---", 3)
@@ -50,6 +64,13 @@ def parse_memory(path: Path) -> dict:
                 if value:
                     meta[key.strip()] = value
             body = raw[end + 4:].lstrip("\n")
+    return meta, body
+
+
+def parse_memory(path: Path) -> dict:
+    """Read one memory file. Frontmatter is simple `key: value` with one nested `metadata:` block."""
+    raw = _read_text(path)
+    meta, body = _split(raw)
     return {
         "name": meta.get("name", path.stem),
         "description": meta.get("description", ""),
@@ -129,7 +150,7 @@ def save(paths: Paths, name: str, description: str, mem_type: str, body: str, se
          title: str = "") -> Path:
     """Write a memory straight into the folder and MEMORY.md. A memory of the same name is replaced; the old
     version is kept in the holding folder. A new memory needs one of MEMORY.md's sections (if it has any)."""
-    slug = slugify(name)
+    slug = _check(name, description, mem_type, body)
     existing = find_memory(paths, slug)
     placed = index_map(paths).get(existing["path"].name) if existing else None
     sections = index_sections(paths)
@@ -137,12 +158,13 @@ def save(paths: Paths, name: str, description: str, mem_type: str, body: str, se
         section = placed["section"]
     elif sections and section.strip() not in sections:
         raise ValueError("say which section of MEMORY.md it belongs under; the sections are: " + "; ".join(sections))
-    propose(paths, slug, description, mem_type, body)
-    return approve(paths, slug, section.strip(), title=title.strip() or (placed or {}).get("title") or None)
+    # Written directly, not through the inbox, so a proposal of the same name waiting there is left alone.
+    return _install(paths, slug, description[:MAX_LINE_CHARS], mem_type, body, section.strip(),
+                    title.strip() or (placed or {}).get("title") or None)
 
 
-def propose(paths: Paths, name: str, description: str, mem_type: str, body: str, reason: str = "") -> Path:
-    """Queue a candidate memory for the user to approve. Never touches the live memory files."""
+def _check(name: str, description: str, mem_type: str, body: str) -> str:
+    """The slug for a memory Claude sends, once its fields pass the limits."""
     slug = slugify(name)
     if mem_type not in TYPES:
         raise ValueError(f"type must be one of {', '.join(TYPES)}")
@@ -151,6 +173,13 @@ def propose(paths: Paths, name: str, description: str, mem_type: str, body: str,
     if len(body) > MAX_BODY_CHARS:
         raise ValueError(f"body is too long ({len(body)} characters; the limit is {MAX_BODY_CHARS}). "
                          "A memory is a short note: split it or cut it down.")
+    return slug
+
+
+def propose(paths: Paths, name: str, description: str, mem_type: str, body: str, reason: str = "") -> Path:
+    """Queue a candidate memory for the user to approve. Never touches the live memory files. A proposal of the
+    same name already waiting is moved to the holding folder first."""
+    slug = _check(name, description, mem_type, body)
     description, reason = description[:MAX_LINE_CHARS], reason[:MAX_LINE_CHARS]
     if paths.inbox_dir.is_symlink():
         raise ValueError("the inbox folder is a link; refusing to write through it")
@@ -159,7 +188,9 @@ def propose(paths: Paths, name: str, description: str, mem_type: str, body: str,
     if target.is_symlink():
         raise ValueError(f"'{target.name}' in the inbox is a link; refusing to write through it")
     text = render(slug, description, mem_type, body, {"proposed": date.today().isoformat(), "reason": reason})
-    target.write_text(text, encoding="utf-8")
+    if target.exists():                      # an earlier proposal: keep it in holding
+        shutil.move(str(target), str(_holding_path(paths.replaced_dir, f"{slug}.queued")))
+    _write_text(target, text)
     return target
 
 
@@ -169,8 +200,7 @@ def read_index(paths: Paths) -> str:
     """The text of MEMORY.md, up to MAX_FILE_BYTES. Empty when it is missing or is a link to somewhere else."""
     if not is_plain_file(paths.index_file):
         return ""
-    with open(paths.index_file, "rb") as handle:
-        return handle.read(MAX_FILE_BYTES).decode("utf-8", errors="replace")
+    return _read_text(paths.index_file)
 
 
 def index_sections(paths: Paths) -> list[str]:
@@ -200,7 +230,10 @@ def indexed_files(paths: Paths) -> set[str]:
 
 def add_index_line(paths: Paths, section: str, title: str, file_name: str, hook: str) -> None:
     """Add (or replace) the one-line pointer for a memory under a `## section` of MEMORY.md."""
-    hook = hook.replace("\n", " ").strip()
+    hook = " ".join(hook.split())
+    # One line each: a newline in a section or title must not be able to add lines of its own to MEMORY.md.
+    section = " ".join(section.split()).lstrip("#").strip()
+    title = " ".join(re.sub(r"[\[\]]", "", title).split()).lstrip("#").strip() or file_name.removesuffix(".md")
     new_line = f"- [{title}]({file_name}) — {hook}"
     if paths.index_file.is_symlink():
         raise ValueError("MEMORY.md is a link to another file; refusing to write through it")
@@ -230,15 +263,22 @@ def add_index_line(paths: Paths, section: str, title: str, file_name: str, hook:
                 if lines[j].startswith("- "):
                     insert_at = j + 1
             lines.insert(insert_at, new_line)
-    paths.index_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    _write_text(paths.index_file, "\n".join(lines) + "\n")
 
 
 def _title_from(name: str) -> str:
     return name.replace("-", " ").strip().capitalize()
 
 
-def _stamp() -> str:
-    return datetime.now().strftime("%Y%m%d-%H%M%S")
+def _holding_path(folder: Path, stem: str) -> Path:
+    """A new file name in a holding folder. Never one that exists, so an older copy is never written over,
+    however quickly two versions arrive."""
+    folder.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    candidate, n = folder / f"{stem}.{stamp}.md", 1
+    while candidate.exists() or candidate.is_symlink():
+        candidate, n = folder / f"{stem}.{stamp}-{n}.md", n + 1
+    return candidate
 
 
 def approve(paths: Paths, name: str, section: str, text: str | None = None, title: str | None = None) -> Path:
@@ -250,21 +290,31 @@ def approve(paths: Paths, name: str, section: str, text: str | None = None, titl
     if text is not None and text.strip():
         if len(text) > MAX_BODY_CHARS + 2000:
             raise ValueError("the memory text is too long")
-        source.write_text(text, encoding="utf-8")
+        meta, body = _split(_plain_newlines(text.removeprefix("\ufeff")))
+        if not meta.get("description") or not body.strip():   # checked before the queued file is touched
+            raise ValueError("the memory needs a description line and some text before it can be approved")
+        _write_text(source, text.removeprefix("\ufeff"))
     item = parse_memory(source)
-    if not item["description"]:
-        raise ValueError("the memory needs a description line before it can be approved")
+    if not item["description"] or not item["body"].strip():
+        raise ValueError("the memory needs a description line and some text before it can be approved")
+    return _install(paths, slug, item["description"], item["type"] or "project", item["body"], section,
+                    title, source=source, name=item["name"])
 
+
+def _install(paths: Paths, slug: str, description: str, mem_type: str, body: str, section: str,
+             title: str | None, source: Path | None = None, name: str | None = None) -> Path:
+    """Make a memory live and index it. A memory it replaces is kept in holding; a `source` proposal is moved
+    into place (so it becomes the memory) rather than left behind or deleted."""
     existing = find_memory(paths, slug)
     target = existing["path"] if existing else paths.memory_dir / f"{slug}.md"
-    if target.exists():                      # keep the old version in holding
-        paths.replaced_dir.mkdir(parents=True, exist_ok=True)
-        shutil.move(str(target), str(paths.replaced_dir / f"{target.stem}.{_stamp()}.md"))
-
-    clean = render(item["name"], item["description"], item["type"] or "project", item["body"])
-    shutil.move(str(source), str(target))    # the proposal becomes the memory...
-    target.write_text(clean, encoding="utf-8")   # ...minus its queue-only fields
-    add_index_line(paths, section, title or _title_from(slug), target.name, item["description"])
+    if target.exists() or target.is_symlink():          # keep the old version in holding
+        shutil.move(str(target), str(_holding_path(paths.replaced_dir, target.stem)))
+    paths.memory_dir.mkdir(parents=True, exist_ok=True)
+    clean = render(name or slug, description, mem_type, body)
+    if source is not None:
+        shutil.move(str(source), str(target))    # the proposal becomes the memory...
+    _write_text(target, clean)                    # ...minus its queue-only fields
+    add_index_line(paths, section, title or _title_from(slug), target.name, description)
     return target
 
 
@@ -320,14 +370,13 @@ def edit(paths: Paths, name: str, description: str, body: str, title: str | None
     if len(body) > MAX_BODY_CHARS:
         raise ValueError(f"the text is too long ({len(body)} characters; the limit is {MAX_BODY_CHARS})")
 
-    raw = mem["raw"].replace("\r\n", "\n")
+    raw = mem["raw"]
     end = raw.find("\n---", 3) if raw.startswith("---") else -1
     head = raw[:end + 4] if end != -1 else ""
     text = _set_description(head, description) + "\n\n" + body + "\n" if head else _set_description(body + "\n", description)
 
-    paths.replaced_dir.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(str(target), str(paths.replaced_dir / f"{target.stem}.{_stamp()}.md"))
-    target.write_text(text, encoding="utf-8")
+    shutil.copy2(str(target), str(_holding_path(paths.replaced_dir, target.stem)))
+    _write_text(target, text)
     if title is not None and title.strip():
         rename_index_title(paths, target.name, title)
     return target
@@ -344,7 +393,7 @@ def rename_index_title(paths: Paths, file_name: str, title: str) -> bool:
             new = re.sub(r"\[[^\]]*\]\(" + re.escape(file_name) + r"\)", lambda _: f"[{title}]({file_name})", line, count=1)
             if new != line:
                 lines[i] = new
-                paths.index_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
+                _write_text(paths.index_file, "\n".join(lines) + "\n")
             return True
     return False
 
@@ -355,7 +404,6 @@ def reject(paths: Paths, name: str) -> Path:
     source = paths.inbox_dir / f"{slug}.md"
     if not source.exists() and not source.is_symlink():
         raise FileNotFoundError(f"nothing queued under '{slug}'")
-    paths.rejected_dir.mkdir(parents=True, exist_ok=True)
-    target = paths.rejected_dir / f"{slug}.{_stamp()}.md"
+    target = _holding_path(paths.rejected_dir, slug)
     shutil.move(str(source), str(target))
     return target
