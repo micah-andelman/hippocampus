@@ -359,6 +359,24 @@ class WebTests(Base):
         except urllib.error.HTTPError as err:
             return err.code, json.loads(err.read())
 
+    def test_delete_needs_the_token_from_the_first_step(self):
+        hdr = {"X-Hippocampus": "1"}
+        status, _ = self.post("/api/delete", {"name": "comms-style"}, hdr)
+        self.assertEqual(status, 400)                                   # no first step: refused
+        self.assertTrue((self.paths.memory_dir / "comms-style.md").exists())
+        status, plan = self.post("/api/delete-check", {"name": "comms-style"}, hdr)
+        self.assertEqual((status, plan["file"]), (200, "comms-style.md"))
+        self.assertTrue((self.paths.memory_dir / "comms-style.md").exists())   # checking deletes nothing
+        status, _ = self.post("/api/delete", {"token": plan["token"]}, {})
+        self.assertEqual(status, 403)                                   # no header: refused
+        status, done = self.post("/api/delete", {"token": plan["token"]}, hdr)
+        self.assertEqual((status, done["file"]), (200, "comms-style.md"))
+        self.assertFalse((self.paths.memory_dir / "comms-style.md").exists())
+        status, _ = self.post("/api/delete", {"token": plan["token"]}, hdr)
+        self.assertEqual(status, 400)                                   # a token works once
+        with urllib.request.urlopen(self.base + "/api/search?q=blunt") as res:
+            self.assertEqual(json.loads(res.read())["memories"], [])    # gone from search too
+
     def test_state_and_approve_flow(self):
         store.propose(self.paths, "likes-tea", "drinks tea", "user", "He drinks tea.")
         with urllib.request.urlopen(self.base + "/api/state") as res:
@@ -395,6 +413,36 @@ class WebTests(Base):
             with self.assertRaises(urllib.error.HTTPError, msg=path) as caught:
                 urllib.request.urlopen(self.base + path)
             self.assertEqual(caught.exception.code, 404, path)
+
+
+class DeleteTests(Base):
+    def test_delete_removes_file_index_line_and_held_copies(self):
+        store.edit(self.paths, "logger-project", "tide logger", "Housing printed.")       # leaves a copy in holding
+        store.propose(self.paths, "logger-project", "tide logger", "project", "Old idea.")
+        store.reject(self.paths, "logger-project")                                         # and a rejected one
+        unrelated = store._holding_path(self.paths.replaced_dir, "logger-project-notes")   # similar name: must stay
+        unrelated.write_text("keep", encoding="utf-8")
+        plan = store.delete_plan(self.paths, "logger-project")
+        self.assertEqual((plan["file"], plan["indexed"], plan["copies"]), ("logger-project.md", True, 2))
+        done = store.delete(self.paths, "logger-project", plan["mtime"])
+        self.assertEqual(done["copies"], 2)
+        self.assertFalse((self.paths.memory_dir / "logger-project.md").exists())
+        self.assertNotIn("logger-project.md", self.paths.index_file.read_text(encoding="utf-8"))
+        self.assertIn("comms-style.md", self.paths.index_file.read_text(encoding="utf-8"))
+        self.assertEqual(store.held_copies(self.paths, "logger-project"), [])
+        self.assertTrue(unrelated.exists())
+
+    def test_delete_takes_only_its_link_out_of_a_grouped_line(self):
+        self.paths.index_file.write_text("# Index\n\n## Projects\n- Tide (club): [a](comms-style.md) · "
+                                         "[b](logger-project.md) · [c](c.md)\n", encoding="utf-8")
+        store.delete(self.paths, "logger-project")
+        self.assertIn("- Tide (club): [a](comms-style.md) · [c](c.md)", self.paths.index_file.read_text(encoding="utf-8"))
+
+    def test_delete_refuses_when_file_changed_since_confirmed(self):
+        plan = store.delete_plan(self.paths, "comms-style")
+        with self.assertRaises(ValueError):
+            store.delete(self.paths, "comms-style", plan["mtime"] - 10)
+        self.assertTrue((self.paths.memory_dir / "comms-style.md").exists())
 
 
 class SafeWritingTests(Base):

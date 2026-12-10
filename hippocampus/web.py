@@ -6,6 +6,7 @@ site cannot send, so nothing outside this page can approve or reject.
 import json
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import sys
@@ -195,6 +196,28 @@ def make_handler(holder: dict, seen: dict | None = None):
                     target = store.create(paths, data.get("title", ""), data.get("description", ""),
                                           data.get("type", ""), data.get("body", ""), data.get("section", ""))
                     return self._send(200, {"ok": True, "file": target.name, "name": target.stem})
+                if self.path == "/api/delete-check":
+                    # step one of two: say what would go, and hand back a token that the second step must return
+                    plan = store.delete_plan(paths, data["name"])
+                    token = secrets.token_urlsafe(16)
+                    holder.setdefault("deletes", {})[token] = (str(paths.memory_dir), plan["file"], plan["mtime"],
+                                                               time.time() + 300)
+                    return self._send(200, {"ok": True, "token": token, **plan})
+                if self.path == "/api/delete":
+                    # step two: only with a fresh token from step one, for the same memory, unchanged since
+                    pending = holder.setdefault("deletes", {}).pop(str(data.get("token", "")), None)
+                    if pending is None or pending[3] < time.time():
+                        raise ValueError("that confirmation has expired; press Delete again")
+                    folder, file_name, mtime, _ = pending
+                    if folder != str(paths.memory_dir):
+                        raise ValueError("the memory folder changed since you confirmed; press Delete again")
+                    done = store.delete(paths, file_name, mtime)
+                    db = index.connect(paths)
+                    try:
+                        index.refresh_memories(paths, db)          # drop it from search too
+                    finally:
+                        db.close()
+                    return self._send(200, {"ok": True, **done})
                 if self.path == "/api/reject":
                     target = store.reject(paths, data["name"])
                     return self._send(200, {"ok": True, "moved_to": str(target)})

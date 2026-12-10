@@ -52,6 +52,12 @@ nothing becomes a memory until you approve it in the app. `/hippoignore` asks
 Claude not to save anything from that chat; it is an instruction to Claude, not
 a lock.
 
+**Only you can delete.** The app's Delete removes a memory, its `MEMORY.md` line
+and its holding copies for good, but only after a second confirmation: the
+first press returns a one-use token that expires in five minutes, and the
+delete is refused without it or if the file changed. Like every change in the
+app, it needs the app's own request header. The MCP tools have no way to delete.
+
 **One project cannot see another's memories.** The tools use the folder of the
 git repository the session runs in. A `.git` file is only believed if the
 repository it names lists that folder back.

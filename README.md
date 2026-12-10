@@ -181,7 +181,7 @@ keeps; the list and the holding folders are only there.
 
 - Nothing is sent anywhere. The only network traffic is the page talking to the app on your own machine.
 - The index holds the text of your past sessions, like the transcripts Claude Code already stores. Type `/hippoignore` in a chat to keep that chat out, or use `hippocampus exclude` to keep a whole project out.
-- Hippocampus never deletes a memory file. Rejected and replaced ones are moved, not removed.
+- Hippocampus deletes a memory file only when you ask it to: open the memory, press Delete, check what will go, then confirm. That removes the file, its line in `MEMORY.md` and its old copies in holding, for good. Rejected and replaced ones are otherwise moved, not removed. Claude's tools cannot delete.
 
 [`SECURITY.md`](SECURITY.md) covers what is stored, who can read it, and how
 text from old sessions is kept from acting as instructions.

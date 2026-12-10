@@ -140,6 +140,9 @@ body.panel-open .hint { right: calc(var(--panel-w) + 26px); }
 .btn.go { background: var(--copper); border-color: var(--copper); color: #1d1509; font-weight: 600; }
 .btn.go:hover { filter: brightness(1.08); }
 .btn:disabled { opacity: .5; cursor: default; }
+.btn.danger { color: var(--alarm); border-color: rgba(208, 112, 94, .4); }
+.btn.danger:hover { border-color: var(--alarm); }
+.btn.danger.strong { background: var(--alarm); border-color: var(--alarm); color: #1c0606; font-weight: 600; }
 .hit { padding: 10px 0; border-top: 1px solid var(--rule); }
 .hit .when { color: var(--fog); font-size: 13px; }
 .hit .snip { font: 14.5px/1.5 var(--read); color: #d0cbc0; margin-top: 3px; overflow-wrap: anywhere; }

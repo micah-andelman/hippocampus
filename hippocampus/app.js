@@ -944,7 +944,45 @@ function select(node) {
     m.indexed ? null : el('p', { className: 'warn', textContent: 'Not listed in MEMORY.md, so Claude never loads it.' }),
     text,
     ...related('Links to', out), ...related('Linked from', node.back),
-    el('div', { className: 'actions' }, edit, open, el('span', { className: 'facts', textContent: m.file })));
+    el('div', { className: 'actions' }, edit, open,
+      el('button', { className: 'btn danger', textContent: 'Delete', title: 'Remove this memory for good (asks you to confirm first)',
+        onclick: () => deleteMemory(node) }),
+      el('span', { className: 'facts', textContent: m.file })));
+}
+
+/* Delete a memory for good, in two steps: the panel first says exactly what will go, and only the second press
+   removes it. The server checks the second press carries the token from the first, for an unchanged file. */
+async function deleteMemory(node) {
+  const m = node.m;
+  let plan;
+  try { plan = await post('/api/delete-check', { name: m.name }); }
+  catch (err) { return toast(err.message, true); }
+  const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  const gone = [`the file ${plan.file}`];
+  if (plan.indexed) gone.push('its line in MEMORY.md');
+  if (plan.copies) gone.push(`${count(plan.copies, 'older copy', 'older copies')} kept in holding`);
+  const yes = el('button', { className: 'btn danger strong', textContent: 'Yes, delete it for good' });
+  const no = el('button', { className: 'btn', textContent: 'Keep it' });
+  no.onclick = () => select(node);
+  yes.onclick = async () => {
+    yes.disabled = no.disabled = true; yes.textContent = 'Deleting';
+    try {
+      await post('/api/delete', { token: plan.token });
+      selected = null; closePanel();
+      toast(data.demo ? `Deleted ${m.title} from this demo` : `Deleted ${m.title}. Claude will not see it again`);
+      await load();
+    } catch (err) { toast(err.message, true); yes.disabled = no.disabled = false; yes.textContent = 'Yes, delete it for good'; }
+  };
+  openPanel(
+    el('h2', { textContent: `Delete ${m.title}?` }),
+    el('p', { className: 'warn', textContent: 'This cannot be undone. Nothing is kept in holding.' }),
+    el('p', { textContent: 'This removes:' }),
+    el('ul', {}, ...gone.map((text) => el('li', { textContent: text }))),
+    node.back.length ? el('p', { className: 'facts', textContent:
+      `${count(node.back.length, 'memory links', 'memories link')} to it (${node.back.map((b) => b.m.title).join(', ')}). Those links will point nowhere until you edit them.` }) : null,
+    el('p', { className: 'facts', textContent: 'Past session transcripts that mention it are not changed.' }),
+    el('div', { className: 'actions' }, no, yes));
+  no.focus();
 }
 
 /* Edit a memory in the panel. Only the description, the text and the title change; the old version is kept in holding. */

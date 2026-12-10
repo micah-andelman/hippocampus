@@ -1,7 +1,8 @@
 """Memory files: read them, save new ones, and (with the inbox turned on) queue, approve or reject them.
 
-Nothing here deletes a file. Rejected proposals and replaced memories are moved
-to holding folders under the data dir.
+Rejected proposals and replaced memories are moved to holding folders under the data dir. The one
+exception is `delete`, which the user asks for in the app with two confirmations: it removes a memory for
+good, along with its line in MEMORY.md and its old copies in holding.
 """
 import json
 import re
@@ -407,3 +408,69 @@ def reject(paths: Paths, name: str) -> Path:
     target = _holding_path(paths.rejected_dir, slug)
     shutil.move(str(source), str(target))
     return target
+
+
+# ---------- deleting for good ----------
+
+_STAMP = r"\d{8}-\d{6}-\d{6}(?:-\d+)?"
+
+
+def held_copies(paths: Paths, stem: str) -> list[Path]:
+    """Old versions of a memory kept in the holding folders: replaced versions, earlier proposals and rejected
+    ones of the same name. Matched by the exact names `_holding_path` gives them, so nothing else is caught."""
+    pattern = re.compile(rf"{re.escape(stem)}(?:\.queued)?\.{_STAMP}\.md", re.IGNORECASE)
+    found = []
+    for folder in (paths.replaced_dir, paths.rejected_dir):
+        if folder.is_dir() and not folder.is_symlink():
+            found += [p for p in sorted(folder.iterdir()) if pattern.fullmatch(p.name) and is_plain_file(p)]
+    return found
+
+
+def delete_plan(paths: Paths, name: str) -> dict:
+    """What `delete` would remove, so the page can show it before anything happens."""
+    mem = find_memory(paths, name)
+    if mem is None:
+        raise FileNotFoundError(f"no memory called '{name}'")
+    if not is_plain_file(mem["path"]):
+        raise ValueError(f"'{mem['file']}' is a link; refusing to delete through it")
+    return {"name": mem["name"], "file": mem["file"], "mtime": mem["mtime"],
+            "indexed": mem["file"] in indexed_files(paths),
+            "copies": len(held_copies(paths, mem["path"].stem))}
+
+
+def remove_index_line(paths: Paths, file_name: str) -> bool:
+    """Take a memory out of MEMORY.md. A line of its own goes; inside a grouped line only its link goes."""
+    if not is_plain_file(paths.index_file):
+        return False
+    link = re.compile(r"\[[^\]]*\]\(" + re.escape(file_name) + r"\)")
+    lines, changed = read_index(paths).splitlines(), False
+    for i, line in enumerate(lines):
+        if not link.search(line):
+            continue
+        changed = True
+        if line.count("](") == 1:
+            lines[i] = None
+            continue
+        rest = link.sub("", line, count=1)
+        rest = re.sub(r"\s*·\s*·\s*", " · ", rest)              # the separator either side of it
+        rest = re.sub(r"(:\s*)·\s*", r"\1", rest)
+        lines[i] = re.sub(r"\s*·\s*$", "", rest).rstrip()
+    if changed:
+        _write_text(paths.index_file, "\n".join(l for l in lines if l is not None) + "\n")
+    return changed
+
+
+def delete(paths: Paths, name: str, mtime: float | None = None) -> dict:
+    """Remove a memory for good: its file, its line in MEMORY.md and its old copies in holding. Nothing is kept.
+    With `mtime`, refuse if the file changed since the user confirmed, so they never delete a version they did
+    not see. A suggestion of the same name waiting in the inbox is left alone."""
+    plan = delete_plan(paths, name)
+    target = paths.memory_dir / plan["file"]
+    if mtime is not None and abs(target.stat().st_mtime - float(mtime)) > 0.001:
+        raise ValueError("this memory changed on disk since you opened it; reload and look again before deleting")
+    copies = held_copies(paths, target.stem)
+    target.unlink()
+    unindexed = remove_index_line(paths, plan["file"])
+    for copy in copies:
+        copy.unlink()
+    return {"file": plan["file"], "unindexed": unindexed, "copies": len(copies)}

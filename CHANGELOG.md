@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Delete a memory for good from the app. Open it, press Delete, and the panel lists exactly what will go: the file, its line in `MEMORY.md` (or just its link, in a grouped line), its older copies in holding, and which memories link to it. Nothing happens until you confirm. The confirmation is a one-use token that lasts five minutes and is refused if the file changed in the meantime. The memory also leaves search at once. Past transcripts that mention it are not changed, and Claude's tools cannot delete.
 - The app opens one window, every time. After Windows had stopped its browser without a clean close (a restart, say), the browser brought the old window back beside the new one, and only one of them was stretched to fill the screen. The app's own browser profile is now marked as cleanly closed before each launch, never restores pages and does not keep running in the background. Opening the app while its window is already open (even minimized) brings that window to the front instead of opening another.
 - Windows line endings: memories and `MEMORY.md` are written with plain `\n` line endings on every system. On Windows each save, approval or edit used to add another `\r`, so a memory's blank lines grew with every change. Files that already have `\r\n` endings are read as plain lines.
 - Nothing in holding is written over. Two changes to one memory within the same second used to give both old versions the same holding file name, so the older one was lost. Holding names now carry microseconds and a counter when needed.

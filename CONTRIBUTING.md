@@ -18,7 +18,7 @@ real memories. They run on Linux, macOS and Windows for every push.
 
 - **Standard library only at run time.** No runtime dependencies, so nothing extra can fail to install and nothing phones home. (Building the package uses setuptools, as usual.) This is the point of the project, not an oversight.
 - **One browser library, kept in the repository.** The brain is drawn with three.js. The files in `hippocampus/vendor` are copied unchanged from the `three` package on npm (see `vendor/VERSION.txt`), and the page loads them from the app itself, never from a CDN. There is no build step for the front end, and `app.js` must keep working without WebGL (open `/?plain` to check).
-- **Never delete a user's memory file.** Move it to a holding folder.
+- **Never delete a user's memory file.** Move it to a holding folder. The one exception is the app's two-step Delete, which the user starts and confirms; keep it out of the MCP tools.
 - **No hooks, no background process.** Claude saves memories through the tools as it works; `/hippoignore` and the opt-in inbox are the user's controls over that.
 - **No real people or paths in the repository.** Demo data, tests and screenshots use the made-up persona in `hippocampus/demo.py`.
 - **Parse tolerantly.** Claude Code's file formats are not a published standard. Skip what you do not recognise; do not fail.
