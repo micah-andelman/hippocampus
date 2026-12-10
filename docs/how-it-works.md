@@ -111,8 +111,11 @@ All optional.
 | Environment variable | Meaning |
 |---|---|
 | `HIPPOCAMPUS_MEMORY_DIR` | Use this memory folder |
+| `HIPPOCAMPUS_PROJECTS_DIR` | Where Claude Code's session transcripts are (default `projects` in Claude Code's folder) |
 | `HIPPOCAMPUS_DATA_DIR` | Where the index and holding folders go (default `~/.hippocampus`) |
+| `HIPPOCAMPUS_DESKTOP_CONFIG` | The Claude desktop app's `claude_desktop_config.json`, for `setup` and `doctor`, if it is somewhere unusual |
 | `CLAUDE_CONFIG_DIR` | Where Claude Code's own folder is, if not `~/.claude` |
+| `CODEX_HOME` | Where Codex (and the ChatGPT desktop app) keeps its settings, if not `~/.codex` |
 
 The memory folder is plain markdown with wikilinks, so it also opens as an
 Obsidian vault, and the detail panel has an "Open in Obsidian" button.

@@ -7,7 +7,7 @@ stores, what it protects against, and what it does not.
 
 | What | Where | Notes |
 |---|---|---|
-| Your memories | Claude Code's memory folder | Hippocampus reads them, and writes only when you approve a suggestion |
+| Your memories | Claude Code's memory folder | Hippocampus reads them. It writes there when Claude saves a memory (unless the inbox is on), when you approve a suggestion, and when you add or edit a memory in the app |
 | Suggested memories | `_inbox` inside the memory folder | Not loaded by Claude Code until approved |
 | The search index | `~/.hippocampus/index.db` | The text of your memories and past sessions, unencrypted |
 | Rejected and replaced memories | `~/.hippocampus/rejected`, `replaced` | Kept so nothing is ever deleted |
@@ -44,8 +44,13 @@ Claude.
 slugs, so a name cannot point outside the folder. Symlinks in the memory folder
 and the inbox are ignored, and `MEMORY.md` is never written through one.
 
-**Nothing becomes a memory without you.** `memory_propose` can only write to the
-inbox. Approving is done by you, in the app.
+**You choose whether saves wait for you.** By default `memory_save` writes a
+memory straight into the memory folder and its line into `MEMORY.md`, the way
+Claude Code's own memory does; a memory it replaces is moved to the holding
+folder, not deleted. With `hippocampus inbox on`, saves only go to the inbox and
+nothing becomes a memory until you approve it in the app. `/hippoignore` asks
+Claude not to save anything from that chat; it is an instruction to Claude, not
+a lock.
 
 **One project cannot see another's memories.** The tools use the folder of the
 git repository the session runs in. A `.git` file is only believed if the

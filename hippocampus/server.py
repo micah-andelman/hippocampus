@@ -59,7 +59,7 @@ TOOLS = [
     },
     {
         "name": "session_read",
-        "description": "Read the messages of a past session around one message number from hippocampus_search.",
+        "description": "Read the messages of a past session around one message number from memory_search.",
         "inputSchema": {
             "type": "object",
             "properties": {

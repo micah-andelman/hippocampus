@@ -1,6 +1,7 @@
 """Run with: python -m unittest discover -s tests   (from the project folder)"""
 import io
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -565,6 +566,13 @@ class ServerRobustnessTests(Base):
         self.assertEqual([r["id"] for r in replies[4:]], [1, 2, 3, 4])
         self.assertTrue(replies[6]["result"]["isError"])
         self.assertEqual(replies[7]["result"], {})
+
+    def test_session_read_description_names_the_real_tool(self):
+        from hippocampus.server import TOOLS
+        names = {t["name"] for t in TOOLS}
+        for tool in TOOLS:
+            for word in re.findall(r"\b(?:memory|session|hippocampus)_[a-z]+\b", tool["description"]):
+                self.assertIn(word, names, tool["name"])
 
 
 class DemoSiteTests(unittest.TestCase):
