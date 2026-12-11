@@ -1,7 +1,8 @@
 """Sync the local memory folder with a Hippocampus remote (Cloudflare Worker).
 
     python remote/sync.py push    upload the memory notes and MEMORY.md (never session transcripts)
-    python remote/sync.py pull    move proposals made through the remote into the local _inbox for approval
+    python remote/sync.py pull    write notes saved through the remote into the memory folder (or the _inbox,
+                                  if the approval inbox is turned on)
     python remote/sync.py         both
 
 Uses your own `wrangler` login (npx wrangler login), so no extra token is needed. Settings live outside the
@@ -54,7 +55,8 @@ def push(paths, conf) -> None:
     index = store.read_index(paths)
     if exclude:   # keep excluded notes out of the overview too
         index = "\n".join(l for l in index.splitlines() if not any(f"({e}.md)" in l.lower() for e in exclude))
-    bundle = {"pushed_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"), "index": index, "files": files}
+    bundle = {"pushed_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"), "index": index, "files": files,
+              "inbox": store.inbox_on(paths)}
     with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as tmp:
         json.dump(bundle, tmp, ensure_ascii=False)
     try:
@@ -67,20 +69,25 @@ def push(paths, conf) -> None:
 def pull(paths, conf) -> None:
     ns = conf["namespace_id"]
     keys = json.loads(wrangler("kv", "key", "list", "--prefix", "inbox:", "--namespace-id", ns, "--remote"))
-    moved = 0
+    saved = queued = 0
     for entry in keys:
         key = entry["name"]
         raw = wrangler("kv", "key", "get", key, "--namespace-id", ns, "--remote", "--text")
         try:
             item = json.loads(raw)
-            reason = ("From a cloud Claude app. " + item.get("reason", "")).strip()
-            store.propose(paths, item["name"], item["description"], item["type"], item["body"], reason)
-        except (ValueError, KeyError, TypeError) as exc:
+            fields = (item["name"], item["description"], item["type"], item["body"])
+            if store.inbox_on(paths):        # the laptop's setting decides, as it does for local saves
+                reason = ("From a cloud Claude app. " + item.get("reason", "")).strip()
+                store.propose(paths, *fields, reason)
+                queued += 1
+            else:
+                store.save(paths, *fields, section=item.get("section", ""))
+                saved += 1
+        except (ValueError, KeyError, TypeError, OSError) as exc:
             print(f"skipped {key}: {exc}")
             continue
         wrangler("kv", "key", "delete", key, "--namespace-id", ns, "--remote")
-        moved += 1
-    print(f"pulled {moved} proposals into the inbox")
+    print(f"pulled {saved} saved, {queued} queued for approval")
 
 
 def main() -> None:
