@@ -3,6 +3,7 @@
 Everything here is fictional. Dates are written relative to today so the timeline always looks alive.
 """
 import json
+import time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -152,6 +153,23 @@ SESSIONS = [
     ]),
 ]
 
+DEMO_SKILLS = [
+    ("plot-tide-data", "Plot a week of tide pool logger readings and flag drift."),
+    ("grant-budget", "Turn a list of parts and hours into a grant budget table."),
+]
+DEMO_REPEATS = [
+    ("Clean and plot a logger data export", "Load a CSV from the logger, fix timestamps and plot it.", 7, "open"),
+    ("Summarise new papers on a topic", "Find recent papers and give a short summary of each.", 5, "open"),
+    ("Draft a reply to a lab email", "Write a short reply in the user's voice.", 4, "open"),
+    ("Check the logger firmware builds", "Build the firmware and report warnings.", 3, "skill"),
+    ("Outline a talk", "Outline a seminar talk with timings.", 2, "open"),
+]
+DEMO_EXAMPLES = {
+    "Clean and plot a logger data export": ["plot this week's logger csv, the clock reset on tuesday",
+                                            "can you clean up pool 3's export and graph temperature"],
+    "Summarise new papers on a topic": ["anything new on intertidal temperature sensing this month?"],
+}
+
 
 def build(root: Path) -> Paths:
     """Write the demo memory folder, inbox and a few past sessions under `root`."""
@@ -188,4 +206,17 @@ def build(root: Path) -> Paths:
                 "timestamp": (start + timedelta(minutes=step)).strftime("%Y-%m-%dT%H:%M:%SZ"),
                 "cwd": f"/home/sam/code/{project}", "entrypoint": "cli"}, separators=(",", ":")))
         (folder / f"demo-session-{number + 1}.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    for name, description in DEMO_SKILLS:
+        folder = root / "skills" / name
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "SKILL.md").write_text(f"---\nname: {name}\ndescription: {description}\n---\n\nMade-up demo skill.\n",
+                                         encoding="utf-8")
+    kinds = []
+    for number, (name, description, times, status) in enumerate(DEMO_REPEATS):
+        sessions = [{"id": f"demo-{number}-{k}", "ts": (datetime.now(timezone.utc) - timedelta(days=3 * k + number)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                     "example": example} for k, example in enumerate((DEMO_EXAMPLES.get(name) or [description]) * times)][:times]
+        kinds.append({"id": f"p{number + 1}", "name": name, "description": description, "status": status, "sessions": sessions})
+    paths.data_dir.mkdir(parents=True, exist_ok=True)
+    (paths.data_dir / "patterns.json").write_text(json.dumps({"patterns": kinds, "seen": {}, "last_scan": time.time()}),
+                                                  encoding="utf-8")
     return paths

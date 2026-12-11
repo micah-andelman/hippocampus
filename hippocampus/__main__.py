@@ -1,4 +1,4 @@
-"""Command line: hippocampus <setup|doctor|ui|demo|serve|index|search|review|inbox|where|exclude|include|forget>"""
+"""Command line: hippocampus <setup|doctor|ui|demo|serve|index|search|review|inbox|where|exclude|include|forget|patterns|skills>"""
 import argparse
 import sys
 import tempfile
@@ -47,6 +47,13 @@ def main(argv=None) -> int:
     p_include.add_argument("project")
     p_forget = sub.add_parser("forget", help="remove one session from the index and keep it out")
     p_forget.add_argument("session_id")
+    p_pat = sub.add_parser("patterns", help="repeat requests that could become skills (scan: sort new sessions with Claude)")
+    p_pat.add_argument("action", nargs="?", default="list", choices=("list", "scan", "count", "made", "dismiss", "reopen"))
+    p_pat.add_argument("id", nargs="?", help="the kind's id, for made, dismiss and reopen")
+    p_pat.add_argument("--limit", type=int, help="scan at most this many sessions")
+    p_pat.add_argument("--model", default="sonnet", help="Claude model used to sort sessions (default: sonnet)")
+    p_skills = sub.add_parser("skills", help="list every skill Claude Code can use here")
+    p_skills.add_argument("query", nargs="*", help="only skills whose name or description contains this")
     args = parser.parse_args(argv)
 
     if args.command == "demo":
@@ -137,6 +144,43 @@ def _run(args, paths) -> int:
             print(f"'{args.project}' is no longer excluded. Run `hippocampus index` to add its sessions back.")
         else:
             print(f"Done. {removed} session(s) removed from the index. The transcript files themselves are untouched.")
+    elif args.command == "patterns":
+        from . import patterns
+        if args.action == "scan":
+            result = patterns.scan(paths, runner=lambda prompt: patterns.claude_runner(prompt, model=args.model),
+                                   limit=args.limit,
+                                   progress=lambda done, total: print(f"  sorted {done} of {total} sessions", flush=True))
+            print(f"Sorted {result['sessions']} session(s): {result['new_kinds']} new kind(s), "
+                  f"{result['merged']} merged. {result['suggested']} suggested as skills.")
+            for failure in result["failures"]:
+                print(f"  a batch was left for next time: {failure}", file=sys.stderr)
+            return 0
+        if args.action == "count":
+            print(len(patterns.suggested(patterns.load(paths))))
+            return 0
+        if args.action in ("made", "dismiss", "reopen"):
+            status = {"made": "skill", "dismiss": "dismissed", "reopen": "open"}[args.action]
+            if not args.id or not patterns.set_status(paths, args.id, status):
+                print("Give the id of a kind from `hippocampus patterns`.")
+                return 1
+            print(f"{args.id}: {status}")
+            return 0
+        rows = patterns.summary(patterns.load(paths))
+        if not rows:
+            print("No repeats yet. Run `hippocampus patterns scan` to sort your sessions.")
+        for row in rows:
+            mark = {"suggest": "SKILL?", "notice": "repeat", "seen": "      "}[row["level"]] if row["status"] == "open" else "      "
+            note = "" if row["status"] == "open" else f" [{row['status']}]"
+            print(f"{mark} {row['count']:>3}x  {row['id']:<5} {row['name']}{note}")
+    elif args.command == "skills":
+        from . import skills
+        from .config import claude_dir
+        query = " ".join(args.query).lower()
+        for skill in skills.installed(claude_dir()):
+            if query and query not in (skill["command"] + " " + skill["description"]).lower():
+                continue
+            off = "" if skill["enabled"] else " (off)"
+            print(f"/{skill['command']}{off} [{skill['source']}]: {skill['description'][:110]}")
     elif args.command == "where":
         print(f"Using:  {paths.memory_dir}")
         print(f"Index:  {paths.db_file}")

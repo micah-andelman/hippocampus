@@ -20,8 +20,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import index, review, search, store
-from .config import Paths, discover_memory_dirs
+from . import index, patterns, review, search, skills, store
+from .config import Paths, claude_dir, discover_memory_dirs
 
 STATIC = {
     "/": ("page.html", "text/html"),
@@ -162,6 +162,14 @@ def make_handler(holder: dict, seen: dict | None = None):
                     "inbox": inbox, "inbox_on": store.inbox_on(paths), "sections": groups, "index_sections": store.index_sections(paths),
                     "review": report, "memories": cards, "memory_dir": shown_dir,
                     "vault": paths.memory_dir.name, "folders": folders, "demo": bool(holder.get("demo"))})
+            if url.path == "/api/skills":
+                state = patterns.load(paths)
+                home = paths.projects_dir.parent if holder.get("demo") else claude_dir()
+                return self._send(200, {
+                    "installed": skills.installed(home), "available": skills.available(home),
+                    "patterns": patterns.summary(state), "notice": patterns.NOTICE, "suggest": patterns.SUGGEST,
+                    "suggested": len(patterns.suggested(state)), "last_scan": state.get("last_scan", 0),
+                    "seen": len(state["seen"])})
             if url.path == "/api/search":
                 query = parse_qs(url.query).get("q", [""])[0][:300]
                 db = index.connect(paths)
@@ -221,6 +229,9 @@ def make_handler(holder: dict, seen: dict | None = None):
                 if self.path == "/api/reject":
                     target = store.reject(paths, data["name"])
                     return self._send(200, {"ok": True, "moved_to": str(target)})
+                if self.path == "/api/pattern":
+                    ok = patterns.set_status(paths, str(data.get("id", "")), str(data.get("status", "")))
+                    return self._send(200 if ok else 404, {"ok": ok} if ok else {"error": "No such repeat"})
                 if self.path == "/api/fit":
                     return self._send(200, {"ok": fit_window(int(data.get("bar", 0)), int(data.get("edge", 0)))})
                 if self.path == "/api/folder":

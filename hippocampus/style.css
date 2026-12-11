@@ -361,3 +361,16 @@ body[data-tour="tools"] .search input, body[data-tour="tools"] .views.side { out
   background: none; color: var(--fog); cursor: pointer; transition: color .15s, background .15s; }
 .quit[hidden] { display: none; }
 .quit:hover, .quit:focus-visible { color: var(--paper); background: var(--alarm); }
+
+/* skills */
+.skills h2.part { font-size: 16px; margin: 30px 0 6px; }
+.skills h3 { font-size: 14.5px; margin: 22px 0 6px; color: var(--fog); font-weight: 500; }
+.skills .asks { margin: 0 0 4px; padding-left: 18px; color: var(--fog); font-size: 13.5px; }
+.skills .asks li { margin: 3px 0; max-width: 70ch; overflow-wrap: anywhere; }
+.skills details.closed { margin-top: 26px; }
+.skills details.closed summary { cursor: pointer; color: var(--fog); font-size: 13.5px; }
+.skill-find { width: 100%; max-width: 420px; font: inherit; padding: 8px 10px; margin: 6px 0 10px; color: var(--paper);
+  background: var(--deep); border: 1px solid var(--hair); border-radius: 6px; }
+.skill-find:focus { outline: none; border-color: var(--copper); }
+.skill-table { width: 100%; border-collapse: collapse; }
+.skill-table td.num { text-align: right; }

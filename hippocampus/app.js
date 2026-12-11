@@ -1397,6 +1397,96 @@ function renderHealth() {
   sheet(col);
 }
 
+/* ---------- skills: what Claude can already do, and repeats that could become skills ---------- */
+let skillData = null, skillQuery = '';
+async function loadSkills() {
+  try { skillData = await (await fetch('/api/skills')).json(); } catch (err) { skillData = null; }
+  const n = skillData ? skillData.suggested : 0;
+  $('tab-skills').replaceChildren('Skills', n ? el('span', { className: 'n', textContent: String(n) }) : '');
+  if (view === 'skills') renderSkills();
+}
+function skillRequest(p) {
+  return `Use /skill-creator to make a skill for this request I keep making: "${p.name}". ${p.description}\n\nHow I have asked for it (${p.count} sessions):\n`
+    + p.examples.filter(Boolean).map((x) => `- ${x}`).join('\n');
+}
+async function copyText(text, done) {
+  try { await navigator.clipboard.writeText(text); toast(done); } catch (err) { toast('Could not copy. Select the text and copy it instead', true); }
+}
+function renderSkills() {
+  const col = el('div', { className: 'col skills' }, el('h1', { textContent: 'Skills' }));
+  if (!skillData) { col.append(el('p', { className: 'empty', textContent: 'Loading…' })); sheet(col); return; }
+  const d = skillData;
+  const when = d.last_scan ? niceDate(new Date(d.last_scan * 1000).toISOString().slice(0, 10)) : 'never';
+  col.append(el('p', { className: 'note', textContent: `A request you make in ${d.notice} sessions shows up as a repeat; at ${d.suggest} it is suggested as a skill. Each session counts once. Sessions last sorted: ${when} (${d.seen} so far). Run hippocampus patterns scan to sort newer ones.` }));
+  const setStatus = async (p, status, done) => {
+    try { await post('/api/pattern', { id: p.id, status }); toast(done); await loadSkills(); } catch (err) { toast(err.message, true); }
+  };
+  const repeatCard = (p) => {
+    const buttons = p.status === 'open'
+      ? [el('button', { className: 'btn go', textContent: 'Copy request for Claude', onclick: () => copyText(skillRequest(p), 'Copied. Paste it into Claude Code to make the skill') }),
+         el('button', { className: 'btn', textContent: 'I made it', onclick: () => setStatus(p, 'skill', `Marked ${p.name} as made`) }),
+         el('button', { className: 'btn', textContent: 'Not useful', onclick: () => setStatus(p, 'dismissed', `Dismissed ${p.name}. Reopen it below any time`) })]
+      : [el('button', { className: 'btn', textContent: 'Reopen', onclick: () => setStatus(p, 'open', `Reopened ${p.name}`) })];
+    const ul = el('ul', { className: 'asks' });
+    for (const x of p.examples.filter(Boolean).slice(0, 3)) ul.append(el('li', { textContent: x }));
+    return el('div', { className: 'card' },
+      el('div', { className: 'card-head' }, el('h2', { textContent: p.name }),
+        el('span', { className: 'chip', textContent: `${p.count} sessions` }),
+        el('span', { className: 'meta', textContent: p.last ? `Last ${niceDate(p.last.slice(0, 10))}` : '' })),
+      p.description ? el('p', { className: 'why', textContent: p.description }) : null, ul,
+      el('div', { className: 'row' }, ...buttons));
+  };
+  const open = d.patterns.filter((p) => p.status === 'open');
+  const suggest = open.filter((p) => p.level === 'suggest'), notice = open.filter((p) => p.level === 'notice');
+  const closed = d.patterns.filter((p) => p.status !== 'open');
+  col.append(el('h2', { className: 'part', textContent: `Suggested skills (${suggest.length})` }));
+  if (!suggest.length) col.append(el('p', { className: 'empty', textContent: `Nothing has come up ${d.suggest} times yet.` }));
+  for (const p of suggest) col.append(repeatCard(p));
+  if (notice.length) {
+    col.append(el('h2', { className: 'part', textContent: `Repeats to watch (${notice.length})` }));
+    for (const p of notice) col.append(repeatCard(p));
+  }
+  if (closed.length) {
+    const box = el('details', { className: 'closed' }, el('summary', { textContent: `Made or dismissed (${closed.length})` }));
+    for (const p of closed) box.append(repeatCard(p));
+    col.append(box);
+  }
+
+  col.append(el('h2', { className: 'part', textContent: `Your skills (${d.installed.length})` }));
+  const find = el('input', { type: 'search', placeholder: 'Search skills and plugins you could add', value: skillQuery, className: 'skill-find' });
+  find.setAttribute('aria-label', 'Search skills');
+  const list = el('div');
+  const draw = () => {
+    const q = skillQuery.trim().toLowerCase();
+    const hit = (...parts) => !q || parts.join(' ').toLowerCase().includes(q);
+    const mine = d.installed.filter((s) => hit(s.command, s.description, s.source));
+    const table = el('table', { className: 'skill-table' });
+    for (const s of mine) table.append(el('tr', {},
+      el('td', {}, el('span', { className: 't', textContent: '/' + s.command }), s.enabled ? '' : el('span', { className: 'flag', textContent: 'off' }),
+        el('span', { className: 'd', textContent: s.description })),
+      el('td', { className: 'num', textContent: { yours: 'Yours', account: 'Claude account', plugin: 'Plugin', 'account plugin': 'Account plugin' }[s.source] || s.source })));
+    const extra = q ? d.available.filter((a) => !a.installed && hit(a.name, a.description, a.category)) : [];
+    const more = el('div');
+    const addable = d.available.filter((a) => !a.installed).length;
+    if (!addable) { /* no marketplaces added: nothing to offer */ }
+    else if (q) {
+      more.append(el('h3', { textContent: `Plugins you could add (${extra.length})` }));
+      const t2 = el('table', { className: 'skill-table' });
+      for (const a of extra.slice(0, 40)) t2.append(el('tr', {},
+        el('td', {}, el('span', { className: 't', textContent: a.name }), el('span', { className: 'd', textContent: a.description })),
+        el('td', { className: 'num' }, el('button', { className: 'link', textContent: 'Copy install command', title: a.install, onclick: () => copyText(a.install, `Copied ${a.install}. Paste it into Claude Code`) }))));
+      if (extra.length) more.append(t2); else more.append(el('p', { className: 'empty', textContent: 'No plugin in your marketplaces matches.' }));
+    } else {
+      more.append(el('p', { className: 'note', textContent: `Search to see which of the ${addable} plugins in your marketplaces could add a skill.` }));
+    }
+    list.replaceChildren(mine.length ? table : el('p', { className: 'empty', textContent: 'None of your skills match.' }), more);
+  };
+  find.addEventListener('input', () => { skillQuery = find.value; draw(); });
+  col.append(find, list);
+  draw();
+  sheet(col);
+}
+
 /* ---------- chrome ---------- */
 function renderLegend() {
   const box = $('legend');
@@ -1424,7 +1514,7 @@ function setView(name) {
   const onStage = STAGE_VIEWS.includes(name);
   $('sheet').hidden = onStage;
   $('sheet').classList.toggle('beside-legend', name === 'list');
-  $('legend').hidden = name === 'inbox' || name === 'health' || name === 'timeline' || name === 'insights';
+  $('legend').hidden = name === 'inbox' || name === 'health' || name === 'timeline' || name === 'insights' || name === 'skills';
   $('hint').textContent = HINTS[name] || '';
   canvas.style.pointerEvents = onStage ? 'auto' : 'none';
   hover = null;
@@ -1438,6 +1528,7 @@ function setView(name) {
   if (name === 'inbox') renderInbox();
   if (name === 'health') renderHealth();
   if (name === 'insights') renderInsights();
+  if (name === 'skills') { renderSkills(); loadSkills(); }
   if (changed) $('sheet').scrollTop = 0;                   // a page opens at its top, not where the last one was left
   renderLegend();
 }
@@ -1515,6 +1606,7 @@ async function load() {
   if (view === 'inbox' && !showInbox()) setView('brain');
   issueCount = issues;
   $('tab-health').replaceChildren('Health', issues ? el('span', { className: 'n', textContent: String(issues) }) : '');
+  loadSkills();
   setViewQuiet();
   $('tour-open').hidden = !nodes.length;
   if (!tourOffered && nodes.length && !tourSeen()) showTour(0);

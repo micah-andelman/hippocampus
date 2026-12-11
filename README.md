@@ -163,6 +163,16 @@ moved to a holding folder, never deleted.
 
 ![The inbox](docs/inbox.jpg)
 
+**Skills.** Every skill Claude Code can use on your computer (yours, ones synced
+from your Claude account, and those in plugins), searchable, plus the plugins in
+your marketplaces you could add, each with its install command to copy. Above
+them are your **repeat requests**: kinds of task you keep asking Claude for.
+One you have asked for in 3 sessions shows as a repeat; at 5 it is suggested as
+a skill, with a button that copies a ready request for `/skill-creator` and your
+own example prompts. Mark it made or not useful and it stops being suggested.
+Repeats are found by `hippocampus patterns scan` (see below); nothing is sorted
+until you run it.
+
 **Health.** How much of `MEMORY.md` Claude actually loads, and the memories
 that look out of date, overlap, or are never read.
 
@@ -180,6 +190,7 @@ can be deleted freely, because it is rebuilt from files Claude Code already
 keeps; the list and the holding folders are only there.
 
 - Nothing is sent anywhere. The only network traffic is the page talking to the app on your own machine.
+- **Optional, off unless you run it: `hippocampus patterns scan`.** It finds repeat requests by giving the prompts you typed in finished sessions (up to 8 per session, never Claude's replies) to your own `claude` command, run headless with no tools and without saving a session, so it goes where your Claude Code chats already go and counts toward your plan's usage. Results stay in `~/.hippocampus/patterns.json`. Schedule it yourself if you want it nightly; Hippocampus never runs it on its own.
 - **Optional, off unless you set it up: remote mode for Claude Duet and claude.ai.** Those two run in the cloud, so they can't reach the app on your computer. If you want them to share your memories, [remote mode](remote/README.md) copies your memory notes (never session transcripts) to a server on your own Cloudflare account. Skip it and nothing above changes.
 - The index holds the text of your past sessions, like the transcripts Claude Code already stores. Type `/hippoignore` in a chat to keep that chat out, or use `hippocampus exclude` to keep a whole project out.
 - Hippocampus deletes a memory file only when you ask it to: open the memory, press Delete, check what will go, then confirm. That removes the file, its line in `MEMORY.md` and its old copies in holding, for good. Rejected and replaced ones are otherwise moved, not removed. Claude's tools cannot delete.
