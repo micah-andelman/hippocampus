@@ -165,8 +165,12 @@ def make_handler(holder: dict, seen: dict | None = None):
             if url.path == "/api/skills":
                 state = patterns.load(paths)
                 home = paths.projects_dir.parent if holder.get("demo") else claude_dir()
+                installed = skills.installed(home)
+                if holder.get("demo"):               # the demo lives in a temp folder; its path is noise
+                    for skill in installed:
+                        skill.pop("path", None)
                 return self._send(200, {
-                    "installed": skills.installed(home), "available": skills.available(home),
+                    "installed": installed, "available": skills.available(home),
                     "patterns": patterns.summary(state), "notice": patterns.NOTICE, "suggest": patterns.SUGGEST,
                     "suggested": len(patterns.suggested(state)), "last_scan": state.get("last_scan", 0),
                     "seen": len(state["seen"])})

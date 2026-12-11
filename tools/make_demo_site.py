@@ -79,9 +79,17 @@ SHIM = r"""/* Hosted demo: there is no Hippocampus server behind this page, so i
           newest: today, age_days: 0, stale: '', mtime: Date.now() / 1000, title_editable: true });
         return json({ ok: true, file: `${name}.md`, name, demo: true });
       }
+      if (url.pathname === '/api/pattern') {
+        const ask = JSON.parse(init.body || '{}'), p = state.skills.patterns.find((x) => x.id === ask.id);
+        if (!p || !['open', 'skill', 'dismissed'].includes(ask.status)) return json({ error: 'No such repeat' }, 404);
+        p.status = ask.status;
+        state.skills.suggested = state.skills.patterns.filter((x) => x.status === 'open' && x.level === 'suggest').length;
+        return json({ ok: true, demo: true });
+      }
       return json({ error: 'This is a read-only demo. Install Hippocampus to approve and reject memories.' }, 403);
     }
     if (url.pathname === '/api/state') return json(state);
+    if (url.pathname === '/api/skills') return json(state.skills);
     if (url.pathname === '/api/search') {
       const terms = (url.searchParams.get('q') || '').toLowerCase().split(/\s+/).filter(Boolean);
       const has = (text) => terms.length > 0 && terms.every((t) => text.toLowerCase().includes(t));
@@ -105,6 +113,9 @@ def build(out: Path) -> Path:
         try:
             with urllib.request.urlopen(f"http://127.0.0.1:{server.server_address[1]}/api/state") as res:
                 state = json.loads(res.read())
+            with urllib.request.urlopen(f"http://127.0.0.1:{server.server_address[1]}/api/skills") as res:
+                state["skills"] = json.loads(res.read())
+                state["skills"]["last_scan"] = 0           # a fixed build time would read as stale; the page shows "never"
         finally:
             server.shutdown()
             server.server_close()
