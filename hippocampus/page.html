@@ -19,6 +19,7 @@
     <button role="tab" data-view="timeline" aria-selected="false">Timeline</button>
     <button role="tab" data-view="list" aria-selected="false">List</button>
     <button role="tab" data-view="insights" aria-selected="false">Insights</button>
+    <button role="tab" data-view="sessions" aria-selected="false">Sessions</button>
   </nav>
   <label class="search">
     <span class="sr">Search memories</span>
@@ -48,7 +49,9 @@
 <main class="sheet" id="sheet" hidden></main>
 
 <aside class="panel" id="panel" hidden aria-label="Memory details">
-  <button class="close" id="panel-close" aria-label="Close details">Close</button>
+  <button class="close" id="panel-close" aria-label="Close details" title="Close (Esc)">
+    <svg viewBox="0 0 14 14" width="13" height="13" aria-hidden="true"><path d="M2 2l10 10M12 2L2 12" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round"/></svg>
+  </button>
   <div id="panel-body"></div>
 </aside>
 

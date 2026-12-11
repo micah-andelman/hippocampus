@@ -219,4 +219,28 @@ def build(root: Path) -> Paths:
     paths.data_dir.mkdir(parents=True, exist_ok=True)
     (paths.data_dir / "patterns.json").write_text(json.dumps({"patterns": kinds, "seen": {}, "last_scan": time.time()}),
                                                   encoding="utf-8")
+    # what the nightly read would have left: a line on each session, two notes that disagree, an earlier version
+    summaries = ["Compared housings for the logger without a 3D printer and settled on PVC pipe with a cable gland.",
+                 "Traced the salinity drift to the probe warming in the sun; added a temperature correction.",
+                 "Reshaped the deployment files into one tidy table with a row per reading.",
+                 "Outlined a 20 minute seminar talk in five parts, with the demo kept offline."]
+    told = {}
+    for number, (title, project, days, _) in enumerate(SESSIONS):
+        when = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        told[f"demo-session-{number + 1}"] = {"ts": when, "project": project, "title": title,
+                                               "summary": summaries[number % len(summaries)]}
+    (paths.data_dir / "digest.json").write_text(json.dumps({"sessions": told, "seen": {}, "last_run": time.time()}),
+                                                encoding="utf-8")
+    import hashlib
+    from .store import _read_text
+    a, b = (_read_text(paths.memory_dir / f"{name}.md") for name in ("field-season", "tide-pool-logger"))
+    key = hashlib.sha256((a + "\x00" + b).encode("utf-8")).hexdigest()[:24]
+    (paths.data_dir / "contradictions.json").write_text(json.dumps({"asked": {key: time.time()}, "found": [
+        {"key": key, "a": "field-season", "b": "tide-pool-logger",
+         "what": "Field season says hardware must be tested by late February; Tide pool logger plans its pressure test for March."}]}),
+        encoding="utf-8")
+    paths.replaced_dir.mkdir(parents=True, exist_ok=True)
+    earlier = (today - timedelta(days=30)).strftime("%Y%m%d")
+    (paths.replaced_dir / f"short-answers.{earlier}-090000-000000.md").write_text(
+        render("short-answers", "Keep replies short", "feedback", "Sam prefers short replies."), encoding="utf-8")
     return paths

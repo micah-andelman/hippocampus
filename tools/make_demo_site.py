@@ -42,7 +42,9 @@ SHIM = r"""/* Hosted demo: there is no Hippocampus server behind this page, so i
     const text = await (await real('/state.json')).text(), built = JSON.parse(text).built;
     const days = Math.max(0, Math.floor((Date.now() - new Date(built + 'T00:00:00').getTime()) / 864e5));
     const later = (iso) => { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + days); return d.toISOString().slice(0, 10); };
-    return JSON.parse(text.replace(/\b\d{4}-\d{2}-\d{2}\b/g, later));
+    const out = JSON.parse(text.replace(/\b\d{4}-\d{2}-\d{2}\b/g, later));
+    out.nightly_at = out.skills.last_scan = Date.now() / 1000 - 5 * 3600;      // as if the nightly read ran last night
+    return out;
   };
   window.fetch = async (input, init = {}) => {
     const url = new URL(typeof input === 'string' ? input : input.url, location.href);
@@ -86,10 +88,37 @@ SHIM = r"""/* Hosted demo: there is no Hippocampus server behind this page, so i
         state.skills.suggested = state.skills.patterns.filter((x) => x.status === 'open' && x.level === 'suggest').length;
         return json({ ok: true, demo: true });
       }
+      if (url.pathname === '/api/reviewed') {
+        const ask = JSON.parse(init.body || '{}'), m = state.memories.find((x) => x.name === ask.name);
+        if (!m) return json({ error: 'no memory by that name' }, 400);
+        m.stale = '';
+        state.review.stale = state.review.stale.filter((x) => x.name !== m.name);
+        return json({ ok: true, file: m.file, demo: true });
+      }
+      if (url.pathname === '/api/disagreement') {
+        const ask = JSON.parse(init.body || '{}');
+        state.review.disagreements = state.review.disagreements.filter((x) => x.key !== ask.key);
+        return json({ ok: true, demo: true });
+      }
+      if (url.pathname === '/api/settings') {
+        const ask = JSON.parse(init.body || '{}');
+        if ('inbox' in ask) state.inbox_on = !!ask.inbox;
+        return json({ ok: true, demo: true });
+      }
+      if (url.pathname === '/api/restore') {
+        const ask = JSON.parse(init.body || '{}'), m = state.memories.find((x) => x.name === ask.name);
+        const kept = (state.history[ask.name] || []), old = kept.find((v) => v.id === ask.version);
+        if (!m || !old) return json({ error: 'that earlier version was not found' }, 400);
+        const now = { id: 'now-' + Date.now(), when: new Date().toISOString().slice(0, 16).replace('T', ' '), description: m.description, body: m.body };
+        Object.assign(m, { description: old.description, body: old.body, mtime: Date.now() / 1000 });
+        state.history[ask.name] = [now, ...kept.filter((v) => v !== old)];
+        return json({ ok: true, file: m.file, demo: true });
+      }
       return json({ error: 'This is a read-only demo. Install Hippocampus to approve and reject memories.' }, 403);
     }
     if (url.pathname === '/api/state') return json(state);
     if (url.pathname === '/api/skills') return json(state.skills);
+    if (url.pathname === '/api/history') return json({ versions: state.history[url.searchParams.get('name')] || [] });
     if (url.pathname === '/api/search') {
       const terms = (url.searchParams.get('q') || '').toLowerCase().split(/\s+/).filter(Boolean);
       const has = (text) => terms.length > 0 && terms.every((t) => text.toLowerCase().includes(t));
@@ -115,7 +144,12 @@ def build(out: Path) -> Path:
                 state = json.loads(res.read())
             with urllib.request.urlopen(f"http://127.0.0.1:{server.server_address[1]}/api/skills") as res:
                 state["skills"] = json.loads(res.read())
-                state["skills"]["last_scan"] = 0           # a fixed build time would read as stale; the page shows "never"
+            state["history"] = {}                          # earlier versions, for the memories that have any
+            for memory in state["memories"]:
+                with urllib.request.urlopen(f"http://127.0.0.1:{server.server_address[1]}/api/history?name={memory['name']}") as res:
+                    versions = json.loads(res.read())["versions"]
+                if versions:
+                    state["history"][memory["name"]] = versions
         finally:
             server.shutdown()
             server.server_close()

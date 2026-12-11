@@ -940,14 +940,53 @@ function select(node) {
   text.ondblclick = () => editMemory(node);
   openPanel(
     el('h2', { textContent: m.title }), facts,
-    m.stale ? el('p', { className: 'warn', textContent: `May be out of date: ${m.stale}.` }) : null,
+    m.stale ? el('p', { className: 'warn' }, `May be out of date: ${m.stale}. `,
+      el('button', { className: 'link', textContent: 'It is still true', onclick: () => stillTrue(m.name, m.title) })) : null,
     m.indexed ? null : el('p', { className: 'warn', textContent: 'Not listed in MEMORY.md, so Claude never loads it.' }),
     text,
     ...related('Links to', out), ...related('Linked from', node.back),
     el('div', { className: 'actions' }, edit, open,
       el('button', { className: 'btn danger', textContent: 'Delete', title: 'Remove this memory for good (asks you to confirm first)',
         onclick: () => deleteMemory(node) }),
+      el('button', { className: 'btn quiet', textContent: 'Earlier versions', title: 'See what this memory said before, and put a version back',
+        onclick: () => showHistory(node) }),
       el('span', { className: 'facts', textContent: m.file })));
+}
+async function stillTrue(name, title) {
+  try {
+    await post('/api/reviewed', { name });
+    toast(`Marked ${title} as still true today`);
+    await load();
+    if (selected && byName.get(name)) select(byName.get(name));
+  } catch (err) { toast(err.message, true); }
+}
+/* What a memory said before each change, newest first, with what differs from now and a way to put one back. */
+async function showHistory(node) {
+  const m = node.m;
+  let versions = [];
+  try { versions = (await (await fetch('/api/history?name=' + encodeURIComponent(m.name))).json()).versions || []; }
+  catch (err) { return toast('Could not read the earlier versions', true); }
+  const back = el('button', { className: 'btn', textContent: 'Back to the memory', onclick: () => select(node) });
+  const parts = [el('h2', { textContent: `Earlier versions of ${m.title}` }),
+    el('p', { className: 'facts', textContent: versions.length ? `${plural(versions.length, 'version', 'versions')} kept. Lines marked − were removed since; lines marked + were added.`
+      : 'No earlier versions are kept. One is saved each time this memory is edited or replaced.' })];
+  for (const v of versions) {
+    const put = el('button', { className: 'btn', textContent: 'Put this version back' });
+    put.onclick = async () => {
+      put.disabled = true;
+      try {
+        await post('/api/restore', { name: m.name, version: v.id });
+        toast(`Put back the ${niceDate(v.when.slice(0, 10))} version. The one it replaced is kept too`);
+        await load();
+        if (byName.get(m.name)) select(byName.get(m.name));
+      } catch (err) { toast(err.message, true); put.disabled = false; }
+    };
+    parts.push(el('div', { className: 'version' },
+      el('div', { className: 'version-head' }, el('strong', { textContent: `Until ${niceDate(v.when.slice(0, 10))}, ${v.when.slice(11)}` }), put),
+      diffView(`${v.description}\n\n${v.body}`, `${m.description}\n\n${m.body}`)));
+  }
+  parts.push(el('div', { className: 'actions' }, back));
+  openPanel(...parts);
 }
 
 /* Delete a memory for good, in two steps: the panel first says exactly what will go, and only the second press
@@ -1084,6 +1123,58 @@ $('panel-close').onclick = closePanel;
 
 /* ---------- sheets ---------- */
 function sheet(...content) { $('sheet').replaceChildren(...content); }
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+function ago(seconds) {                                    // "5 minutes ago", from a time in seconds
+  if (!seconds) return 'never';
+  const gap = Math.max(0, Date.now() / 1000 - seconds);
+  if (gap < 90) return 'just now';
+  if (gap < 3600) return `${Math.round(gap / 60)} minutes ago`;
+  if (gap < 86400) return plural(Math.round(gap / 3600), 'hour', 'hours') + ' ago';
+  return plural(Math.round(gap / 86400), 'day', 'days') + ' ago';
+}
+/* the top of a page: its name, one line saying what it is, and any buttons on the right */
+function pageHead(title, note, ...actions) {
+  return el('header', { className: 'page-head' },
+    el('div', {}, el('h1', { textContent: title }), note ? el('p', { className: 'note', textContent: note }) : null),
+    actions.length ? el('div', { className: 'page-actions' }, ...actions) : null);
+}
+/* an on/off switch with its label and a line saying what it does */
+function switchRow(label, hint, on, change) {
+  const box = el('input', { type: 'checkbox', checked: !!on, className: 'switch' });
+  box.setAttribute('role', 'switch');
+  box.onchange = async () => {
+    box.disabled = true;
+    try { await change(box.checked); } catch (err) { box.checked = !box.checked; toast(err.message, true); }
+    box.disabled = false;
+  };
+  return el('label', { className: 'setting' }, el('span', { className: 'words' }, el('strong', { textContent: label }),
+    el('small', { textContent: hint })), box);
+}
+/* which lines differ between two texts: [{kind: 'same' | 'gone' | 'new', text}] */
+function diffLines(before, after) {
+  const A = before.split('\n'), B = after.split('\n'), n = A.length, m = B.length;
+  if (n * m > 250000) return [...A.map((text) => ({ kind: 'gone', text })), ...B.map((text) => ({ kind: 'new', text }))];
+  const L = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = A[i] === B[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  const out = [];
+  let i = 0, j = 0;
+  while (i < n && j < m) {
+    if (A[i] === B[j]) { out.push({ kind: 'same', text: A[i] }); i++; j++; }
+    else if (L[i + 1][j] >= L[i][j + 1]) out.push({ kind: 'gone', text: A[i++] });
+    else out.push({ kind: 'new', text: B[j++] });
+  }
+  while (i < n) out.push({ kind: 'gone', text: A[i++] });
+  while (j < m) out.push({ kind: 'new', text: B[j++] });
+  return out;
+}
+function diffView(before, after) {
+  const box = el('div', { className: 'diff' });
+  for (const line of diffLines(before.trim(), after.trim())) {
+    if (line.kind === 'same' && !line.text.trim()) continue;
+    box.append(el('div', { className: line.kind }, el('span', { className: 'sign', textContent: { same: '', gone: '−', new: '+' }[line.kind] }), line.text || ' '));
+  }
+  return box;
+}
 
 function renderList() {
   if (!nodes.length) return sheet(el('p', { className: 'empty', textContent: 'No memories yet. The Brain tab says how to get the first ones.' }));
@@ -1135,9 +1226,9 @@ async function post(path, body) {
 function showInbox() { return !!(data && (data.inbox_on || data.inbox.length)); }   // the approval step is opt-in
 function renderInbox() {
   const waiting = data.inbox.length;
-  const col = el('div', { className: 'col' }, el('h1', { textContent: 'Inbox' }),
-    el('p', { className: 'note', textContent: `${waiting ? (waiting === 1 ? 'One memory' : waiting + ' memories') + ' Claude has suggested.' : 'Memories Claude suggests wait here.'} Nothing is live until you approve it, and a rejected one is moved to holding, not deleted.` }));
-  if (!data.inbox.length) col.append(el('p', { className: 'empty', textContent: 'Nothing waiting. Say "capture this session" to Claude and its suggestions land here.' }));
+  const col = el('div', { className: 'col' }, pageHead('Inbox',
+    `${waiting ? (waiting === 1 ? 'One memory is' : waiting + ' memories are') + ' waiting.' : 'Memories that need your say wait here.'} Nothing is live until you approve it, and a rejected one is moved to holding, not deleted.`));
+  if (!data.inbox.length) col.append(el('p', { className: 'empty', textContent: 'Nothing waiting. Drafts from the nightly read, cloud saves that need a place, and (with "Ask me before saving" on) everything Claude saves land here.' }));
   for (const item of data.inbox) {
     const text = el('textarea', { value: item.raw, spellcheck: false });
     text.setAttribute('aria-label', `Text of ${item.name}`);
@@ -1168,9 +1259,13 @@ function renderInbox() {
       el('span', { className: 'chip', textContent: item.type || 'no type' }),
       el('span', { className: 'meta', textContent: `Suggested ${item.proposed ? niceDate(item.proposed.slice(0, 10)) : 'earlier'}` }));
     col.append(el('div', { className: 'card' }, head,
-      item.reason ? el('p', { className: 'why', textContent: `Why Claude suggested it: ${item.reason}` }) : null,
+      item.reason ? el('p', { className: 'why', textContent: `Why it is here: ${item.reason}` }) : null,
       item.replaces ? el('p', { className: 'replaces', textContent: `Approving replaces ${item.replaces}. The old version is kept in holding.` }) : null,
       preview,
+      item.current ? el('details', {}, el('summary', { textContent: 'See what would change' }),
+        diffView(`${item.current.description}\n\n${item.current.body}`, (() => {
+          const raw = item.raw.replace(/\r\n/g, '\n'), front = raw.match(/^---\n([\s\S]*?)\n---\n?/);
+          return `${item.description}\n\n${front ? raw.slice(front[0].length) : raw}`; })())) : null,
       el('details', {}, el('summary', { textContent: 'Edit the text before approving' }), text),
       el('div', { className: 'row' }, approve, reject, ...(places.length ? [el('span', { className: 'meta', textContent: 'File under' }), section] : []))));
   }
@@ -1355,17 +1450,16 @@ function renderInsights() {
   sheet(col);
 }
 function renderHealth() {
-  const r = data.review;
-  const col = el('div', { className: 'col' }, el('h1', { textContent: 'Health' }),
-    el('p', { className: 'note', textContent: !r.total ? 'No memories to check yet.'
-      : `${r.total === 1 ? 'One memory' : r.total + ' memories'} checked. Click one to read it, then fix it in Obsidian or ask Claude to update it.` }));
+  const r = data.review, s = data.sync || {};
+  const col = el('div', { className: 'col' }, pageHead('Health', !r.total ? 'No memories to check yet.'
+    : `${r.total === 1 ? 'One memory' : r.total + ' memories'} checked. Open one to read it, then edit it here or ask Claude to update it.`));
   let found = 0;
   const group = (title, why, serious, rows, render) => {
     if (!rows.length) return;
     found++;
     const ul = el('ul');
     for (const row of rows) ul.append(render(row));
-    col.append(el('div', { className: 'group' + (serious ? ' serious' : '') },
+    col.append(el('section', { className: 'group' + (serious ? ' serious' : '') },
       el('h2', {}, title, el('span', { className: 'n', textContent: String(rows.length) })),
       el('p', { className: 'why', textContent: why }), ul));
   };
@@ -1373,27 +1467,122 @@ function renderHealth() {
     const node = byName.get(name) || nodes.find((n) => n.m.file === name);
     return node ? el('button', { className: 'link', textContent: node.m.title, onclick: () => select(node) }) : el('span', { textContent: name });
   };
-  const load = r.index_load;
-  if (load) {                                              // how much of the index Claude Code actually reads
+  const act = (label, work, done) => {
+    const button = el('button', { className: 'btn small', textContent: label });
+    button.onclick = async () => {
+      button.disabled = true;
+      try { await work(); if (done) toast(done); await load(); } catch (err) { toast(err.message, true); button.disabled = false; }
+    };
+    return button;
+  };
+  const line = (...kids) => el('div', { className: 'line' }, ...kids);
+
+  if (s.on) {                                              // the cloud copy that claude.ai and Claude Duet read
+    const sync = el('button', { className: 'btn small', textContent: 'Sync now' });
+    sync.onclick = async () => {
+      sync.disabled = true; sync.textContent = 'Syncing';
+      try { const out = await post('/api/sync', {}); toast(out.lines.join('. ') || 'Synced', !out.ok); } catch (err) { toast(err.message, true); }
+      await load();
+    };
+    const wrong = (s.attention || []).length;
+    const box = el('section', { className: 'group cloud' + (wrong ? ' serious' : ' fine') },
+      el('h2', {}, 'Cloud copy', el('span', { className: 'n', textContent: wrong ? 'needs a look' : 'in step' }), el('span', { className: 'push' }), sync),
+      el('p', { className: 'why', textContent: `Claude Duet and claude.ai read a copy of your notes. ${s.pushed || 0} notes uploaded ${ago(s.pushed_at)}; cloud saves last brought down ${ago(s.pulled_at)}. Session transcripts never leave this computer.` }));
+    if (wrong) box.append(el('ul', {}, ...s.attention.map((text) => el('li', { textContent: text }))));
+    col.append(box);
+  }
+  const load_ = r.index_load;
+  if (load_) {                                             // how much of the index Claude Code actually reads
     const bar = (label, used, max, shown) => {
       const fill = el('span'); fill.style.width = `${Math.min(100, (used / max) * 100)}%`;
       return el('div', { className: 'meter' }, el('span', { className: 'what', textContent: label }),
         el('span', { className: 'track' }, fill), el('span', { className: 'amount', textContent: shown }));
     };
     const verdict = { ok: 'All of it fits.', near: 'It is close to the limit. Shorten the one-line hooks or merge entries before it is cut off.',
-      over: 'It is over the limit, so the end of it is never read. Shorten the one-line hooks or merge entries.' }[load.state];
-    col.append(el('div', { className: `load ${load.state}` }, el('h2', { textContent: 'How much of MEMORY.md Claude reads' }),
-      el('p', { className: 'why', textContent: `Claude Code loads the first ${load.max_lines} lines or ${load.max_bytes / 1000} KB of MEMORY.md when a session starts. ${verdict}` }),
-      bar('Lines', load.lines, load.max_lines, `${load.lines} of ${load.max_lines}`),
-      bar('Size', load.bytes, load.max_bytes, `${(load.bytes / 1000).toFixed(1)} of ${load.max_bytes / 1000} KB`)));
+      over: 'It is over the limit, so the end of it is never read. Shorten the one-line hooks or merge entries.' }[load_.state];
+    col.append(el('section', { className: `load ${load_.state}` }, el('h2', { textContent: 'How much of MEMORY.md Claude reads' }),
+      el('p', { className: 'why', textContent: `Claude Code loads the first ${load_.max_lines} lines or ${load_.max_bytes / 1000} KB of MEMORY.md when a session starts. ${verdict}` }),
+      bar('Lines', load_.lines, load_.max_lines, `${load_.lines} of ${load_.max_lines}`),
+      bar('Size', load_.bytes, load_.max_bytes, `${(load_.bytes / 1000).toFixed(1)} of ${load_.max_bytes / 1000} KB`)));
   }
+  group('Notes that disagree', 'Claude read these pairs and found they say different things. Fix the one that is wrong, or dismiss the pair if both are right.', true, r.disagreements || [],
+    (d) => el('li', {}, line(el('span', {}, memoryLink(d.a), ' and ', memoryLink(d.b)),
+      act('Both are right', () => post('/api/disagreement', { key: d.key }), 'Dismissed. It comes back only if one of the two notes changes')),
+      el('span', { className: 'sub', textContent: d.what })));
   group('Not listed in MEMORY.md', 'Claude only loads what the index lists, so these are never read.', true, r.not_in_index, (f) => el('li', {}, memoryLink(f)));
   group('MEMORY.md points to files that are gone', 'The index promises a memory that is not there.', true, r.index_points_to_missing, (f) => el('li', { textContent: f }));
   group('Links to memories that do not exist', 'A [[link]] in one memory names another that was renamed or never written.', true, r.broken_links, (f) => el('li', { textContent: f }));
-  group('May be out of date', 'These mention dates or plans that have probably passed.', false, r.stale, (s) => el('li', {}, memoryLink(s.name), el('span', { className: 'sub', textContent: `${s.age_days} ${s.age_days === 1 ? 'day' : 'days'} since its latest date. ${s.why[0].toUpperCase() + s.why.slice(1)}.` })));
+  group('May be out of date', 'These mention dates or plans that have probably passed. Update the ones that changed; mark the rest still true.', false, r.stale,
+    (o) => el('li', {}, line(memoryLink(o.name), act('Still true', () => post('/api/reviewed', { name: o.name }), 'Marked as still true today')),
+      el('span', { className: 'sub', textContent: `${plural(o.age_days, 'day', 'days')} since its latest date. ${o.why[0].toUpperCase() + o.why.slice(1)}.` })));
   group('Overlap', 'Two memories cover the same ground. Check that they agree, or merge them.', false, r.possible_overlaps, (o) => el('li', {}, memoryLink(o.a), ' and ', memoryLink(o.b)));
   group('No description', 'The description is what Claude sees when deciding whether a memory is relevant.', false, r.missing_description, (f) => el('li', {}, memoryLink(f)));
-  if (!found && r.total) col.append(el('p', { className: 'empty', textContent: 'Nothing to fix.' }));
+  if (!found && r.total) col.append(el('p', { className: 'empty good', textContent: 'Nothing to fix. Every memory is listed, linked and recently dated.' }));
+
+  // settings: the few choices there are, in one place
+  const set = (body, done) => async (on) => { await post('/api/settings', body(on)); toast(done(on)); await load(); };
+  const settings = el('section', { className: 'group settings' }, el('h2', {}, 'Settings'),
+    switchRow('Ask me before saving', 'On: memories Claude saves wait in the Inbox until you approve them. Off: they are saved straight away.',
+      data.inbox_on, set((on) => ({ inbox: on }), (on) => (on ? 'Memories Claude saves now wait in the Inbox' : 'Memories Claude saves now go straight in'))));
+  if (s.on) settings.append(switchRow('Share session summaries with cloud apps',
+    'On: a line or two on each recent Claude Code session is uploaded with your notes, so Claude Duet can say what was worked on. Off: only notes are uploaded.',
+    s.share_summaries, set((on) => ({ share_summaries: on }), (on) => (on ? 'Session summaries will be uploaded at the next sync' : 'Session summaries stay on this computer'))));
+  if (!data.demo) {
+    const path = el('input', { type: 'text', className: 'input', placeholder: 'Path to the export zip from claude.ai' });
+    path.setAttribute('aria-label', 'Path to the claude.ai export');
+    const go = el('button', { className: 'btn small', textContent: 'Import' });
+    go.onclick = async () => {
+      if (!path.value.trim()) return path.focus();
+      go.disabled = true; go.textContent = 'Importing';
+      try {
+        const out = await post('/api/import', { path: path.value });
+        toast(`${out.added} added, ${out.updated} updated, ${out.unchanged} unchanged. Search now finds them`);
+        await load();
+      } catch (err) { toast(err.message, true); go.disabled = false; go.textContent = 'Import'; }
+    };
+    settings.append(el('div', { className: 'setting stack' }, el('span', { className: 'words' }, el('strong', { textContent: 'claude.ai conversations' }),
+      el('small', { textContent: `${data.imported ? plural(data.imported, 'conversation', 'conversations') + ' imported.' : 'None imported yet.'} In claude.ai, open Settings, Privacy, Export data, then give the zip here. They are indexed on this computer only.` })),
+      el('div', { className: 'inline' }, path, go)));
+  }
+  settings.append(el('p', { className: 'why last', textContent: data.nightly_at
+    ? `Nightly read last ran ${ago(data.nightly_at)}: session summaries, draft memories and the check for notes that disagree.`
+    : 'Session summaries, draft memories and the check for notes that disagree come from the nightly read. Run "hippocampus nightly" to start it.' }));
+  col.append(settings);
+  sheet(col);
+}
+
+/* ---------- sessions: a line or two on what each recent session did ---------- */
+let sessionQuery = '';
+function renderSessions() {
+  const rows = data.summaries || [];
+  const col = el('div', { className: 'col sessions' }, pageHead('Sessions',
+    rows.length ? `What Claude worked on in the last 30 days, ${plural(rows.length, 'session', 'sessions')}. Written by the nightly read; click one to search inside it.`
+      : 'A line or two on what each recent session did.'));
+  if (!rows.length) {
+    col.append(el('p', { className: 'empty', textContent: 'No summaries yet. Run "hippocampus nightly" (or schedule it) and each finished session gets a short summary here.' }));
+    return sheet(col);
+  }
+  const find = el('input', { type: 'search', placeholder: 'Filter sessions', value: sessionQuery, className: 'input find' });
+  find.setAttribute('aria-label', 'Filter sessions');
+  const list = el('div');
+  const draw = () => {
+    const q = sessionQuery.trim().toLowerCase();
+    const shown = rows.filter((r) => !q || `${r.project} ${r.title} ${r.summary}`.toLowerCase().includes(q));
+    list.replaceChildren();
+    let day = '';
+    for (const r of shown) {
+      if (r.date !== day) { day = r.date; list.append(el('h2', { className: 'day', textContent: r.date ? niceDate(r.date) : 'Undated' })); }
+      const row = el('button', { className: 'session' },
+        el('span', { className: 'top' }, el('strong', { textContent: r.title || 'Untitled session' }), r.project ? el('span', { className: 'chip', textContent: r.project }) : null),
+        el('span', { className: 'sum', textContent: r.summary }));
+      row.onclick = () => { $('q').value = query = r.title || r.summary.split(' ').slice(0, 5).join(' '); $('q').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' })); };
+      list.append(row);
+    }
+    if (!shown.length) list.append(el('p', { className: 'empty', textContent: 'No session matches.' }));
+  };
+  find.addEventListener('input', () => { sessionQuery = find.value; draw(); });
+  col.append(find, list);
+  draw();
   sheet(col);
 }
 
@@ -1413,11 +1602,10 @@ async function copyText(text, done) {
   try { await navigator.clipboard.writeText(text); toast(done); } catch (err) { toast('Could not copy. Select the text and copy it instead', true); }
 }
 function renderSkills() {
-  const col = el('div', { className: 'col skills' }, el('h1', { textContent: 'Skills' }));
-  if (!skillData) { col.append(el('p', { className: 'empty', textContent: 'Loading…' })); sheet(col); return; }
+  if (!skillData) return sheet(el('div', { className: 'col skills' }, pageHead('Skills'), el('p', { className: 'empty', textContent: 'Loading…' })));
   const d = skillData;
-  const when = d.last_scan ? niceDate(new Date(d.last_scan * 1000).toISOString().slice(0, 10)) : 'never';
-  col.append(el('p', { className: 'note', textContent: `A request you make in ${d.notice} sessions shows up as a repeat; at ${d.suggest} it is suggested as a skill. Each session counts once. Sessions last sorted: ${when} (${d.seen} so far). Run hippocampus patterns scan to sort newer ones.` }));
+  const col = el('div', { className: 'col skills' }, pageHead('Skills',
+    `A request you make in ${d.notice} sessions shows up as a repeat; at ${d.suggest} it is suggested as a skill. Each session counts once. Sessions last sorted ${ago(d.last_scan)} (${d.seen} so far); the nightly read sorts newer ones.`));
   const setStatus = async (p, status, done) => {
     try { await post('/api/pattern', { id: p.id, status }); toast(done); await loadSkills(); } catch (err) { toast(err.message, true); }
   };
@@ -1453,7 +1641,7 @@ function renderSkills() {
   }
 
   col.append(el('h2', { className: 'part', textContent: `Your skills (${d.installed.length})` }));
-  const find = el('input', { type: 'search', placeholder: 'Search skills and plugins you could add', value: skillQuery, className: 'skill-find' });
+  const find = el('input', { type: 'search', placeholder: 'Search your skills and plugins you could add', value: skillQuery, className: 'skill-find' });
   find.setAttribute('aria-label', 'Search skills');
   const list = el('div');
   const draw = () => {
@@ -1475,11 +1663,11 @@ function renderSkills() {
       for (const a of extra.slice(0, 40)) t2.append(el('tr', {},
         el('td', {}, el('span', { className: 't', textContent: a.name }), el('span', { className: 'd', textContent: a.description })),
         el('td', { className: 'num' }, el('button', { className: 'link', textContent: 'Copy install command', title: a.install, onclick: () => copyText(a.install, `Copied ${a.install}. Paste it into Claude Code`) }))));
-      if (extra.length) more.append(t2); else more.append(el('p', { className: 'empty', textContent: 'No plugin in your marketplaces matches.' }));
+      if (extra.length) more.append(el('div', { className: 'skill-list' }, t2)); else more.append(el('p', { className: 'empty', textContent: 'No plugin in your marketplaces matches.' }));
     } else {
       more.append(el('p', { className: 'note', textContent: `Search to see which of the ${addable} plugins in your marketplaces could add a skill.` }));
     }
-    list.replaceChildren(mine.length ? table : el('p', { className: 'empty', textContent: 'None of your skills match.' }), more);
+    list.replaceChildren(mine.length ? el('div', { className: 'skill-list' }, table) : el('p', { className: 'empty', textContent: 'None of your skills match.' }), more);
   };
   find.addEventListener('input', () => { skillQuery = find.value; draw(); });
   col.append(find, list);
@@ -1514,7 +1702,7 @@ function setView(name) {
   const onStage = STAGE_VIEWS.includes(name);
   $('sheet').hidden = onStage;
   $('sheet').classList.toggle('beside-legend', name === 'list');
-  $('legend').hidden = name === 'inbox' || name === 'health' || name === 'timeline' || name === 'insights' || name === 'skills';
+  $('legend').hidden = name !== 'brain' && name !== 'list';
   $('hint').textContent = HINTS[name] || '';
   canvas.style.pointerEvents = onStage ? 'auto' : 'none';
   hover = null;
@@ -1529,6 +1717,7 @@ function setView(name) {
   if (name === 'health') renderHealth();
   if (name === 'insights') renderInsights();
   if (name === 'skills') { renderSkills(); loadSkills(); }
+  if (name === 'sessions') renderSessions();
   if (changed) $('sheet').scrollTop = 0;                   // a page opens at its top, not where the last one was left
   renderLegend();
 }
@@ -1545,7 +1734,8 @@ $('q').addEventListener('keydown', async (e) => {
     parts.push(el('h3', { className: 'sub', textContent: found.sessions.length ? 'Past sessions' : 'No past sessions mention this' }));
     for (const hit of found.sessions) {
       parts.push(el('div', { className: 'hit' },
-        el('div', { className: 'when', textContent: `${hit.ts ? niceDate(hit.ts.slice(0, 10)) : 'Undated'}, ${hit.role === 'user' ? 'you' : 'Claude'}${hit.title ? ', in "' + hit.title + '"' : ''}` }),
+        el('div', { className: 'when', textContent: `${hit.ts ? niceDate(hit.ts.slice(0, 10)) : 'Undated'}, ${hit.role === 'user' ? 'you' : 'Claude'}${hit.title ? ', in "' + hit.title + '"' : ''}${hit.project === 'claude.ai' ? ' (claude.ai)' : ''}` }),
+        hit.summary ? el('div', { className: 'about', textContent: hit.summary }) : null,
         el('div', { className: 'snip' }, ...hit.snippet.replace(/\s+/g, ' ').split(/\x02([^\x03]*)\x03/)       // the matched words arrive marked
           .map((part, i) => (i % 2 ? el('mark', { textContent: part }) : part)))));
     }
@@ -1563,7 +1753,7 @@ document.addEventListener('keydown', (e) => {
   if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key === '/') { e.preventDefault(); $('q').focus(); }
   if (e.key === 'n') { e.preventDefault(); newMemory(); }
-  const quick = { 1: 'brain', 2: 'timeline', 3: 'list', 4: 'insights' }[e.key];
+  const quick = { 1: 'brain', 2: 'timeline', 3: 'list', 4: 'insights', 5: 'sessions' }[e.key];
   if (quick) setView(quick);
 });
 
@@ -1600,7 +1790,8 @@ async function load() {
   build();
   renderFolders();
   $('demo').hidden = !data.demo;
-  const r = data.review, issues = r.stale.length + r.not_in_index.length + r.index_points_to_missing.length + r.broken_links.length;
+  const r = data.review, issues = r.stale.length + r.not_in_index.length + r.index_points_to_missing.length + r.broken_links.length
+    + (r.disagreements || []).length + ((data.sync || {}).attention || []).length;
   $('tab-inbox').replaceChildren('Inbox', data.inbox.length ? el('span', { className: 'n', textContent: String(data.inbox.length) }) : '');
   $('tab-inbox').hidden = !showInbox();
   if (view === 'inbox' && !showInbox()) setView('brain');
@@ -1640,6 +1831,7 @@ function setViewQuiet() {
   if (view === 'inbox') renderInbox();
   if (view === 'health') renderHealth();
   if (view === 'insights') renderInsights();
+  if (view === 'sessions') renderSessions();
   renderLegend();
   $('hint').textContent = HINTS[view] || '';
 }

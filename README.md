@@ -156,10 +156,16 @@ link drawn as an arc, and the most connected and longest memories.
 
 ![The insights page](docs/insights.jpg)
 
-**Inbox (optional).** Memories go straight into the folder. If you would rather
-approve each one first, `hippocampus inbox on` makes them wait here, shown the
-way they will read once saved. Edit, approve or reject them; a rejected one is
-moved to a holding folder, never deleted.
+**Sessions.** A line or two on what each session of the last 30 days did,
+newest first, written by the nightly read (see below). Click one to search
+inside it. Search results show the same line under each session they find.
+
+**Inbox.** Memories Claude saves go straight into the folder. Three things wait
+here for your say instead: drafts from the nightly read, cloud saves that need a
+place (remote mode), and, if you turn on **Ask me before saving** in Health,
+everything Claude saves. Each is shown the way it will read once saved; one that
+would replace a memory shows what would change, line by line. Edit, approve or
+reject them; a rejected one is moved to a holding folder, never deleted.
 
 ![The inbox](docs/inbox.jpg)
 
@@ -170,15 +176,22 @@ them are your **repeat requests**: kinds of task you keep asking Claude for.
 One you have asked for in 3 sessions shows as a repeat; at 5 it is suggested as
 a skill, with a button that copies a ready request for `/skill-creator` and your
 own example prompts. Mark it made or not useful and it stops being suggested.
-Repeats are found by `hippocampus patterns scan` (see below); nothing is sorted
-until you run it.
+Repeats are found by the nightly read (see below); nothing is sorted until you
+run it.
 
 **Health.** How much of `MEMORY.md` Claude actually loads, and the memories
-that look out of date, overlap, or are never read.
+that look out of date, disagree with each other, overlap, or are never read.
+A memory that only looks old gets a **Still true** button, which records that
+you checked it today. The settings live at the bottom: the approval step,
+importing your claude.ai conversations, and (in remote mode) the cloud copy's
+state and whether session summaries are shared with it.
+
+**Earlier versions.** Every edit or replacement keeps the old version. Open a
+memory and press **Earlier versions** to see what changed and put one back.
 
 ![The health report](docs/health.jpg)
 
-Keys: `1` to `4` switch between Brain, Timeline, List and Insights, `/` jumps to search, `Esc` closes the panel.
+Keys: `1` to `5` switch between Brain, Timeline, List, Insights and Sessions, `/` jumps to search, `Esc` closes the panel.
 Press Enter in the search box to search past sessions too.
 
 ## Your data
@@ -190,8 +203,9 @@ can be deleted freely, because it is rebuilt from files Claude Code already
 keeps; the list and the holding folders are only there.
 
 - Nothing is sent anywhere. The only network traffic is the page talking to the app on your own machine.
-- **Optional, off unless you run it: `hippocampus patterns scan`.** It finds repeat requests by giving the prompts you typed in finished sessions (up to 8 per session, never Claude's replies) to your own `claude` command, run headless with no tools and without saving a session, so it goes where your Claude Code chats already go and counts toward your plan's usage. Results stay in `~/.hippocampus/patterns.json`. Schedule it yourself if you want it nightly; Hippocampus never runs it on its own.
-- **Optional, off unless you set it up: remote mode for Claude Duet and claude.ai.** Those two run in the cloud, so they can't reach the app on your computer. If you want them to share your memories, [remote mode](remote/README.md) copies your memory notes (never session transcripts) to a server on your own Cloudflare account. Skip it and nothing above changes.
+- **Optional, off unless you run it: `hippocampus nightly`.** The nightly read does four things with your own `claude` command, run headless with no tools and without saving a session, so the text goes where your Claude Code chats already go and counts toward your plan's usage. It sorts finished sessions into repeat requests (from the prompts you typed, up to 8 per session); writes a one or two sentence summary of each session from the last 14 days (from your prompts and the opening of Claude's last reply); drafts memories for things you said that a later session would need, which always wait in the Inbox and must quote your own words; and checks pairs of notes on the same subject for ones that disagree. Results stay in `~/.hippocampus`. Schedule it yourself if you want it nightly; Hippocampus never runs it on its own. `hippocampus patterns scan` still runs the first part alone.
+- **Your claude.ai conversations, if you import them.** claude.ai (which Claude Duet shares) can export your data: Settings, Privacy, Export data. `hippocampus import <the zip>` (or the box in Health) reads only the conversations from it and indexes them on this computer, so search finds what was said there too. Nothing is uploaded. Import a newer export any time to add what is new.
+- **Optional, off unless you set it up: remote mode for Claude Duet and claude.ai.** Those two run in the cloud, so they can't reach the app on your computer. If you want them to share your memories, [remote mode](remote/README.md) copies your memory notes (never session transcripts) to a server on your own Cloudflare account. A note that looks as if it holds a password, key or token is held back and listed in Health. Session summaries go up only if you turn that on. Skip it and nothing above changes.
 - The index holds the text of your past sessions, like the transcripts Claude Code already stores. Type `/hippoignore` in a chat to keep that chat out, or use `hippocampus exclude` to keep a whole project out.
 - Hippocampus deletes a memory file only when you ask it to: open the memory, press Delete, check what will go, then confirm. That removes the file, its line in `MEMORY.md` and its old copies in holding, for good. Rejected and replaced ones are otherwise moved, not removed. Claude's tools cannot delete.
 

@@ -24,6 +24,8 @@ packages, unlike the rest of Hippocampus, because it runs on Cloudflare, not on 
 | `memory_search` | Keyword search over your notes |
 | `memory_read` | One note in full |
 | `memory_save` | Save a new or replacement note (or queue it, if the approval inbox is on) |
+| `memory_review` | The health check from your computer: notes that look out of date or disagree |
+| `recent_work` | Short summaries of your recent Claude Code sessions, only if you share them |
 
 ## Set up
 
@@ -47,13 +49,26 @@ Then tell the sync script where your memory namespace is, in `~/.hippocampus/rem
 `exclude` lists note names to keep off the server (they are left out of the overview too).
 
 ```sh
-python remote/sync.py          # bring cloud saves down, then upload your notes
+python remote/sync.py          # bring cloud saves down, then upload your notes (same as: hippocampus sync)
 python remote/sync.py push     # upload only
 python remote/sync.py pull     # bring cloud saves down only
 ```
 
-Run it on a schedule (Task Scheduler, cron, launchd) so the cloud copy stays fresh; hourly is plenty. It uses
-your own `wrangler` login, so there is no extra token to manage.
+Run it on a schedule (Task Scheduler, cron, launchd) so cloud saves come down; every 15 minutes is fine, because
+nothing is uploaded when nothing changed. A save made through Hippocampus on your computer uploads within seconds
+by itself (`"push_on_save": false` in `remote.json` turns that off). It uses your own `wrangler` login, so there
+is no extra token to manage.
+
+What the sync will not do quietly:
+
+- **Lose a cloud save.** One with no section it can go under, or one for a note you also changed on your computer
+  since the last upload, waits in the Hippocampus Inbox for you. Your computer's version is never written over.
+- **Upload a secret.** A note that looks as if it holds a password, key or token is held back and named in the
+  app's Health page. If the check is wrong, add the note's name to `"allow"` in `remote.json`.
+- **Succeed over a problem.** It exits with 1 when something needs your attention, and Health shows what.
+
+Session summaries (a line or two on each recent Claude Code session, from `hippocampus nightly`) are uploaded
+only if you turn on "Share session summaries with cloud apps" in Health, or run `hippocampus share-summaries on`.
 
 ## Connect Claude
 
