@@ -57,8 +57,12 @@ your own `wrangler` login, so there is no extra token to manage.
 
 ## Connect Claude
 
-In Claude: Settings, Connectors, Add custom connector, and give it `https://<your hostname>/mcp`. Claude opens
-your sign-in page; enter the passphrase and press Allow.
+In claude.ai: Settings, Connectors, Add custom connector, and give it `https://<your hostname>/mcp`. Claude opens
+your sign-in page; enter the passphrase and press Allow. Claude Duet uses the connectors on your claude.ai
+account, so connecting once covers both.
+
+To check it works, ask Claude something only your memories know, then tell it to remember something new. With
+the inbox off, the note is there for Claude straight away and lands in your memory folder at the next sync.
 
 ## Security notes
 
