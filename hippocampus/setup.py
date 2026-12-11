@@ -8,12 +8,14 @@ import socket
 import sqlite3
 import subprocess
 import sys
+import dataclasses
 import time
 import urllib.request
 from pathlib import Path
 
 from . import index, review, store
-from .config import Paths, claude_dir, discover_memory_dirs, setting_memory_dir
+from .config import (Paths, claude_dir, discover_memory_dirs, own_memory_dir, set_own_memory_dir,
+                     setting_memory_dir, standalone_memory_dir)
 from .store import is_plain_file
 
 PORT = 8377
@@ -418,7 +420,7 @@ def install_ignore_command(target: Path | None = None) -> str:
 
 
 def setup(paths: Paths, yes: bool = False, out=print, asker: Asker | None = None, runner=subprocess.run,
-          clients: str | set | None = None) -> int:
+          clients: str | set | None = None, chosen: bool = False) -> int:
     ask = asker or Asker(yes)
     try:                                         # a mistyped --for is caught before anything changes
         picked = parse_targets(clients) if isinstance(clients, str) else set(clients) if clients else None
@@ -431,8 +433,22 @@ def setup(paths: Paths, yes: bool = False, out=print, asker: Asker | None = None
     out("1. Your memory folder")
     folders = discover_memory_dirs(paths.projects_dir)
     count = len(store.list_memories(paths))
-    if setting_memory_dir():
+    if setting_memory_dir() or own_memory_dir(paths.data_dir) or chosen:
+        if chosen and not setting_memory_dir() and not shutil.which("claude"):
+            set_own_memory_dir(paths.memory_dir, paths.data_dir)   # so the tools find it without the flag
         out(f"   One shared folder for every project: {paths.memory_dir} ({count} memories).")
+    elif not folders and not shutil.which("claude"):
+        # No Claude Code, so nothing will make a memory folder for these notes: make a plain one and remember it
+        folder = standalone_memory_dir()
+        folder.mkdir(parents=True, exist_ok=True)
+        if not (folder / "MEMORY.md").exists():
+            (folder / "MEMORY.md").write_text("# Memory index\n", encoding="utf-8")
+        set_own_memory_dir(folder, paths.data_dir)
+        paths = dataclasses.replace(paths, memory_dir=folder)
+        count = len(store.list_memories(paths))
+        out(f"   Claude Code is not installed, so your memories live in a plain folder: {folder}")
+        out("   Claude saves notes there from the Claude desktop app (or ChatGPT), and you can open and edit")
+        out("   them like any text file. To use another folder: hippocampus --memory-dir <folder> setup")
     elif folders:
         out(f"   Claude Code keeps one memory folder per project. Found {len(folders)}; the most recent is")
         out(f"   {paths.memory_dir} ({count} memories). The app has a picker for the others, and the")
@@ -592,7 +608,7 @@ def checks(paths: Paths, runner=subprocess.run) -> list[tuple[str, str, str, str
         add("ok", "Memory folder", f"{paths.memory_dir} ({count} memories)")
     else:
         add("warn", "Memory folder", f"{paths.memory_dir} does not exist yet",
-            "Nothing to fix: Claude Code creates it when it first saves a memory. Try `hippocampus demo` meanwhile.")
+            "Run `hippocampus setup`, which makes one if Claude Code will not. Try `hippocampus demo` meanwhile.")
     load = review.index_load(paths)
     if count and not store.read_index(paths):
         add("warn", "MEMORY.md", "missing or unreadable, so Claude loads none of these memories",

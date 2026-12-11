@@ -10,7 +10,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from hippocampus import index, setup  # noqa: E402
+from hippocampus import config, index, setup  # noqa: E402
 from test_hippocampus import Base  # noqa: E402
 
 
@@ -311,6 +311,31 @@ class DesktopTests(SetupBase):
     def test_unknown_app_name_is_a_clear_message(self):
         self.assertEqual(self.run_setup(clients="claude,gemini"), 2)
         self.assertIn("unknown app 'gemini'", self.text())
+
+    def test_without_claude_code_memories_get_a_plain_folder_the_tools_find(self):
+        self.config()
+        home = Path(self.tmp.name) / "plain" / "memory"
+        no_claude = lambda name: None if name in ("claude", "codex") else f"/fake/bin/{name}"
+        with mock.patch.object(setup.shutil, "which", no_claude), \
+                mock.patch.object(setup, "standalone_memory_dir", lambda: home), \
+                mock.patch.dict(os.environ, {"HIPPOCAMPUS_DATA_DIR": str(self.paths.data_dir)}):
+            os.environ.pop("HIPPOCAMPUS_MEMORY_DIR", None)
+            self.assertEqual(self.run_setup(clients="desktop"), 0)
+            self.assertTrue((home / "MEMORY.md").is_file())
+            self.assertIn("Claude Code is not installed", self.text())
+            self.assertEqual(config.own_memory_dir(self.paths.data_dir), home)
+            # the server the desktop app starts, from whatever folder, uses it
+            self.assertEqual(config.load_paths(cwd=Path(self.tmp.name)).memory_dir, home)
+            self.lines.clear()
+            self.paths = config.load_paths()                 # a second run, as the command loads it, keeps it
+            self.run_setup(clients="desktop")
+            self.assertIn(f"One shared folder for every project: {home}", self.text())
+
+    def test_with_claude_code_the_folder_is_left_to_it(self):
+        self.config()
+        self.run_setup(clients="desktop")
+        self.assertIsNone(config.own_memory_dir(self.paths.data_dir))
+        self.assertNotIn("Claude Code is not installed", self.text())
 
     def test_finds_the_store_app_folder_on_windows(self):
         local = Path(self.tmp.name) / "local"

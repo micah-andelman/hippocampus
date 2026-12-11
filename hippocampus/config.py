@@ -8,10 +8,13 @@ The memory folder is chosen in this order:
     1. an explicit path (command line)
     2. the HIPPOCAMPUS_MEMORY_DIR environment variable
     3. `autoMemoryDirectory` in ~/.claude/settings.json
-    4. the memory folder of the project in the current directory (used by the MCP server).
+    4. `memory_dir` in Hippocampus's own settings (~/.hippocampus/settings.json). Setup writes it for
+       people without Claude Code (the Claude desktop app, ChatGPT), so their notes live in a plain
+       folder, ~/Hippocampus/memory, instead of one named after wherever the app started the server.
+    5. the memory folder of the project in the current directory (used by the MCP server).
        Claude Code keys this by the git repository, so every folder inside a repository shares one.
        A project with no memories yet gets its own empty folder, never another project's.
-    5. the most recently changed memory folder on this machine (the app and the command line)
+    6. the most recently changed memory folder on this machine (the app and the command line)
 """
 import json
 import os
@@ -116,6 +119,39 @@ def setting_memory_dir() -> Path | None:
         return None
 
 
+def data_dir() -> Path:
+    return Path(os.environ.get("HIPPOCAMPUS_DATA_DIR") or Path.home() / ".hippocampus")
+
+
+def standalone_memory_dir() -> Path:
+    """Where setup puts the memory folder when Claude Code is not installed."""
+    return Path.home() / "Hippocampus" / "memory"
+
+
+def own_memory_dir(data: Path | None = None) -> Path | None:
+    """The memory folder chosen in Hippocampus's own settings, if any."""
+    try:
+        settings = json.loads(((data or data_dir()) / "settings.json").read_text(encoding="utf-8"))
+        value = settings.get("memory_dir")
+        return Path(value).expanduser() if isinstance(value, str) and value else None
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def set_own_memory_dir(folder: Path, data: Path | None = None) -> None:
+    """Remember `folder` as the memory folder, keeping every other setting."""
+    file = (data or data_dir()) / "settings.json"
+    try:
+        settings = json.loads(file.read_text(encoding="utf-8"))
+        if not isinstance(settings, dict):
+            settings = {}
+    except (OSError, ValueError):
+        settings = {}
+    settings["memory_dir"] = str(folder)
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
+
+
 def _has_memories(folder: Path) -> bool:
     try:
         return folder.is_dir() and any(folder.glob("*.md"))
@@ -134,9 +170,9 @@ def discover_memory_dirs(projects_dir: Path | None = None) -> list[Path]:
     """Every memory folder on this machine that holds at least one file, most recently changed first."""
     projects_dir = projects_dir or claude_dir() / "projects"
     found = []
-    shared = setting_memory_dir()
-    if shared and _has_memories(shared):
-        found.append(shared)
+    for shared in (setting_memory_dir(), own_memory_dir()):
+        if shared and _has_memories(shared):
+            found.append(shared)
     if projects_dir.is_dir():
         folders = [p / "memory" for p in projects_dir.iterdir() if _has_memories(p / "memory")]
         found += sorted(folders, key=_latest_change, reverse=True)
@@ -151,11 +187,12 @@ def discover_memory_dirs(projects_dir: Path | None = None) -> list[Path]:
 
 def load_paths(memory_dir: Path | str | None = None, cwd: Path | None = None) -> Paths:
     projects_dir = Path(os.environ.get("HIPPOCAMPUS_PROJECTS_DIR") or claude_dir() / "projects")
-    data_dir = Path(os.environ.get("HIPPOCAMPUS_DATA_DIR") or Path.home() / ".hippocampus")
-    chosen = memory_dir or os.environ.get("HIPPOCAMPUS_MEMORY_DIR") or setting_memory_dir()
+    data = data_dir()
+    chosen = (memory_dir or os.environ.get("HIPPOCAMPUS_MEMORY_DIR") or setting_memory_dir()
+              or own_memory_dir(data))
     if not chosen and cwd is not None:
         chosen = project_memory_dir(projects_dir, cwd)   # Claude Code creates it on first save
     if not chosen:
         found = discover_memory_dirs(projects_dir)
         chosen = found[0] if found else projects_dir / encode_project(Path.cwd()) / "memory"
-    return Paths(memory_dir=Path(chosen).expanduser(), projects_dir=projects_dir, data_dir=data_dir)
+    return Paths(memory_dir=Path(chosen).expanduser(), projects_dir=projects_dir, data_dir=data)

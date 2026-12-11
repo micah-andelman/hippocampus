@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Without Claude Code** (the Claude desktop app or ChatGPT only), setup now makes a plain memory folder, `~/Hippocampus/memory`, and remembers it in Hippocampus's own settings, so the tools find it whichever folder the app starts them in. Before, notes went to a hidden folder under `~/.claude/projects` named after wherever the app happened to start the server. `hippocampus --memory-dir <folder> setup` picks another folder and is remembered the same way. Claude Code users see no change.
+
 ## 0.3.0
 
 - **A cloud save is never dropped.** In remote mode, a note saved from claude.ai or Claude Duet with no section it could go under used to be skipped at every sync, for ever, while the sync reported success. It now waits in the Inbox for you to place it. So does a cloud save of a note you also changed on your computer since the last sync: neither version is written over, and the Inbox shows the difference. `hippocampus sync` (the old `remote/sync.py` still works) exits with 1 when anything needs a look, and the app's Health page shows the cloud copy's state with a **Sync now** button.

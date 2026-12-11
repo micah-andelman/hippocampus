@@ -15,7 +15,7 @@ printed underneath. This page explains each one.
 |---|---|
 | **Python** | You need 3.10 or newer. Install it from python.org. |
 | **Search engine** | This Python was built without SQLite full-text search. The python.org builds include it. |
-| **Memory folder** | It does not exist yet. Claude Code creates it the first time it saves a memory; nothing to fix. |
+| **Memory folder** | It does not exist yet. Claude Code creates it the first time it saves a memory. Without Claude Code, run `hippocampus setup`, which makes `~/Hippocampus/memory`. |
 | **MEMORY.md** | Missing: Claude loads no memories; ask Claude to rebuild it from the files. Too long: shorten the one-line hooks or merge entries. |
 | **Claude Code** | The `claude` command was not found. The app still works; the search tools need it. |
 | **Search tools** | Not connected, connected to a copy that has moved, or the server will not start. Run `hippocampus setup`; doctor prints the exact command for each case. |

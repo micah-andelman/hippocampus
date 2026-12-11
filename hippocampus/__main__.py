@@ -1,5 +1,6 @@
 """Command line: hippocampus <setup|doctor|ui|demo|serve|index|search|review|inbox|where|exclude|include|forget|patterns|skills|sync|import|nightly|share-summaries>"""
 import argparse
+import os
 import sys
 import tempfile
 from pathlib import Path
@@ -94,7 +95,8 @@ def _run(args, paths) -> int:
 
     if args.command == "setup":
         from .setup import setup
-        return setup(paths, yes=args.yes, clients=args.clients)
+        return setup(paths, yes=args.yes, clients=args.clients,
+                     chosen=bool(args.memory_dir or os.environ.get("HIPPOCAMPUS_MEMORY_DIR")))
     if args.command == "doctor":
         from .setup import doctor
         return doctor(paths)
