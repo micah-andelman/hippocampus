@@ -857,10 +857,13 @@ canvas.addEventListener('dblclick', () => { cam.tZoom = cam.tStretch = 1; cam.tP
 
 /* ---------- memory text: a small, safe subset of markdown ---------- */
 function inline(text, into) {
-  for (const part of text.split(/(\*\*[^*]+\*\*|`[^`]+`|\[\[[^\]]+\]\])/)) {
+  for (const part of text.split(/(\*\*[^*]+\*\*|`[^`]+`|\[\[[^\]]+\]\]|(?<![\w*])\*[^*\s][^*]*?\*(?![\w*])|https?:\/\/[^\s<>"')\]]*[^\s<>"')\].,;:!?])/)) {
     if (!part) continue;
     if (part.startsWith('**')) into.append(el('strong', { textContent: part.slice(2, -2) }));
     else if (part.startsWith('`')) into.append(el('code', { textContent: part.slice(1, -1) }));
+    else if (/^https?:\/\//.test(part)) into.append(el('a', { className: 'web', href: part, target: '_blank', rel: 'noopener noreferrer',
+      textContent: part.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '') }));
+    else if (part.startsWith('*')) into.append(el('em', { textContent: part.slice(1, -1) }));
     else if (part.startsWith('[[')) {
       const name = part.slice(2, -2).split('|')[0].trim(), target = byName.get(name);
       if (target) into.append(el('button', { className: 'link', textContent: target.m.title, onclick: () => select(target) }));
@@ -869,16 +872,41 @@ function inline(text, into) {
   }
   return into;
 }
+/* A paragraph that opens with a bold label ("**Why:** ...") reads as its own block: the label above, the text under it.
+   Several labels run together in one paragraph are split, so Why and How to apply never hide inside a wall of text. */
+const LABEL = /^\*\*([^*\n]{1,40}?):\*\*:?\s*/;
+function paragraphs(text) {
+  return text.split(/(?<=^|[.!?)\]"'`]\s)(?=\*\*[^*\n]{1,40}:\*\*)/).map((t) => t.trim()).filter(Boolean);
+}
 function prose(body) {
   const box = el('div', { className: 'prose' });
   let list = null, para = [];
-  const flush = () => { if (para.length) { box.append(inline(para.join(' '), el('p'))); para = []; } };
+  const flush = () => {
+    for (const text of paragraphs(para.join(' '))) {
+      const label = text.match(LABEL), rest = label ? text.slice(label[0].length) : text;
+      const alone = text.match(/^\*\*([^*]+)\*\*:?$/);                    // a bold line by itself is a heading
+      if (alone) box.append(el('h3', { textContent: alone[1].replace(/:$/, '') }));
+      else if (label && rest) box.append(el('div', { className: 'labelled' }, el('span', { className: 'label', textContent: label[1] }), inline(rest, el('p'))));
+      else box.append(inline(text, el('p')));
+    }
+    para = [];
+  };
   for (const raw of body.split('\n')) {
-    const line = raw.trimEnd();
-    if (/^\s*[-*] /.test(line)) { flush(); if (!list) { list = el('ul'); box.append(list); } list.append(inline(line.replace(/^\s*[-*] /, ''), el('li'))); continue; }
+    const line = raw.trimEnd(), item = line.match(/^(\s*)([-*]|\d+[.)]) (.*)$/);
+    if (item) {
+      flush();
+      const kind = /\d/.test(item[2]) ? 'ol' : 'ul';
+      if (!list || list.tagName.toLowerCase() !== kind) { list = el(kind); box.append(list); }
+      const li = inline(item[3], el('li'));
+      if (item[1].length >= 2) li.className = 'deeper';
+      list.append(li);
+      continue;
+    }
+    if (list && /^\s{2,}\S/.test(line) && list.lastChild) { inline(' ' + line.trim(), list.lastChild); continue; }   // an item carried onto the next line
     list = null;
     if (!line.trim()) { flush(); continue; }
     if (/^#+ /.test(line)) { flush(); box.append(el('h3', { textContent: line.replace(/^#+ /, '') })); continue; }
+    if (/^(-{3,}|\*{3,})$/.test(line.trim())) { flush(); box.append(el('hr')); continue; }
     para.push(line.trim());
   }
   flush();
@@ -916,9 +944,10 @@ function related(title, list) {
   const ul = el('ul', { className: 'rel' });
   for (const node of list) {
     const dot = el('span', { className: 'dot' }); dot.style.background = node.color;
-    ul.append(el('li', {}, dot, el('button', { className: 'link', textContent: node.m.title, onclick: () => select(node) })));
+    ul.append(el('li', {}, el('button', { className: 'rel-row', onclick: () => select(node) }, dot,
+      el('span', { className: 'rel-title', textContent: node.m.title }), el('span', { className: 'rel-sec', textContent: node.m.section || '' }))));
   }
-  return [el('h3', { className: 'sub', textContent: title }), ul];
+  return [el('section', { className: 'rel-block' }, el('h3', { className: 'sub' }, title, el('span', { className: 'n', textContent: list.length })), ul)];
 }
 function select(node) {
   if (editing && editing.changed() && !confirmLeave()) return;
@@ -926,31 +955,32 @@ function select(node) {
   if (node !== selected) { ripple = { p: { ...node.targets.brain }, at: performance.now() }; bringToFront(node); }
   selected = node; coreOpen = false;
   const m = node.m, dot = el('span', { className: 'dot' }); dot.style.background = node.color;
-  const facts = el('p', { className: 'facts' },
-    el('span', { className: 'sec' }, dot, m.section || 'Not in the index'),
-    el('span', { textContent: m.type || 'no type' }),
-    el('span', { textContent: `Last dated ${niceDate(m.newest)}` }));
+  const facts = el('p', { className: 'chips' },
+    el('span', { className: 'chip sec' }, dot, m.section || 'Not in the index'),
+    m.type ? el('span', { className: 'chip', textContent: m.type }) : null,
+    el('span', { className: 'when', textContent: `Last dated ${niceDate(m.newest)}` }));
   const out = node.m.links.map((name) => byName.get(name)).filter(Boolean);
   const edit = el('button', { className: 'btn go', textContent: 'Edit', title: 'Edit this memory here (or double-click the text)',
     onclick: () => editMemory(node) });
   const open = el('a', { className: 'btn', textContent: 'Open in Obsidian',
     href: `obsidian://open?vault=${encodeURIComponent(data.vault)}&file=${encodeURIComponent(m.stem)}` });
-  const text = el('div', { className: 'editable', title: 'Double-click to edit' },
-    m.description ? el('p', { className: 'lede', textContent: m.description }) : null, prose(m.body));
+  const text = el('div', { className: 'editable', title: 'Double-click to edit' }, prose(m.body));
   text.ondblclick = () => editMemory(node);
   openPanel(
-    el('h2', { textContent: m.title }), facts,
+    el('header', { className: 'note-head' }, facts, el('h2', { textContent: m.title }),
+      m.description ? el('p', { className: 'lede', textContent: m.description }) : null),
     m.stale ? el('p', { className: 'warn' }, `May be out of date: ${m.stale}. `,
       el('button', { className: 'link', textContent: 'It is still true', onclick: () => stillTrue(m.name, m.title) })) : null,
     m.indexed ? null : el('p', { className: 'warn', textContent: 'Not listed in MEMORY.md, so Claude never loads it.' }),
     text,
     ...related('Links to', out), ...related('Linked from', node.back),
-    el('div', { className: 'actions' }, edit, open,
-      el('button', { className: 'btn danger', textContent: 'Delete', title: 'Remove this memory for good (asks you to confirm first)',
-        onclick: () => deleteMemory(node) }),
-      el('button', { className: 'btn quiet', textContent: 'Earlier versions', title: 'See what this memory said before, and put a version back',
+    el('p', { className: 'file', textContent: m.file }),
+    el('div', { className: 'actions pinned' }, edit, open,
+      el('span', { className: 'spacer' }),
+      el('button', { className: 'btn quiet', textContent: 'History', title: 'Earlier versions: see what this memory said before, and put one back',
         onclick: () => showHistory(node) }),
-      el('span', { className: 'facts', textContent: m.file })));
+      el('button', { className: 'btn quiet danger', textContent: 'Delete', title: 'Remove this memory for good (asks you to confirm first)',
+        onclick: () => deleteMemory(node) })));
 }
 async function stillTrue(name, title) {
   try {

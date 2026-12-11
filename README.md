@@ -187,7 +187,7 @@ importing your claude.ai conversations, and (in remote mode) the cloud copy's
 state and whether session summaries are shared with it.
 
 **Earlier versions.** Every edit or replacement keeps the old version. Open a
-memory and press **Earlier versions** to see what changed and put one back.
+memory and press **History** to see what changed and put one back.
 
 ![The health report](docs/health.jpg)
 

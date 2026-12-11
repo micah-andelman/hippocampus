@@ -8,7 +8,8 @@
 - **`hippocampus nightly`**: the nightly read. Besides repeat requests it writes a short summary of each recent session, drafts memories for things you said that are worth keeping (always to the Inbox, each quoting your own words; a draft you reject is not suggested again), and finds notes that disagree. Summaries are shared with the cloud copy only if you turn that on.
 - **Sessions** tab: what each session of the last 30 days did, searchable.
 - **`hippocampus import`**: your claude.ai conversations, from its data export, become searchable on this computer. Nothing is uploaded.
-- **Earlier versions**: see what a memory said before each change and put a version back.
+- **Earlier versions**: press History on a memory to see what it said before each change and put a version back.
+- An opened memory is easier to read: its section and kind as tags above the title, `**Why:**` and `**How to apply:**` (or any bold label that opens a paragraph) set out as their own blocks, linked memories as rows you can click, and the buttons pinned to the bottom. Numbered lists, indented items, italics and web addresses are shown properly.
 - **Still true**: one press records that a memory flagged as possibly out of date was checked today.
 - The Inbox shows, line by line, what approving a replacement would change.
 - Health has the settings in one place: ask before saving, sharing session summaries, importing conversations.
