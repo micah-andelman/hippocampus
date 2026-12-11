@@ -16,8 +16,9 @@ stores, what it protects against, and what it does not.
 Nothing is sent anywhere. There is no telemetry, no update check and no network
 code beyond the app's page talking to the app on `127.0.0.1`.
 
-The optional remote ([`remote/README.md`](remote/README.md)) is the exception, and only if you set it up:
-it copies your memory notes (never transcripts, never the index) to a Cloudflare Worker on your own account.
+**Optional remote mode (off unless you set it up).** It exists only so Claude Duet and claude.ai, which run
+in the cloud, can use your memories ([`remote/README.md`](remote/README.md)). If you choose it, it copies your
+memory notes (never transcripts, never the index) to a Cloudflare Worker on your own account.
 Access to it needs your passphrase and comes only through Claude sites you list; failed passphrases are
 limited, and everything it returns is marked as stored text, not instructions.
 

@@ -1,7 +1,10 @@
-# Hippocampus remote
+# Hippocampus remote mode (optional)
 
-Your memories, available to Claude in the cloud (claude.ai, Claude Duet, the Claude mobile apps) as a custom
-connector, while your laptop stays the master copy.
+**Only for Claude Duet and claude.ai.** Claude Code and the Claude desktop app already use Hippocampus on your
+computer and need none of this. Duet and claude.ai run in the cloud and can't reach your computer, so remote
+mode gives them a copy of your memory notes as a custom connector, while your computer stays the master copy.
+
+It is off unless you set it up. If you don't, Hippocampus sends nothing anywhere.
 
 - **Memories only.** Session transcripts never leave your computer.
 - **Same rules as on your laptop.** Cloud Claude can read, search and save notes. Saves go straight into memory
