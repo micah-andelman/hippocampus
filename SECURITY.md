@@ -16,6 +16,11 @@ stores, what it protects against, and what it does not.
 Nothing is sent anywhere. There is no telemetry, no update check and no network
 code beyond the app's page talking to the app on `127.0.0.1`.
 
+The optional remote ([`remote/README.md`](remote/README.md)) is the exception, and only if you set it up:
+it copies your memory notes (never transcripts, never the index) to a Cloudflare Worker on your own account.
+Access to it needs your passphrase and comes only through Claude sites you list; failed passphrases are
+limited, and everything it returns is marked as stored text, not instructions.
+
 The index is as sensitive as the transcripts Claude Code already keeps: anyone
 who can read your home folder can read both. If you paste secrets into
 sessions, they are in both. `hippocampus exclude <project>` and

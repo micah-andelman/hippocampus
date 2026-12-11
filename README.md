@@ -180,6 +180,7 @@ can be deleted freely, because it is rebuilt from files Claude Code already
 keeps; the list and the holding folders are only there.
 
 - Nothing is sent anywhere. The only network traffic is the page talking to the app on your own machine.
+  The one exception is the optional [remote](remote/README.md), which you set up yourself: it puts your memory notes (never session transcripts) on your own Cloudflare account so Claude on the web, the Claude apps and Claude Duet can use them too.
 - The index holds the text of your past sessions, like the transcripts Claude Code already stores. Type `/hippoignore` in a chat to keep that chat out, or use `hippocampus exclude` to keep a whole project out.
 - Hippocampus deletes a memory file only when you ask it to: open the memory, press Delete, check what will go, then confirm. That removes the file, its line in `MEMORY.md` and its old copies in holding, for good. Rejected and replaced ones are otherwise moved, not removed. Claude's tools cannot delete.
 
@@ -195,6 +196,7 @@ text from old sessions is kept from acting as instructions.
 | [troubleshooting](docs/troubleshooting.md) | what `doctor` reports and how to fix it |
 | [security](SECURITY.md) | what is stored, what is protected, how to report a problem |
 | [contributing](CONTRIBUTING.md) | running the tests and the rules for changes |
+| [remote](remote/README.md) | optional: your memories in claude.ai and Claude Duet, from your own Cloudflare account |
 | [changelog](CHANGELOG.md) | what changed in each release |
 
 ## Credits
