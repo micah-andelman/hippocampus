@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 
 from .config import Paths, encode_project
-from .store import list_memories
+from .store import is_plain_file, list_memories
 
 SCHEMA = "4"          # bump to rebuild every index; the index only holds what the files already say
 
@@ -289,9 +289,23 @@ def _index_session(db, path: Path) -> int:
     return rows
 
 
+def imported_dir(paths: Paths) -> Path:
+    """Conversations brought in from elsewhere (`hippocampus import`), kept in the transcript format."""
+    return paths.data_dir / "imported"
+
+
+def session_files(paths: Paths) -> list[Path]:
+    """Every transcript: Claude Code's own, then imported conversations."""
+    files = sorted(paths.projects_dir.glob("*/*.jsonl")) if paths.projects_dir.is_dir() else []
+    extra = imported_dir(paths)
+    if extra.is_dir() and not extra.is_symlink():
+        files += sorted(p for p in extra.glob("*/*.jsonl") if is_plain_file(p))
+    return files
+
+
 def refresh_sessions(paths: Paths, db, progress=None) -> dict:
     """Index new or changed transcripts. The first run reads everything; later runs are incremental."""
-    files = sorted(paths.projects_dir.glob("*/*.jsonl")) if paths.projects_dir.is_dir() else []
+    files = session_files(paths)
     exclusions = load_exclusions(paths)
     done = rows = 0
     for path in files:
@@ -319,7 +333,7 @@ def refresh_sessions(paths: Paths, db, progress=None) -> dict:
             except OSError:
                 db.rollback()
     # a transcript that was deleted must not stay searchable, and that holds when the whole folder is gone too
-    here, current = str(paths.projects_dir), {str(p) for p in files}
+    here, current = (str(paths.projects_dir), str(imported_dir(paths))), {str(p) for p in files}
     for (path,) in db.execute("SELECT path FROM files WHERE ref NOT LIKE 'memory:%'").fetchall():
         if path not in current and path.startswith(here):
             _forget(db, path)

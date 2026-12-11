@@ -20,7 +20,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import index, patterns, review, search, skills, store
+from . import cloud, digest, imports, index, patterns, review, search, skills, store
 from .config import Paths, claude_dir, discover_memory_dirs
 
 STATIC = {
@@ -80,6 +80,16 @@ def memory_cards(paths: Paths, report: dict) -> tuple[list[dict], list[str]]:
         used = {c["section"] for c in cards}
         sections = [label for _, label in TYPE_GROUPS if label in used]
     return cards, sections
+
+
+def sync_state(paths: Paths, demo: bool = False) -> dict:
+    """Remote mode, for the page: whether it is set up, what the last sync did and what needs a look."""
+    if demo or not cloud.configured(paths):
+        return {"on": False, "share_summaries": False}
+    last = cloud.status(paths)
+    return {"on": True, "share_summaries": digest.sharing(paths), "pulled_at": last.get("pulled_at", 0),
+            "pushed_at": last.get("pushed_at", 0), "pushed": last.get("pushed", 0),
+            "held_back": last.get("held_back", []), "attention": cloud.needs_attention(last)}
 
 
 def folder_label(folder: Path, projects_dir: Path) -> str:
@@ -152,6 +162,9 @@ def make_handler(holder: dict, seen: dict | None = None):
             if url.path == "/api/state":
                 inbox = [{k: item[k] for k in ("name", "description", "type", "reason", "proposed", "raw", "replaces")}
                          for item in store.list_inbox(paths)]
+                for item in inbox:                   # what it would replace, so the page can show the two side by side
+                    old = store.find_memory(paths, item["name"]) if item["replaces"] else None
+                    item["current"] = {"description": old["description"], "body": old["body"]} if old else None
                 report = review.review(paths)
                 cards, groups = memory_cards(paths, report)
                 folders = [{"dir": str(f), "label": folder_label(f, paths.projects_dir)} for f in self._folders(paths)]
@@ -161,7 +174,16 @@ def make_handler(holder: dict, seen: dict | None = None):
                 return self._send(200, {
                     "inbox": inbox, "inbox_on": store.inbox_on(paths), "sections": groups, "index_sections": store.index_sections(paths),
                     "review": report, "memories": cards, "memory_dir": shown_dir,
-                    "vault": paths.memory_dir.name, "folders": folders, "demo": bool(holder.get("demo"))})
+                    "vault": paths.memory_dir.name, "folders": folders, "demo": bool(holder.get("demo")),
+                    "sync": sync_state(paths, bool(holder.get("demo"))),
+                    "summaries": digest.recent(paths, 30)[:60], "nightly_at": digest.load(paths).get("last_run", 0),
+                    "imported": imports.count(paths)})
+            if url.path == "/api/history":
+                name = parse_qs(url.query).get("name", [""])[0][:200]
+                try:
+                    return self._send(200, {"versions": store.history(paths, name)})
+                except (FileNotFoundError, ValueError) as exc:
+                    return self._send(404, {"error": str(exc)})
             if url.path == "/api/skills":
                 state = patterns.load(paths)
                 home = paths.projects_dir.parent if holder.get("demo") else claude_dir()
@@ -181,6 +203,9 @@ def make_handler(holder: dict, seen: dict | None = None):
                     index.refresh_memories(paths, db)
                     # the page shows matched words in colour, so they are marked with characters no text contains
                     found = search.search(db, query, "all", 10, vault=str(paths.memory_dir), marks=("\x02", "\x03"))
+                    told = digest.load(paths)["sessions"]
+                    for hit in found["sessions"]:
+                        hit["summary"] = told.get(hit["ref"], {}).get("summary", "")
                     for hit in found["memories"]:
                         hit["name"] = search.memory_name(hit["ref"])
                     return self._send(200, found)
@@ -192,6 +217,11 @@ def make_handler(holder: dict, seen: dict | None = None):
             if not self._local() or self.headers.get("X-Hippocampus") != "1":
                 return self._send(403, {"error": "forbidden"})
             paths: Paths = holder["paths"]
+            demo = bool(holder.get("demo"))
+
+            def changed():                           # remote mode only: the cloud apps see a change in seconds
+                if not demo:
+                    cloud.request_push(paths)
             try:
                 length = int(self.headers.get("Content-Length") or 0)
                 if length > 200_000:
@@ -199,14 +229,17 @@ def make_handler(holder: dict, seen: dict | None = None):
                 data = json.loads(self.rfile.read(length) or b"{}")
                 if self.path == "/api/approve":
                     target = store.approve(paths, data["name"], data.get("section", ""), data.get("text"))
+                    changed()
                     return self._send(200, {"ok": True, "file": target.name})
                 if self.path == "/api/edit":
                     target = store.edit(paths, data["name"], data.get("description", ""), data.get("body", ""),
                                         data.get("title"), data.get("mtime"))
+                    changed()
                     return self._send(200, {"ok": True, "file": target.name})
                 if self.path == "/api/create":
                     target = store.create(paths, data.get("title", ""), data.get("description", ""),
                                           data.get("type", ""), data.get("body", ""), data.get("section", ""))
+                    changed()
                     return self._send(200, {"ok": True, "file": target.name, "name": target.stem})
                 if self.path == "/api/delete-check":
                     # step one of two: say what would go, and hand back a token that the second step must return
@@ -229,10 +262,44 @@ def make_handler(holder: dict, seen: dict | None = None):
                         index.refresh_memories(paths, db)          # drop it from search too
                     finally:
                         db.close()
+                    changed()
                     return self._send(200, {"ok": True, **done})
                 if self.path == "/api/reject":
                     target = store.reject(paths, data["name"])
                     return self._send(200, {"ok": True, "moved_to": str(target)})
+                if self.path == "/api/reviewed":
+                    target = store.mark_reviewed(paths, data["name"])
+                    changed()
+                    return self._send(200, {"ok": True, "file": target.name})
+                if self.path == "/api/restore":
+                    target = store.restore(paths, data["name"], str(data.get("version", "")))
+                    changed()
+                    return self._send(200, {"ok": True, "file": target.name})
+                if self.path == "/api/disagreement":
+                    ok = review.dismiss_disagreement(paths, str(data.get("key", "")))
+                    return self._send(200 if ok else 404, {"ok": ok} if ok else {"error": "Not found"})
+                if self.path == "/api/settings":
+                    if "inbox" in data:
+                        store.set_inbox(paths, bool(data["inbox"]))
+                    if "share_summaries" in data:
+                        digest.set_sharing(paths, bool(data["share_summaries"]))
+                    changed()                        # both settings travel with the upload
+                    return self._send(200, {"ok": True})
+                if self.path == "/api/sync":
+                    if demo:
+                        raise ValueError("the demo has no cloud copy to sync with")
+                    code, lines = cloud.sync(paths)
+                    return self._send(200, {"ok": code == 0, "lines": lines})
+                if self.path == "/api/import":
+                    if demo:
+                        raise ValueError("the demo cannot import; run Hippocampus on your own folder")
+                    got = imports.run(paths, str(data.get("path", "")).strip().strip('"'))
+                    db = index.connect(paths)
+                    try:
+                        index.refresh_sessions(paths, db)
+                    finally:
+                        db.close()
+                    return self._send(200, {"ok": True, **got})
                 if self.path == "/api/pattern":
                     ok = patterns.set_status(paths, str(data.get("id", "")), str(data.get("status", "")))
                     return self._send(200 if ok else 404, {"ok": ok} if ok else {"error": "No such repeat"})
@@ -344,6 +411,33 @@ def prepare_profile(profile: Path) -> None:
     _json_file(profile / "Local State", lambda state: state.setdefault("background_mode", {}).update({"enabled": False}))
 
 
+# what the browser downloads into the window's profile for features the app never uses
+_BROWSER_EXTRAS = ("optimization_guide_model_store", "component_crx_cache", "WasmTtsEngine", "OnDeviceHeadSuggestModel",
+                   "GrShaderCache", "ShaderCache", "GraphiteDawnCache", "Default/Cache", "Default/Code Cache",
+                   "Default/GPUCache", "Default/Download Service", "Default/Service Worker/CacheStorage")
+
+
+def trim_profile(profile: Path) -> int:
+    """Clear the caches and downloaded extras in the app window's own browser profile (never a memory, never
+    anything of the user's). Returns how many folders were cleared. Called before the window opens."""
+    cleared = 0
+    try:
+        root = profile.resolve()
+    except OSError:
+        return 0
+    if profile.is_symlink() or not profile.is_dir() or profile.name != "window":
+        return 0
+    for name in _BROWSER_EXTRAS:
+        folder = profile / name
+        try:
+            if folder.is_dir() and not folder.is_symlink() and root in folder.resolve().parents:
+                shutil.rmtree(folder, ignore_errors=True)
+                cleared += 1
+        except OSError:
+            continue
+    return cleared
+
+
 def focus_window() -> bool:
     """Windows only: if the app's window is already open (minimized too), bring it to the front. True if it was."""
     if sys.platform != "win32":
@@ -374,12 +468,15 @@ def show(url: str, data_dir: Path, tab: bool = False) -> None:
     if exe and focus_window():
         return
     if exe:
+        trim_profile(data_dir / "window")
         prepare_profile(data_dir / "window")
         try:
             # on Windows it must not start maximized: a maximized window cannot be placed (see fit_window)
             size = ["--window-position=0,0", "--window-size=1280,800"] if sys.platform == "win32" else ["--start-maximized"]
             subprocess.Popen([exe, f"--app={url}?app", f"--user-data-dir={data_dir / 'window'}", *size,
                               "--no-first-run", "--no-default-browser-check", "--disable-session-crashed-bubble",
+                              "--disable-component-update", "--disable-background-networking",
+                              "--disable-features=OptimizationGuideModelDownloading,OptimizationHints,Translate",
                               "--hide-crash-restore-bubble"],
                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             return

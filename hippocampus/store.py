@@ -78,6 +78,7 @@ def parse_memory(path: Path) -> dict:
         "type": meta.get("type", ""),
         "modified": meta.get("modified", ""),
         "proposed": meta.get("proposed", ""),
+        "reviewed": meta.get("reviewed", ""),
         "reason": meta.get("reason", ""),
         "body": body,
         "raw": raw,
@@ -407,6 +408,83 @@ def reject(paths: Paths, name: str) -> Path:
         raise FileNotFoundError(f"nothing queued under '{slug}'")
     target = _holding_path(paths.rejected_dir, slug)
     shutil.move(str(source), str(target))
+    return target
+
+
+# ---------- still true, and earlier versions ----------
+
+def mark_reviewed(paths: Paths, name: str, today: date | None = None) -> Path:
+    """Record that the user looked at a memory today and it is still true (`reviewed:` in its frontmatter), so
+    the health check stops calling it stale. Nothing else in the file changes."""
+    mem = find_memory(paths, name)
+    if mem is None:
+        raise FileNotFoundError(f"no memory called '{name}'")
+    target = mem["path"]
+    if not is_plain_file(target):
+        raise ValueError(f"'{target.name}' is a link; refusing to write through it")
+    line = f'  reviewed: "{(today or date.today()).isoformat()}"'
+    raw = mem["raw"]
+    end = raw.find("\n---", 3) if raw.startswith("---") else -1
+    if end == -1:
+        text = f"---\nname: {target.stem}\nmetadata:\n{line}\n---\n\n{raw.lstrip()}"
+    else:
+        head = raw[3:end].split("\n")
+        for i, old in enumerate(head):
+            if re.match(r"\s*reviewed\s*:", old):
+                head[i] = line
+                break
+        else:
+            at = next((i + 1 for i, old in enumerate(head) if re.match(r"\s+type\s*:", old)), None)
+            if at is None:
+                at = next((i + 1 for i, old in enumerate(head) if re.match(r"metadata\s*:", old)), None)
+            if at is None:
+                head += ["metadata:", line]
+            else:
+                head.insert(at, line)
+        text = "---" + "\n".join(head) + raw[end:]
+    _write_text(target, text)
+    return target
+
+
+def history(paths: Paths, name: str) -> list[dict]:
+    """Earlier versions of a memory kept in the holding folder, newest first: [{id, when, description, body}]."""
+    mem = find_memory(paths, name)
+    if mem is None:
+        raise FileNotFoundError(f"no memory called '{name}'")
+    pattern = re.compile(rf"{re.escape(mem['path'].stem)}\.(\d{{8}})-(\d{{6}})-\d{{6}}(?:-\d+)?\.md", re.IGNORECASE)
+    out = []
+    folder = paths.replaced_dir
+    if folder.is_dir() and not folder.is_symlink():
+        for p in folder.iterdir():
+            m = pattern.fullmatch(p.name)
+            if not m or not is_plain_file(p):
+                continue
+            old = parse_memory(p)
+            if old["raw"] == mem["raw"]:
+                continue
+            d, t = m.group(1), m.group(2)
+            out.append({"id": p.name, "when": f"{d[:4]}-{d[4:6]}-{d[6:]} {t[:2]}:{t[2:4]}",
+                        "description": old["description"], "body": old["body"]})
+    return sorted(out, key=lambda v: v["id"], reverse=True)
+
+
+def restore(paths: Paths, name: str, version: str) -> Path:
+    """Put an earlier version back. The version it replaces is kept in holding, so this can be undone too."""
+    mem = find_memory(paths, name)
+    if mem is None:
+        raise FileNotFoundError(f"no memory called '{name}'")
+    if not any(v["id"] == version for v in history(paths, name)):
+        raise ValueError("that earlier version was not found")
+    target = mem["path"]
+    if not is_plain_file(target):
+        raise ValueError(f"'{target.name}' is a link; refusing to write through it")
+    text = _read_text(paths.replaced_dir / version)
+    shutil.copy2(str(target), str(_holding_path(paths.replaced_dir, target.stem)))
+    _write_text(target, text)
+    placed = index_map(paths).get(target.name)
+    description = _split(text)[0].get("description", "")
+    if placed and description:
+        add_index_line(paths, placed["section"], placed["title"], target.name, description)
     return target
 
 

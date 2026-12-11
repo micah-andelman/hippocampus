@@ -65,6 +65,13 @@ def search(db, query: str, scope: str = "all", limit: int = 8, project: str = ""
             extra = _run(db, _match(words, " OR "), kind, fetch,
                          project if kind == "session" else "", since if kind == "session" else "", only, marks)
             hits += [h for h in extra if (h["ref"], h["idx"]) not in seen]
+        if len(hits) < limit:            # still short: words that only start the same ("deploy" finds "deployment")
+            starts = " OR ".join(f'"{w}"*' for w in words if len(w) >= 4)
+            if starts:
+                seen = {(h["ref"], h["idx"]) for h in hits}
+                extra = _run(db, starts, kind, fetch, project if kind == "session" else "",
+                             since if kind == "session" else "", only, marks)
+                hits += [h for h in extra if (h["ref"], h["idx"]) not in seen]
         if kind == "session":            # don't let one long session fill the whole list
             counts, spread, shown = {}, [], set()
             for hit in hits:
@@ -97,6 +104,23 @@ def session_excerpt(db, session_id: str, around: int = 0, window: int = 6) -> li
     return list(merged.values())
 
 
+def add_related(results: dict, memories: list[dict], most: int = 4) -> dict:
+    """Give each memory hit the notes it links to and the notes that link to it (`[[name]]`), so a search that
+    lands on one note also points at its neighbours. `memories` is store.list_memories()."""
+    by_stem = {m["path"].stem: m for m in memories}
+    names = {m["name"]: m["path"].stem for m in memories} | {stem: stem for stem in by_stem}
+    found = {memory_name(h["ref"]) for h in results["memories"]}
+    for hit in results["memories"]:
+        stem = memory_name(hit["ref"])
+        me = by_stem.get(stem)
+        if not me:
+            continue
+        out = [names[l] for l in me["links"] if l in names]
+        out += [m["path"].stem for m in memories if m is not me and (me["name"] in m["links"] or stem in m["links"])]
+        hit["related"] = [n for n in dict.fromkeys(out) if n != stem and n not in found][:most]
+    return results
+
+
 def memory_name(ref: str) -> str:
     """'memory:<folder>:<file stem>' -> '<file stem>'"""
     return ref.rsplit(":", 1)[-1]
@@ -111,6 +135,8 @@ def format_results(results: dict, query: str) -> str:
             changed = f", file changed {hit['ts']}" if hit.get("ts") else ""
             lines.append(f"{n}. {name} [{hit.get('role') or 'memory'}{changed}]")
             lines.append(f"   {(hit.get('snippet') or '').strip()}")
+            if hit.get("related"):
+                lines.append(f"   linked notes: {', '.join(hit['related'])}")
     if results["sessions"]:
         if lines:
             lines.append("")

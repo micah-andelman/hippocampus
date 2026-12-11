@@ -1,4 +1,4 @@
-"""Command line: hippocampus <setup|doctor|ui|demo|serve|index|search|review|inbox|where|exclude|include|forget|patterns|skills>"""
+"""Command line: hippocampus <setup|doctor|ui|demo|serve|index|search|review|inbox|where|exclude|include|forget|patterns|skills|sync|import|nightly|share-summaries>"""
 import argparse
 import sys
 import tempfile
@@ -52,6 +52,18 @@ def main(argv=None) -> int:
     p_pat.add_argument("id", nargs="?", help="the kind's id, for made, dismiss and reopen")
     p_pat.add_argument("--limit", type=int, help="scan at most this many sessions")
     p_pat.add_argument("--model", default="sonnet", help="Claude model used to sort sessions (default: sonnet)")
+    p_sync = sub.add_parser("sync", help="remote mode only: bring cloud saves down and upload your notes")
+    p_sync.add_argument("what", nargs="?", default="both", choices=("both", "push", "pull"))
+    p_sync.add_argument("--soon", action="store_true", help=argparse.SUPPRESS)
+    p_sync.add_argument("--force", action="store_true", help="upload even when nothing has changed")
+    p_import = sub.add_parser("import", help="add your claude.ai conversations (from its data export) to the search index")
+    p_import.add_argument("export", help="the export zip, or the conversations.json inside it")
+    p_night = sub.add_parser("nightly", help="the nightly read with Claude: repeat requests, session summaries, "
+                                             "draft memories, notes that disagree")
+    p_night.add_argument("--limit", type=int, help="read at most this many sessions")
+    p_night.add_argument("--model", default="sonnet", help="Claude model to use (default: sonnet)")
+    p_share = sub.add_parser("share-summaries", help="remote mode only: upload session summaries with your notes (off by default)")
+    p_share.add_argument("switch", nargs="?", choices=("on", "off"))
     p_skills = sub.add_parser("skills", help="list every skill Claude Code can use here")
     p_skills.add_argument("query", nargs="*", help="only skills whose name or description contains this")
     args = parser.parse_args(argv)
@@ -105,8 +117,8 @@ def _run(args, paths) -> int:
         db = index.connect(paths)
         index.refresh_memories(paths, db)
         query = " ".join(args.query)
-        print(search.format_results(
-            search.search(db, query, args.scope, args.limit, vault=str(paths.memory_dir)), query))
+        found = search.search(db, query, args.scope, args.limit, vault=str(paths.memory_dir))
+        print(search.format_results(search.add_related(found, store.list_memories(paths)), query))
     elif args.command == "review":
         print(review.format_review(review.review(paths)))
     elif args.command == "inbox":
@@ -172,6 +184,53 @@ def _run(args, paths) -> int:
             mark = {"suggest": "SKILL?", "notice": "repeat", "seen": "      "}[row["level"]] if row["status"] == "open" else "      "
             note = "" if row["status"] == "open" else f" [{row['status']}]"
             print(f"{mark} {row['count']:>3}x  {row['id']:<5} {row['name']}{note}")
+    elif args.command == "sync":
+        from . import cloud
+        if args.soon:
+            return cloud.push_soon(paths)
+        code, lines = cloud.sync(paths, args.what, force=args.force)
+        print("\n".join(lines))
+        return code
+    elif args.command == "import":
+        from . import imports
+        try:
+            got = imports.run(paths, args.export)
+        except imports.ImportError_ as exc:
+            print(f"hippocampus: {exc}", file=sys.stderr)
+            return 1
+        print(f"{got['found']} conversations in the export: {got['added']} added, {got['updated']} updated, "
+              f"{got['unchanged']} unchanged, {got['empty']} empty.")
+        db = index.connect(paths)
+        result = index.refresh_sessions(paths, db)
+        db.close()
+        print(f"Indexed {result['files_indexed']} conversation(s). They stay on this computer; search finds them "
+              f"under the project '{imports.LABEL}'.")
+    elif args.command == "nightly":
+        from . import digest, patterns
+        runner = lambda prompt: patterns.claude_runner(prompt, model=args.model)     # noqa: E731
+        failures = []
+        result = patterns.scan(paths, runner=runner, limit=args.limit)
+        print(f"Repeat requests: sorted {result['sessions']} session(s), {result['new_kinds']} new kind(s), "
+              f"{result['suggested']} suggested as skills.")
+        failures += result["failures"]
+        read = digest.run(paths, runner=runner, limit=args.limit)
+        print(f"Summaries: read {read['sessions']} session(s). Draft memories queued in the inbox: "
+              f"{', '.join(read['drafts']) or 'none'}.")
+        failures += read["failures"]
+        try:
+            pairs = digest.check_disagreements(paths, runner=runner)
+            print(f"Notes that disagree: checked {pairs['checked']} pair(s), found {pairs['found']}.")
+        except (patterns.ScanError, OSError) as exc:
+            failures.append(str(exc)[:200])
+        for failure in failures:
+            print(f"  left for next time: {failure}", file=sys.stderr)
+        return 0
+    elif args.command == "share-summaries":
+        from . import digest
+        if args.switch:
+            digest.set_sharing(paths, args.switch == "on")
+        print("Session summaries are uploaded with your notes at each sync." if digest.sharing(paths)
+              else "Session summaries stay on this computer.")
     elif args.command == "skills":
         from . import skills
         from .config import claude_dir

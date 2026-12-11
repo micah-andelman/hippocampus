@@ -148,11 +148,9 @@ def _prompts(path: Path) -> tuple[list[str], str] | None:
 def pending(paths: Paths, state: dict, now: float | None = None) -> list[Path]:
     """Finished transcripts that have not been sorted yet."""
     now = time.time() if now is None else now
-    if not paths.projects_dir.is_dir():
-        return []
     exclusions = index.load_exclusions(paths)
     out = []
-    for path in sorted(paths.projects_dir.glob("*/*.jsonl"), key=lambda p: p.stat().st_mtime):
+    for path in sorted(index.session_files(paths), key=lambda p: p.stat().st_mtime):
         try:
             if path.stem in state["seen"] or index.is_excluded(path, exclusions):
                 continue

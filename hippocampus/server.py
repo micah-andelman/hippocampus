@@ -133,6 +133,7 @@ class Tools:
                                         max(1, min(25, int(args.get("limit", 8)))),
                                         str(args.get("project", "")), str(args.get("since", "")),
                                         str(self.paths.memory_dir))
+                search.add_related(results, store.list_memories(self.paths))
                 text = STORED + search.format_results(results, query)
                 if index.last_session_refresh(db) == 0:
                     text += "\n\n(Past sessions are still being indexed for the first time; search again in a minute.)"
@@ -169,6 +170,8 @@ class Tools:
                 return (f"Queued as {path.name}: the user has the approval inbox turned on, so it waits there "
                         f"({waiting} waiting) until they approve it in the Hippocampus app.")
             path = store.save(self.paths, *fields, section=str(args.get("section", "")))
+            from . import cloud
+            cloud.request_push(self.paths)               # remote mode only: the cloud apps see it in seconds
             return f"Saved {path.name} and its line in MEMORY.md."
         if name == "memory_review":
             return review.format_review(review.review(self.paths))
