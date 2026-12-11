@@ -8,7 +8,7 @@
  * - Sign-in is OAuth (for the Claude client) gated by the owner's passphrase (Worker secret OWNER_PASSPHRASE)
  *   and an allow-list of redirect hosts, so a stranger can neither connect nor register their own app.
  */
-import OAuthProvider, { AuthorizationError, CimdFetchError } from "@cloudflare/workers-oauth-provider";
+import OAuthProvider, { AuthorizationError, CimdFetchError, authorizationErrorRedirect } from "@cloudflare/workers-oauth-provider";
 import type { ConsentDescription } from "@cloudflare/workers-oauth-provider";
 
 interface Env {
@@ -223,10 +223,11 @@ const mcpHandler = {
 
 const esc = (v: string) => String(v).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
+let formTargets = "";
 function page(title: string, inner: string, status = 200, headers = new Headers()): Response {
   headers.set("Content-Type", "text/html; charset=utf-8");
   headers.set("X-Frame-Options", "DENY");
-  headers.set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'");
+  headers.set("Content-Security-Policy", `default-src 'none'; style-src 'unsafe-inline'; form-action 'self'${formTargets}; frame-ancestors 'none'`);
   headers.set("Cache-Control", "no-store");
   return new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(title)}</title>
@@ -270,6 +271,7 @@ const defaultHandler = {
     if (url.pathname !== "/authorize") return new Response("Not found", { status: 404 });
     const oauth = env.OAUTH_PROVIDER;
     const allowed = (env.ALLOWED_REDIRECT_HOSTS || "").split(",").map((h) => h.trim().toLowerCase()).filter(Boolean);
+    formTargets = allowed.map((h) => ` https://${h} https://*.${h}`).join("");
     try {
       if (request.method === "GET") {
         const req = await oauth.parseAuthRequest(request);
@@ -277,17 +279,23 @@ const defaultHandler = {
         const host = details.redirectHost.toLowerCase();
         if (!allowed.some((h) => host === h || host.endsWith("." + h)))
           return page("Not allowed", `<h1>Not allowed</h1><p>This server only connects to ${esc(allowed.join(", "))}.</p>`, 403);
-        const consent = await oauth.beginConsent(req);
-        // Keep what the page showed so a failed passphrase can show it again with the same handle.
-        await env.OAUTH_KV.put(`consentview:${consent.handle}`, JSON.stringify(details), { expirationTtl: 600 });
-        return page("Connect Hippocampus", consentForm(details, consent.handle), 200, consent.headers);
+        // The validated request waits server-side; the form carries only a random one-time handle.
+        // The owner passphrase is what authorizes, so no browser-bound cookie is needed (some sign-in
+        // windows drop cookies, which broke the library's consent binding).
+        const handle = [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, "0")).join("");
+        await env.OAUTH_KV.put(`pending:${handle}`, JSON.stringify({ req, details }), { expirationTtl: 600 });
+        return page("Connect Hippocampus", consentForm(details, handle));
       }
       if (request.method !== "POST") return new Response("Method Not Allowed", { status: 405 });
       const form = await request.formData();
       const handle = String(form.get("handle") || "");
+      const pending = /^[0-9a-f]{64}$/.test(handle)
+        ? ((await env.OAUTH_KV.get(`pending:${handle}`, "json")) as { req: any; details: ConsentDescription } | null)
+        : null;
+      if (!pending) return page("Expired", "<h1>This page expired</h1><p>Start connecting again from Claude.</p>", 400);
       if (form.get("decision") !== "approve") {
-        const denied = await oauth.denyConsent(request, handle);
-        return new Response(null, { status: 302, headers: denied.headers });
+        await env.OAUTH_KV.delete(`pending:${handle}`);
+        return Response.redirect(authorizationErrorRedirect(pending.req, "access_denied"), 302);
       }
       if (!env.OWNER_PASSPHRASE || env.OWNER_PASSPHRASE.length < 12)
         return page("Not set up", "<h1>Not set up</h1><p>The owner passphrase has not been set on this server.</p>", 503);
@@ -295,21 +303,17 @@ const defaultHandler = {
         return page("Locked", "<h1>Too many attempts</h1><p>Sign-in is paused for up to an hour.</p>", 429);
       if (!(await sameSecret(String(form.get("passphrase") || ""), env.OWNER_PASSPHRASE))) {
         await noteFail(env);
-        const view = await env.OAUTH_KV.get(`consentview:${handle}`, "json");
-        if (!view) return page("Expired", "<h1>Wrong passphrase</h1><p>Start connecting again from Claude.</p>", 401);
-        return page("Connect Hippocampus", consentForm(view as ConsentDescription, handle, "Wrong passphrase."), 401);
+        return page("Connect Hippocampus", consentForm(pending.details, handle, "Wrong passphrase."), 401);
       }
-      const approved = await oauth.approveConsent(request, handle, {});
+      await env.OAUTH_KV.delete(`pending:${handle}`);
       const { redirectTo } = await oauth.completeAuthorization({
-        request: approved.request,
+        request: pending.req,
         userId: "owner",
         metadata: {},
-        scope: approved.request.scope,
+        scope: pending.req.scope,
         props: { owner: true },
       });
-      await env.OAUTH_KV.delete(`consentview:${handle}`);
-      approved.headers.set("Location", redirectTo);
-      return new Response(null, { status: 302, headers: approved.headers });
+      return Response.redirect(redirectTo, 302);
     } catch (error) {
       if (error instanceof AuthorizationError && (error as any).redirectTo)
         return Response.redirect((error as any).redirectTo, 302);
