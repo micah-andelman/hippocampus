@@ -191,7 +191,7 @@ details > summary:hover, details[open] > summary { color: var(--paper); }
 .panel .facts { color: var(--fog); font-size: 13.5px; margin: 0 0 16px; display: flex; flex-wrap: wrap; gap: 4px 16px; }
 .panel .facts .sec { color: var(--paper); display: inline-flex; align-items: center; gap: 7px; }
 .panel .facts .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
-.panel .lede, .preview .lede { font-size: 15.5px; margin: 0 0 18px; padding: 1px 0 1px 13px; border-left: 2px solid var(--copper); }
+.panel .lede, .preview .lede { font-size: 14.5px; line-height: 1.55; font-weight: 400; color: #bbb6ab; margin: 0 0 16px; }
 .panel .editable { cursor: text; border-radius: var(--r-s); margin: 0 -10px; padding: 4px 10px; transition: background .15s; }
 .panel .editable:hover { background: rgba(255, 255, 255, .03); }
 .panel .field { display: block; margin: 0 0 16px; }

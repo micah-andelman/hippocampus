@@ -16,6 +16,7 @@ const TOUR = [
   { view: 'timeline', title: 'Timeline', text: 'Each memory is placed by the latest date it mentions. A red ring marks one that may be out of date.' },
   { view: 'list', title: 'List', text: 'Everything in one table. Click a column heading to sort by it.' },
   { view: 'insights', title: 'Insights', text: 'What the folder adds up to: where the memories sit, how recent they are, which ones tie the rest together and which take the most room.' },
+  { view: 'sessions', title: 'Sessions', text: 'A line or two on what each recent session did, so you can find the one you mean. It fills in once you run the nightly read (hippocampus nightly).' },
   { view: 'brain', point: 'tools', title: 'Search and Health', text: 'Search filters as you type, and Enter also searches your past sessions. Click the glowing hippocampus for a summary of everything. Health lists what needs fixing.' },
 ];
 let tourStep = -1, tourOffered = false;

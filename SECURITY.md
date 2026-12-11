@@ -12,15 +12,31 @@ stores, what it protects against, and what it does not.
 | The search index | `~/.hippocampus/index.db` | The text of your memories and past sessions, unencrypted |
 | Rejected and replaced memories | `~/.hippocampus/rejected`, `replaced` | Kept so nothing is ever deleted |
 | What to leave out | `~/.hippocampus/exclude.json` | Projects and sessions excluded from the index |
+| Imported claude.ai conversations | `~/.hippocampus/imported` | Only if you run `hippocampus import`; indexed like sessions, never uploaded |
+| The nightly read's results | `~/.hippocampus/digest.json`, `patterns.json`, `contradictions.json` | Only if you run `hippocampus nightly`: session summaries, repeat requests, pairs of notes that disagree |
 
-Nothing is sent anywhere. There is no telemetry, no update check and no network
-code beyond the app's page talking to the app on `127.0.0.1`.
+Nothing is sent anywhere unless you turn on one of the two optional things
+below. There is no telemetry, no update check and no network code beyond the
+app's page talking to the app on `127.0.0.1`.
+
+**Optional nightly read (only when you run `hippocampus nightly`).** It gives text to
+your own `claude` command, run headless with no tools and without saving a
+session, so it goes where your Claude Code chats already go: the prompts you
+typed in recent sessions and the opening of Claude's last reply (for summaries,
+repeat requests and draft memories), and the text of notes on the same subject
+(to find ones that disagree). A draft memory it writes is kept only if it quotes
+words you really typed, and it waits in the inbox: the nightly read never
+writes a memory by itself. Hippocampus never starts it; schedule it yourself
+if you want it.
 
 **Optional remote mode (off unless you set it up).** It exists only so Claude Duet and claude.ai, which run
 in the cloud, can use your memories ([`remote/README.md`](remote/README.md)). If you choose it, it copies your
 memory notes (never transcripts, never the index) to a Cloudflare Worker on your own account.
 Access to it needs your passphrase and comes only through Claude sites you list; failed passphrases are
-limited, and everything it returns is marked as stored text, not instructions.
+limited, and everything it returns is marked as stored text, not instructions. A note that looks as if it
+holds a password, key or token is not uploaded, and the app says which. Session summaries from the nightly
+read are uploaded only if you turn that on. A note saved from the cloud that cannot be placed, or that you
+also changed on your computer, waits in the inbox; it never writes over your copy.
 
 The index is as sensitive as the transcripts Claude Code already keeps: anyone
 who can read your home folder can read both. If you paste secrets into

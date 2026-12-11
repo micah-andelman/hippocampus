@@ -93,16 +93,54 @@ adds its line to `MEMORY.md`, or reject it, which moves it to
 `~/.hippocampus/rejected`. A suggestion that replaces an existing memory keeps
 the old version in `~/.hippocampus/replaced`.
 
+Three more things wait in the inbox whether or not it is on, because none of
+them should become a memory without you: drafts from the nightly read, and, in
+remote mode, a cloud save with no section to go under or one for a memory you
+also changed on your computer. A suggestion that would replace a memory shows
+what would change, line by line.
+
+Every replaced version stays in `~/.hippocampus/replaced`. Open a memory in the
+app and press **History** to compare them and put one back; the version it
+replaces is kept too.
+
+## The nightly read (optional)
+
+`hippocampus nightly` is the one command that asks a model anything. It runs
+your own `claude` command headless, with no tools and no saved session, and:
+
+1. sorts finished sessions into kinds of task, so a request made in 3 sessions
+   shows as a repeat and at 5 is suggested as a skill;
+2. writes a line or two on what each recent session did (the Sessions tab, and
+   under session hits in search);
+3. drafts memories from things you said that a later session would need. Each
+   must quote your own words, goes to the inbox, and is not offered again once
+   rejected;
+4. reads pairs of notes on the same subject and lists any that disagree.
+
+Nothing runs it for you. Schedule it (cron, Task Scheduler, launchd) if you
+want it every night.
+
+## Conversations from claude.ai
+
+`hippocampus import <export.zip>` reads the conversations from a claude.ai data
+export (Settings, Privacy, Export data) and writes them under
+`~/.hippocampus/imported`, where they are indexed like any session. Importing a
+newer export adds what is new. Nothing is uploaded.
+
 ## The health report
 
 | It flags | Why it matters |
 |---|---|
 | Possibly stale | Nothing dated recently; project notes age fastest |
 | Possible overlaps | Two memories on one topic can contradict each other |
+| Notes that disagree | Found by the nightly read: two notes that say different things |
 | Not listed in MEMORY.md | Claude never loads it |
 | MEMORY.md points to missing files | A dead line using up the load limit |
 | Broken links | A `[[link]]` to a memory that does not exist |
 | MEMORY.md near the load limit | Past it, the end of the file is ignored |
+
+A memory flagged as possibly stale that is in fact fine gets a **Still true**
+button: it records today's date as the day you checked, and the flag goes.
 
 ## Settings
 

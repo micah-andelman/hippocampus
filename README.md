@@ -160,6 +160,8 @@ link drawn as an arc, and the most connected and longest memories.
 newest first, written by the nightly read (see below). Click one to search
 inside it. Search results show the same line under each session they find.
 
+![The sessions page](docs/sessions.jpg)
+
 **Inbox.** Memories Claude saves go straight into the folder. Three things wait
 here for your say instead: drafts from the nightly read, cloud saves that need a
 place (remote mode), and, if you turn on **Ask me before saving** in Health,
