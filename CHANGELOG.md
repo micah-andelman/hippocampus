@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
 
 - **A cloud save is never dropped.** In remote mode, a note saved from claude.ai or Claude Duet with no section it could go under used to be skipped at every sync, for ever, while the sync reported success. It now waits in the Inbox for you to place it. So does a cloud save of a note you also changed on your computer since the last sync: neither version is written over, and the Inbox shows the difference. `hippocampus sync` (the old `remote/sync.py` still works) exits with 1 when anything needs a look, and the app's Health page shows the cloud copy's state with a **Sync now** button.
 - Remote mode holds back any note that looks as if it contains a password, key or token, and says which in Health. Add its name to `"allow"` in `remote.json` if the check is wrong.
