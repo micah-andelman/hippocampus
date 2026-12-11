@@ -14,15 +14,18 @@ session, save new ones as you work, and find the ones that have gone stale.
 - A health report of memories that look out of date, overlap, or are never loaded.
 - Runs on the Python standard library alone: no other packages, no account, no network. The app's 3D drawing uses a bundled copy of three.js.
 
-The easy way: open Claude Code and paste this.
+The easy way: open Claude Code (or the Code tab of the Claude desktop app) and paste this.
 
 ```
-Install Hippocampus (the hippocampus-memory package on PyPI) for me.
-Check that Python 3.10 or newer is installed, and tell me how to get it if not.
-Install the package with pipx if I have it, otherwise with
-"python -m pip install --user hippocampus-memory". Then run
-"python -m hippocampus setup --yes" and "python -m hippocampus doctor",
-and fix anything doctor reports. Finish by telling me how to open the app.
+Install Hippocampus (the hippocampus-memory package on PyPI) for me, or upgrade
+it if I already have it. Check that Python 3.10 or newer is installed, and tell
+me how to get it if not. Use pipx if I have it ("pipx install hippocampus-memory",
+or "pipx upgrade hippocampus-memory"); otherwise run
+"python -m pip install --user --upgrade hippocampus-memory". Then run
+"hippocampus setup --yes" and "hippocampus doctor" (if the hippocampus command is
+not found, use "python -m hippocampus" in its place), and fix anything doctor
+reports. If setup connected the Claude desktop app or ChatGPT, remind me to
+restart it. Finish by telling me how to open the app.
 ```
 
 Or by hand:

@@ -9,15 +9,18 @@ install if you do not have it yet.
 ## The easy way: let Claude do it
 
 If you already use Claude Code, you do not need the steps below. Open Claude
-Code, paste this, and press Enter:
+Code (or the Code tab of the Claude desktop app), paste this, and press Enter:
 
 ```
-Install Hippocampus (the hippocampus-memory package on PyPI) for me.
-Check that Python 3.10 or newer is installed, and tell me how to get it if not.
-Install the package with pipx if I have it, otherwise with
-"python -m pip install --user hippocampus-memory". Then run
-"python -m hippocampus setup --yes" and "python -m hippocampus doctor",
-and fix anything doctor reports. Finish by telling me how to open the app.
+Install Hippocampus (the hippocampus-memory package on PyPI) for me, or upgrade
+it if I already have it. Check that Python 3.10 or newer is installed, and tell
+me how to get it if not. Use pipx if I have it ("pipx install hippocampus-memory",
+or "pipx upgrade hippocampus-memory"); otherwise run
+"python -m pip install --user --upgrade hippocampus-memory". Then run
+"hippocampus setup --yes" and "hippocampus doctor" (if the hippocampus command is
+not found, use "python -m hippocampus" in its place), and fix anything doctor
+reports. If setup connected the Claude desktop app or ChatGPT, remind me to
+restart it. Finish by telling me how to open the app.
 ```
 
 Claude asks before each command it runs; say yes. When it finishes there is a

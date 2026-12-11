@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.3.1
 
+- The paste-into-Claude install prompt now upgrades an existing install, runs `hippocampus` directly when pipx installed it (falling back to `python -m hippocampus`), and reminds you to restart the Claude desktop app or ChatGPT after setup connects them.
 - **Health asks plainly.** "May be out of date" is now **Still true?**: each memory shows the one line most likely to have gone stale (the newest dated statement, else a plan or status, never a bare "Last updated" stamp), then asks "Is this still true?" with **Yes, still true** and **No, update it** (which opens the memory). Notes that disagree end with the question too: which one is right?
 - **Without Claude Code** (the Claude desktop app or ChatGPT only), setup now makes a plain memory folder, `~/Hippocampus/memory`, and remembers it in Hippocampus's own settings, so the tools find it whichever folder the app starts them in. Before, notes went to a hidden folder under `~/.claude/projects` named after wherever the app happened to start the server. `hippocampus --memory-dir <folder> setup` picks another folder and is remembered the same way. Claude Code users see no change.
 
