@@ -1539,13 +1539,20 @@ function renderHealth() {
   group('Notes that disagree', 'Claude read these pairs and found they say different things. Fix the one that is wrong, or dismiss the pair if both are right.', true, r.disagreements || [],
     (d) => el('li', {}, line(el('span', {}, memoryLink(d.a), ' and ', memoryLink(d.b)),
       act('Both are right', () => post('/api/disagreement', { key: d.key }), 'Dismissed. It comes back only if one of the two notes changes')),
-      el('span', { className: 'sub', textContent: d.what })));
+      el('span', { className: 'sub', textContent: d.what }),
+      el('div', { className: 'ask' }, el('span', { textContent: 'Which one is right? Open the wrong one and fix it, or say both are.' }))));
   group('Not listed in MEMORY.md', 'Claude only loads what the index lists, so these are never read.', true, r.not_in_index, (f) => el('li', {}, memoryLink(f)));
   group('MEMORY.md points to files that are gone', 'The index promises a memory that is not there.', true, r.index_points_to_missing, (f) => el('li', { textContent: f }));
   group('Links to memories that do not exist', 'A [[link]] in one memory names another that was renamed or never written.', true, r.broken_links, (f) => el('li', { textContent: f }));
-  group('May be out of date', 'These mention dates or plans that have probably passed. Update the ones that changed; mark the rest still true.', false, r.stale,
-    (o) => el('li', {}, line(memoryLink(o.name), act('Still true', () => post('/api/reviewed', { name: o.name }), 'Marked as still true today')),
-      el('span', { className: 'sub', textContent: `${plural(o.age_days, 'day', 'days')} since its latest date. ${o.why[0].toUpperCase() + o.why.slice(1)}.` })));
+  group('Still true?', 'Claude acts on these as fact, but nothing in them is recent. Read the line quoted under each and answer.', false, r.stale,
+    (o) => {
+      const node = byName.get(o.name) || nodes.find((n) => n.m.file === o.name);
+      const fix = el('button', { className: 'btn small', textContent: 'No, update it', onclick: () => node && select(node) });
+      return el('li', {}, line(memoryLink(o.name), el('span', { className: 'sub', textContent: `last dated ${plural(o.age_days, 'day', 'days')} ago` })),
+        el('blockquote', { className: 'claim', textContent: o.check || o.description }),
+        el('div', { className: 'ask' }, el('span', { textContent: 'Is this still true?' }),
+          act('Yes, still true', () => post('/api/reviewed', { name: o.name }), 'Marked as still true today'), fix));
+    });
   group('Overlap', 'Two memories cover the same ground. Check that they agree, or merge them.', false, r.possible_overlaps, (o) => el('li', {}, memoryLink(o.a), ' and ', memoryLink(o.b)));
   group('No description', 'The description is what Claude sees when deciding whether a memory is relevant.', false, r.missing_description, (f) => el('li', {}, memoryLink(f)));
   if (!found && r.total) col.append(el('p', { className: 'empty good', textContent: 'Nothing to fix. Every memory is listed, linked and recently dated.' }));

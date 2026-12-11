@@ -30,6 +30,42 @@ def newest_date(mem: dict) -> date:
     return datetime.fromtimestamp(mem["mtime"]).date()
 
 
+_PLAN = re.compile(r"\b(next|status|until|by|due|pending|planned?|plans?|waiting|not yet|to do|todo|follow up|"
+                   r"starting|starts|currently|now|soon|this (?:week|month|term|semester)|deadline)\b", re.I)
+
+
+def check_line(mem: dict) -> str:
+    """The one statement most likely to have gone out of date, for the user to confirm or correct.
+
+    The sentence holding the newest date wins (dated statements are the ones that expire), then one that
+    talks about a plan or status, then the description.
+    """
+    text = re.sub(r"\*\*[^*]{1,40}:\*\*", " ", mem["body"])            # drop **Why:** style labels
+    text = re.sub(r"\[\[([^\]]+)\]\]", r"\1", text)
+    parts = [p.strip(" -*#>\t") for line in text.splitlines() for p in re.split(r"(?<=[.!?])\s+", line)]
+    def says_something(part: str) -> bool:                 # not just a stamp like "Last updated 2026-08-12."
+        rest = re.sub(r"\b(last|updated?|noted|added|checked|reviewed|status|as of|on|note|written|confirmed)\b", " ",
+                      _DATE.sub(" ", part), flags=re.I)
+        return len(re.findall(r"[A-Za-z]{2,}", rest)) >= 4
+    parts = [p for p in parts if len(p) > 12 and says_something(p)]
+    today = date.today()
+
+    def newest(part: str):
+        found = []
+        for y, m, d in _DATE.findall(part):
+            try:
+                found.append(date(int(y), int(m), int(d)))
+            except ValueError:
+                pass
+        past = [d for d in found if d <= today]
+        return max(past) if past else None
+    dated = [(newest(p), p) for p in parts]
+    dated = [x for x in dated if x[0]]
+    pick = max(dated, key=lambda x: x[0])[1] if dated else next((p for p in parts if _PLAN.search(p)), "")
+    pick = pick or mem["description"]
+    return pick if len(pick) <= 220 else pick[:217].rsplit(" ", 1)[0] + "..."
+
+
 def _similar(a: dict, b: dict) -> float:
     ta = set(tokens(a["name"].replace("-", " ") + " " + a["description"]))
     tb = set(tokens(b["name"].replace("-", " ") + " " + b["description"]))
@@ -112,7 +148,7 @@ def review(paths: Paths, today: date | None = None) -> dict:
             stale.append({"name": mem["name"], "type": mem["type"], "age_days": age, "limit_days": limit,
                           "why": "marked stale in its description" if flagged and age <= limit
                           else f"nothing dated in the last {limit} days",
-                          "description": mem["description"]})
+                          "description": mem["description"], "check": check_line(mem)})
     stale.sort(key=lambda s: -s["age_days"])
 
     overlaps = []

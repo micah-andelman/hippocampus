@@ -338,6 +338,10 @@ th:first-child { padding-left: 12px; }
 .group li:last-child { padding-bottom: 0; }
 .group li .sub { color: var(--fog); font-size: 13.5px; display: block; margin-top: 2px; }
 .group li .line { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.group li .line .sub { display: inline; margin: 0; white-space: nowrap; }
+.group li .claim { margin: 8px 0 0; padding: 6px 12px; border-left: 3px solid var(--hair); font-size: 14.5px; line-height: 1.45; }
+.group li .ask { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 8px; font-weight: 600; font-size: 14px; }
+.group li .ask > span { margin-right: 4px; }
 .meter { display: grid; grid-template-columns: 52px 1fr 130px; gap: 14px; align-items: center; margin-top: 10px; font-size: 13.5px; }
 .meter .what { color: var(--fog); }
 .meter .track { height: 6px; border-radius: 999px; background: rgba(255, 255, 255, .08); overflow: hidden; }
