@@ -1,8 +1,17 @@
 # Changelog
 
-## Unreleased
+## 0.3.6
 
-- **Windows: one taskbar icon.** The app's window now tells the taskbar it is Hippocampus, not the browser: it carries the app's own id, and how to start the app again, so **Pin to taskbar** on the open window pins Hippocampus and the window lights that pin from then on. A shortcut setup makes from scratch carries the same id. Existing and pinned shortcuts are never changed.
+- **Windows: one taskbar icon.** The app's window now tells the taskbar it is Hippocampus, not the browser, including when the app was already running in the background. A shortcut that setup makes from scratch carries the same id, so a taskbar pin made from that shortcut and the open window are one button. Existing shortcuts are never changed: if yours was made by an older version, a pin made from it still shows a second icon while the app is open.
+- **Delete, edit, history and restore act on the right memory.** A memory is now looked up by its file name before its `name:` field, and the app sends the file name, so two notes that share a name can no longer be mixed up.
+- **Remote mode: the secret check catches more.** Notes with settings named like `DB_PASSWORD=`, `client_secret:`, `SECRET_KEY=` or `"api_key":`, and `sk_live_` style keys, are held back from upload.
+- Approving an Inbox note that replaces an existing one keeps that memory's title in `MEMORY.md`.
+- Inbox notes whose file has no `name:` (for example `My Note.md`) can be approved and rejected.
+- `hippocampus nightly` no longer stops when the model's reply has a list where a key belongs.
+- "Keep the words, drop the link" also works for `[[x|Words]]`, `[[x#part]]` and `[[ x ]]`, and says so when it finds nothing to change.
+- The Import and Sync now buttons come back when the run changed nothing.
+- A background refresh no longer wipes an unsaved Inbox edit, and an open memory follows changes made on disk.
+- `[[file-name]]` links open the memory, and clicking a session filters the list and the brain.
 
 ## 0.3.5
 
