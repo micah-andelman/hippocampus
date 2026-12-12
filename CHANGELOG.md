@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.3
+
+- **One paste installs everything.** The paste-into-Claude prompt is rewritten as numbered steps Claude can follow without help: it finds Python, and if there is none (the one that ships with macOS is too old) it asks once and installs it with uv, which needs no password; it copes with a pip that refuses to install, finds the command wherever it landed, runs setup and doctor until clean, opens the app and tells you what to do next.
+- **On a Mac, a real app.** Setup now makes `Hippocampus.app` in your own Applications folder, with the icon, so Spotlight and Launchpad find it, and puts a link to it on the desktop. Before, it left a `.command` file that opened a Terminal window. The old file is removed.
+- **`/openhippo`.** Setup installs it for Claude Code: type it and the app opens. In the Claude desktop app (and anything else that uses the tools), ask Claude to open Hippocampus: a new `open_app` tool does it.
+- **First memories for chat users.** What Claude's chat app remembers about you is kept by Claude, not in a folder, so someone who mostly chats found Hippocampus empty. When the memory folder is empty, setup now ends with a request to paste into a Claude chat, and the empty app shows it with a Copy button: Claude then saves what it knows about you, one memory per topic.
+
 ## 0.3.2
 
 - **Health says what it means.** The page opens with how many things need you. Each finding is a sentence naming the memory and what was found, the reason it was flagged (for example: project notes are checked after 30 days, and the newest date in this one is 71 days ago), why it matters, and the question with its answers as buttons. A link that leads nowhere can be dropped in one press, keeping the words. Checks that found nothing are listed under **Checked and fine**, so you can see what was looked at. The count on the Health tab now matches the page.

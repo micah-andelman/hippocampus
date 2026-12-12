@@ -34,20 +34,49 @@ at all. Hippocampus is an app and a set of tools for Claude that fix that.
 **The easy way: let Claude install it.** Open Claude Code (or the Code tab of the Claude desktop app) and paste this:
 
 ```
-Install Hippocampus (the hippocampus-memory package on PyPI) for me, or upgrade
-it if I already have it. Check that Python 3.10 or newer is installed, and tell
-me how to get it if not. Use pipx if I have it ("pipx install hippocampus-memory",
-or "pipx upgrade hippocampus-memory"); otherwise run
-"python -m pip install --user --upgrade hippocampus-memory". Then run
-"hippocampus setup --yes" and "hippocampus doctor" (if the hippocampus command is
-not found, use "python -m hippocampus" in its place), and fix anything doctor
-reports. If setup connected the Claude desktop app or ChatGPT, remind me to
-restart it. Finish by telling me how to open the app.
+Install Hippocampus on this computer for me, start to finish. It is the
+hippocampus-memory package on PyPI (source: github.com/micah-andelman/hippocampus).
+Run every command yourself and do not ask me to type anything in a terminal. If
+it is already installed, upgrade it.
+
+1. Look for Python 3.10 or newer: try "python3 --version", "python --version"
+   and, on Windows, "py -3 --version". The python3 that comes with macOS is
+   often 3.9, which is too old.
+2. If uv is installed ("uv --version"), or there is no Python 3.10 or newer,
+   use uv: it needs no password and brings its own Python. If uv is missing,
+   ask me once, "Hippocampus needs Python. OK to install it with uv?", and when
+   I say yes install it: "curl -LsSf https://astral.sh/uv/install.sh | sh" on
+   macOS or Linux, "winget install --id=astral-sh.uv -e" on Windows. Then run
+   "uv tool install --upgrade hippocampus-memory".
+3. Otherwise (Python 3.10 or newer, no uv): "pipx install hippocampus-memory" or
+   "pipx upgrade hippocampus-memory" if pipx is there, else
+   "python3 -m pip install --user --upgrade hippocampus-memory". If pip refuses
+   with "externally-managed-environment", do step 2 instead.
+4. Find the command that now runs it: "hippocampus", or its full path (the
+   folder "uv tool dir --bin" prints, or ~/.local/bin), or
+   "python3 -m hippocampus". That is HIPPO below.
+5. Run "HIPPO setup --yes", then "HIPPO doctor". If doctor reports a problem,
+   fix it and run doctor again until it is clean.
+6. Start the app in the background with "HIPPO ui --auto-exit" so I see it.
+7. Finish with a short summary: where the app is now (setup prints it), that
+   /openhippo opens it from Claude Code, that I must quit and reopen the Claude
+   desktop app if setup connected it, and, if setup said my memory is empty,
+   the request it printed for me to paste into a Claude chat, word for word.
 ```
 
-Claude checks Python, installs the package, connects the tools, indexes your
-past sessions and puts a launcher on your desktop, and it asks before each
-command it runs. Nothing else to type.
+That one paste is the whole install. Claude finds Python (and offers to install
+it if you have none), installs the package, connects the tools to Claude Code
+and the Claude desktop app, indexes your past sessions and opens the app. It
+asks before each command it runs; say yes. Afterwards Hippocampus is on your
+desktop (on a Mac, in Applications with a link on the desktop), `/openhippo`
+opens it from Claude Code, and in the Claude desktop app you can just ask
+Claude to open Hippocampus.
+
+**Mostly use Claude's chat app, not Claude Code?** What the chat app remembers
+about you is kept by Claude, not in a folder on your computer, so Hippocampus
+starts empty. Setup ends with a short request to paste into a chat; Claude then
+saves what it knows about you into Hippocampus, one memory per topic. The empty
+app shows the same request with a Copy button.
 
 **By hand.** You need Python 3.10 or newer. Claude Code is needed for the search tools, not for the app.
 

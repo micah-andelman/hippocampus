@@ -74,6 +74,7 @@ messages.
 | `session_read` | A past session around a search hit |
 | `memory_save` | Save a memory and its line in MEMORY.md (or queue it, with the inbox on) |
 | `memory_review` | The health report |
+| `open_app` | Opens the app's window on your computer, when you ask Claude to show Hippocampus |
 
 There are no hooks and nothing runs by itself. Claude calls these when it
 judges they will help, or when you ask.

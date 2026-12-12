@@ -20,6 +20,8 @@ const TOUR = [
   { view: 'brain', point: 'tools', title: 'Search and Health', text: 'Search filters as you type, and Enter also searches your past sessions. Click the glowing hippocampus for a summary of everything. Health lists what needs fixing.' },
 ];
 let tourStep = -1, tourOffered = false;
+// the same words `hippocampus setup` prints for someone whose memories so far live in Claude's chat app
+const FIRST_MEMORIES = 'Save what you already know about me into Hippocampus. Go through everything you remember about me from our past chats (who I am, how I like to work, my projects, the people and tools I mention, decisions I have made) and call the memory_save tool once for each separate topic, with a short name, a one-line description and the details. Search with memory_search first so nothing is saved twice. When you are done, tell me how many memories you saved and call open_app so I can see them.';
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => {
@@ -1974,11 +1976,16 @@ function setViewQuiet() {
     const way = (lead, rest) => el('li', {}, el('strong', { textContent: lead }), ' ' + rest);
     const kind = (name, what) => [el('dt', { textContent: name }), el('dd', { textContent: what })];
     sheet(el('div', { className: 'col welcome' }, el('h1', { textContent: 'Nothing remembered here yet' }),
-      el('p', { className: 'note', textContent: `Hippocampus is looking in ${data.memory_dir}, and it is empty. Claude Code writes memories there as you work. Three ways to get the first ones:` }),
+      el('p', { className: 'note', textContent: `Hippocampus is looking in ${data.memory_dir}, and it is empty. Claude writes memories there as you work. Four ways to get the first ones:` }),
       el('ol', {},
         way('Ask Claude to remember something.', 'In any Claude Code session, say "remember that I prefer short answers". It saves a memory, and the memory shows up here.'),
         way('Capture a session.', 'When a session is ending, say "capture this session". Claude saves what is worth keeping from it.'),
-        way('Look around with made-up data.', 'Run "hippocampus demo" in a terminal to see every view filled in.')),
+        way('Look around with made-up data.', 'Run "hippocampus demo" in a terminal to see every view filled in.'),
+        el('li', {}, el('strong', { textContent: 'Bring over what Claude\'s chat app knows.' }),
+          ' What the Claude desktop or web app remembers about you is kept by Claude, not in this folder. Paste this into a chat there and it is saved here, one memory per topic: ',
+          (() => { const copy = el('button', { className: 'btn small', textContent: 'Copy the request' });
+            copy.onclick = () => copyText(FIRST_MEMORIES, () => { copy.textContent = 'Copied. Paste it into a Claude chat'; }); return copy; })(),
+          el('blockquote', { className: 'claim', textContent: FIRST_MEMORIES }))),
       (data.folders || []).length > 1 ? el('p', { className: 'note', textContent: 'Claude Code keeps memories per project. If yours are somewhere else, pick the folder from the menu at the top.' }) : null,
       el('h2', { textContent: 'What you will see once there are some' }),
       el('dl', {}, ...TOUR.slice(0, 4).flatMap((s) => kind(s.title, s.text)))));

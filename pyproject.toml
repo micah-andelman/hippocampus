@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hippocampus-memory"
-version = "0.3.2"
+version = "0.3.3"
 description = "See, search and review what Claude Code remembers about you."
 readme = "docs/pypi.md"
 license = { text = "MIT" }

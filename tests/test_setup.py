@@ -1,7 +1,9 @@
 """Tests for `hippocampus setup` and `hippocampus doctor`. Claude Code itself is faked."""
 import json
 import os
+import subprocess
 import sys
+import time
 import types
 import unittest
 from pathlib import Path
@@ -181,10 +183,64 @@ class SetupTests(SetupBase):
         self.assertEqual(setup._sh_quote("it's"), "'it'\\''s'")
         with mock.patch.object(setup.sys, "platform", "linux"):
             self.assertIsNone(setup.make_launcher(["/bin/x\nrm -rf", "ui"], desk))
+
+    def test_mac_gets_a_real_app_with_a_desktop_link(self):
+        desk = Path(self.tmp.name) / "macdesk"
+        desk.mkdir()
+        (desk / "Hippocampus.command").write_text("#!/bin/sh\nexec hippocampus ui\n", encoding="utf-8")   # an earlier version's
+        command = ["/opt/py thon/bin/python3", "-m", "hippocampus", "ui", "--auto-exit"]
         with mock.patch.object(setup.sys, "platform", "darwin"):
             made = setup.make_launcher(command, desk)
-        self.assertEqual(made.name, "Hippocampus.command")
-        self.assertTrue(made.read_text(encoding="utf-8").startswith("#!/bin/sh\nexec "))
+            again = setup.make_launcher(command, desk)
+        self.assertEqual((made, again), (desk / "Applications" / "Hippocampus.app",) * 2)       # run again: the same app
+        script = (made / "Contents" / "MacOS" / "Hippocampus").read_text(encoding="utf-8")
+        self.assertTrue(script.startswith("#!/bin/sh\n"))
+        self.assertIn("nohup '/opt/py thon/bin/python3' '-m' 'hippocampus' 'ui' '--auto-exit' >/dev/null 2>&1 &", script)
+        plist = (made / "Contents" / "Info.plist").read_text(encoding="utf-8")
+        self.assertIn("<key>CFBundleExecutable</key><string>Hippocampus</string>", plist)
+        icon = (made / "Contents" / "Resources" / "Hippocampus.icns").read_bytes()
+        self.assertEqual((icon[:4], int.from_bytes(icon[4:8], "big"), icon[8:12], icon[16:20]), (b"icns", len(icon), b"ic08", b"\x89PNG"))
+        self.assertFalse((desk / "Hippocampus.command").exists())
+        if os.name != "nt":                                   # Windows needs a privilege to make links; the Mac does not
+            self.assertTrue((desk / "Hippocampus").is_symlink())
+            self.assertTrue(os.access(made / "Contents" / "MacOS" / "Hippocampus", os.X_OK))
+        # someone else's app of that name is left alone
+        theirs = Path(self.tmp.name) / "other"
+        (theirs / "Applications" / "Hippocampus.app" / "Contents" / "MacOS").mkdir(parents=True)
+        with mock.patch.object(setup.sys, "platform", "darwin"):
+            self.assertEqual(setup.make_launcher(command, theirs).name, "Hippocampus 2.app")
+
+    @unittest.skipUnless(sys.platform == "darwin", "needs macOS")
+    def test_mac_app_passes_the_systems_own_check_and_runs(self):
+        desk = Path(self.tmp.name) / "realmac"
+        desk.mkdir()
+        proof = desk / "ran.txt"
+        made = setup.make_launcher(["/bin/sh", "-c", f"echo ok > '{proof}'"], desk)
+        self.assertEqual(subprocess.run(["plutil", "-lint", str(made / "Contents" / "Info.plist")]).returncode, 0)
+        subprocess.run(["open", "-W", str(made)], check=True, timeout=60)      # the way a double-click starts it
+        for _ in range(50):
+            if proof.exists():
+                break
+            time.sleep(0.2)
+        self.assertEqual(proof.read_text().strip(), "ok")
+
+    def test_openhippo_command_carries_this_copys_command_and_the_app_says_the_same_first_memories(self):
+        target = self.home / "skills" / "openhippo" / "SKILL.md"
+        self.assertEqual(setup.install_open_command(), "added")
+        text = target.read_text(encoding="utf-8")
+        self.assertIn(setup.show_command(setup.app_command()), text)
+        self.assertNotIn("{command}", text)
+        self.assertEqual(setup.install_open_command(), "current")
+        app = (Path(setup.__file__).with_name("app.js")).read_text(encoding="utf-8")
+        self.assertIn(setup.FIRST_MEMORIES, app)
+
+    def test_open_app_tool_starts_the_app_detached(self):
+        from hippocampus import server
+        calls = []
+        said = server.open_app(popen=lambda command, **how: calls.append((command, how)))
+        self.assertEqual(calls[0][0], setup.app_command())
+        self.assertIs(calls[0][1]["stdout"], subprocess.DEVNULL)
+        self.assertIn("8377", said)
 
 
 class ChatGPTTests(SetupBase):

@@ -6,6 +6,7 @@ import shlex
 import shutil
 import socket
 import sqlite3
+import struct
 import subprocess
 import sys
 import dataclasses
@@ -13,7 +14,7 @@ import time
 import urllib.request
 from pathlib import Path
 
-from . import index, review, store
+from . import __version__, index, review, store
 from .config import (Paths, claude_dir, discover_memory_dirs, own_memory_dir, set_own_memory_dir,
                      setting_memory_dir, standalone_memory_dir)
 from .store import is_plain_file
@@ -325,10 +326,8 @@ def make_launcher(command: list[str] | None = None, desktop: Path | None = None)
             return None                                             # no safe way to write that into a launcher
         quoted = " ".join(_sh_quote(part) for part in command)
         if sys.platform == "darwin":
-            target = _free_name(desktop or Path.home() / "Desktop", "Hippocampus", ".command", _text_is_ours)
-            target.write_text(f"#!/bin/sh\nexec {quoted}\n", encoding="utf-8")
-            target.chmod(0o755)
-            return target
+            return _mac_app(quoted, (desktop / "Applications") if desktop else Path.home() / "Applications",
+                            desktop or Path.home() / "Desktop")
         folder = desktop or Path.home() / ".local" / "share" / "applications"
         folder.mkdir(parents=True, exist_ok=True)
         target = _free_name(folder, "hippocampus", ".desktop", _text_is_ours)
@@ -340,6 +339,73 @@ def make_launcher(command: list[str] | None = None, desktop: Path | None = None)
         return target
     except (OSError, subprocess.SubprocessError):
         return None
+
+
+MAC_PLIST = """<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key><string>Hippocampus</string>
+  <key>CFBundleDisplayName</key><string>Hippocampus</string>
+  <key>CFBundleIdentifier</key><string>io.github.hippocampus-memory.launcher</string>
+  <key>CFBundleExecutable</key><string>Hippocampus</string>
+  <key>CFBundleIconFile</key><string>Hippocampus</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>{version}</string>
+  <key>CFBundleVersion</key><string>{version}</string>
+  <key>LSUIElement</key><true/>
+  <key>NSHighResolutionCapable</key><true/>
+</dict>
+</plist>
+"""
+
+
+def _icns() -> bytes:
+    """The app icon as a macOS .icns, made from the 256-pixel PNG inside icon.ico. Empty if there is none."""
+    try:
+        ico = Path(__file__).with_name("icon.ico").read_bytes()
+        for i in range(struct.unpack("<H", ico[4:6])[0]):
+            width, _, _, _, _, _, size, offset = struct.unpack("<BBBBHHII", ico[6 + 16 * i:22 + 16 * i])
+            png = ico[offset:offset + size]
+            if width == 0 and png.startswith(b"\x89PNG\r\n\x1a\n"):      # a width of 0 means 256
+                return b"icns" + struct.pack(">I", 16 + len(png)) + b"ic08" + struct.pack(">I", 8 + len(png)) + png
+    except (OSError, struct.error):
+        pass
+    return b""
+
+
+def _mac_app(quoted: str, apps: Path, desk: Path) -> Path:
+    """Hippocampus.app in the person's own Applications folder (Spotlight and Launchpad find it there, and no
+    password is needed), with a link to it on the desktop. The app is a folder holding a two-line script."""
+    apps.mkdir(parents=True, exist_ok=True)
+    target, n = apps / "Hippocampus.app", 2
+    while (target.exists() or target.is_symlink()) and not _text_is_ours(target / "Contents" / "MacOS" / "Hippocampus"):
+        target = apps / f"Hippocampus {n}.app"                     # an app of that name that is not ours is left alone
+        n += 1
+    (target / "Contents" / "MacOS").mkdir(parents=True, exist_ok=True)
+    (target / "Contents" / "Resources").mkdir(parents=True, exist_ok=True)
+    (target / "Contents" / "Info.plist").write_text(MAC_PLIST.format(version=__version__), encoding="utf-8")
+    script = target / "Contents" / "MacOS" / "Hippocampus"
+    # Started in the background so the app itself ends at once: macOS will not start an app that is still
+    # running, and each double-click has to reach Hippocampus to bring its window back.
+    script.write_text(f"#!/bin/sh\n# Hippocampus launcher\nnohup {quoted} >/dev/null 2>&1 &\n", encoding="utf-8")
+    script.chmod(0o755)
+    icon = _icns()
+    if icon:
+        (target / "Contents" / "Resources" / "Hippocampus.icns").write_bytes(icon)
+    os.utime(target)                                               # Finder redraws the icon when the folder changes
+    try:
+        old = desk / "Hippocampus.command"                         # the launcher earlier versions made
+        if old.is_file() and not old.is_symlink() and _text_is_ours(old):
+            old.unlink()
+        link = desk / "Hippocampus"
+        if link.is_symlink() and Path(os.readlink(link)).name.startswith("Hippocampus"):
+            link.unlink()
+        if desk.is_dir() and not link.exists() and not link.is_symlink():
+            link.symlink_to(target, target_is_directory=True)
+    except OSError:
+        pass                                                       # the app is made; the desktop link is a nicety
+    return target
 
 
 def _text_is_ours(path: Path) -> bool:
@@ -403,10 +469,26 @@ def add_rule(target: Path | None = None) -> bool:
 IGNORE_SKILL = Path(__file__).with_name("skills") / "hippoignore" / "SKILL.md"
 
 
-def install_ignore_command(target: Path | None = None) -> str:
-    """Install /hippoignore as a personal Claude Code skill. Returns 'added', 'updated', 'current' or 'theirs'."""
+OPEN_SKILL = Path(__file__).with_name("skills") / "openhippo" / "SKILL.md"
+# For someone whose memories so far live in Claude's chat app, not in a folder: pasted into a chat once the tools are connected
+FIRST_MEMORIES = ("Save what you already know about me into Hippocampus. Go through everything you remember about me from our "
+                  "past chats (who I am, how I like to work, my projects, the people and tools I mention, decisions I have made) "
+                  "and call the memory_save tool once for each separate topic, with a short name, a one-line description and "
+                  "the details. Search with memory_search first so nothing is saved twice. When you are done, tell me how many "
+                  "memories you saved and call open_app so I can see them.")
+
+
+def install_open_command(target: Path | None = None) -> str:
+    """Install /openhippo as a personal Claude Code skill, with this copy's own command written in."""
+    return install_ignore_command(target or claude_dir() / "skills" / "openhippo" / "SKILL.md",
+                                  OPEN_SKILL.read_text(encoding="utf-8").replace("{command}", show_command(app_command())))
+
+
+def install_ignore_command(target: Path | None = None, wanted: str | None = None) -> str:
+    """Install /hippoignore (or the skill text given) as a personal Claude Code skill.
+    Returns 'added', 'updated', 'current' or 'theirs'."""
     target = target or claude_dir() / "skills" / "hippoignore" / "SKILL.md"
-    wanted = IGNORE_SKILL.read_text(encoding="utf-8")
+    wanted = wanted if wanted is not None else IGNORE_SKILL.read_text(encoding="utf-8")
     if target.is_file():
         existing = target.read_text(encoding="utf-8", errors="replace")
         if existing == wanted:
@@ -499,6 +581,9 @@ def setup(paths: Paths, yes: bool = False, out=print, asker: Asker | None = None
                  "theirs": f"   You already have a different skill called hippoignore ({target}); it is left alone."}[state])
             if state != "theirs":
                 out("   the search index and stop Claude saving memories from it.")
+            opener = install_open_command()
+            out("   You already have a different skill called openhippo; it is left alone." if opener == "theirs"
+                else "   The /openhippo command is installed. Type it in Claude Code to open the app.")
 
     if "desktop" in want:
         current = desktop_registered()
@@ -548,14 +633,30 @@ def setup(paths: Paths, yes: bool = False, out=print, asker: Asker | None = None
 
     # 4. conveniences
     out("\n4. Optional")
-    if ask.confirm("   Put a Hippocampus launcher on your desktop (or in your app menu on Linux)?"):
+    made = None
+    if ask.confirm("   Put Hippocampus where you open apps (the desktop; Applications on a Mac; the app menu on Linux)?"):
         made = make_launcher()
-        out(f"   Created {made}" if made else "   Could not create it. Start the app with: hippocampus ui")
+        out((f"   Created {made}, with a link on your desktop. Spotlight finds it as Hippocampus." if sys.platform == "darwin"
+             else f"   Created {made}") if made else "   Could not create it. Start the app with: hippocampus ui")
     if "claude" in want and shutil.which("claude") and ask.confirm(
             "   Add one line to your CLAUDE.md telling Claude to search before saying it does not know?", default=False):
         out(f"   Added to {claude_dir() / 'CLAUDE.md'}" if add_rule() else "   It was already there.")
 
-    out("\nAll set. Open the app with `hippocampus ui`, check things any time with `hippocampus doctor`.")
+    out("\nAll set. To open the app:")
+    if made:
+        out("   - double-click Hippocampus " + ("in Applications or on your desktop" if sys.platform == "darwin"
+            else "on your desktop" if sys.platform == "win32" else "in your app menu"))
+    if "claude" in want and shutil.which("claude"):
+        out("   - type /openhippo in Claude Code (in a new session)")
+    if "desktop" in want and desktop_config() is not None:
+        out('   - ask Claude in the desktop app to "open Hippocampus" (quit and reopen the app first)')
+    out(f"   - or run: {show_command(app_command())}")
+    out("Check things any time with `hippocampus doctor`.")
+    if not store.list_memories(paths):
+        out("\nYour memory is empty so far. What Claude's chat app remembers about you is kept by Claude, not in a folder")
+        out("on this computer, so nothing was there to read. To bring it over, paste this into a Claude chat once the")
+        out("app has been reopened:\n")
+        out(f"   {FIRST_MEMORIES}")
     return 0
 
 
