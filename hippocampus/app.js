@@ -1654,6 +1654,7 @@ function renderHealth() {
       sync.disabled = true; sync.textContent = 'Syncing';
       try { const out = await post('/api/sync', {}); toast(out.lines.join('. ') || 'Synced', !out.ok); } catch (err) { toast(err.message, true); }
       await load();
+      sync.disabled = false; sync.textContent = 'Sync now';    // load() leaves the page as it is when nothing changed
     };
     const box = el('section', { className: 'group cloud' + (wrong ? ' serious' : ' fine') },
       el('h2', {}, wrong ? 'The cloud copy needs a look' : 'Cloud copy', el('span', { className: 'n', textContent: wrong ? String(wrong) : 'in step' }), el('span', { className: 'push' }), sync),
@@ -1683,7 +1684,8 @@ function renderHealth() {
         const out = await post('/api/import', { path: path.value });
         toast(`${out.added} added, ${out.updated} updated, ${out.unchanged} unchanged. Search now finds them`);
         await load();
-      } catch (err) { toast(err.message, true); go.disabled = false; go.textContent = 'Import'; }
+      } catch (err) { toast(err.message, true); }
+      go.disabled = false; go.textContent = 'Import';             // load() leaves the page as it is when nothing changed
     };
     settings.append(el('div', { className: 'setting stack' }, el('span', { className: 'words' }, el('strong', { textContent: 'claude.ai conversations' }),
       el('small', { textContent: `${data.imported ? plural(data.imported, 'conversation', 'conversations') + ' imported.' : 'None imported yet.'} In claude.ai, open Settings, Privacy, Export data, then give the zip here. They are indexed on this computer only.` })),
