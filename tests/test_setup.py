@@ -234,8 +234,8 @@ class SetupTests(SetupBase):
         app = (Path(setup.__file__).with_name("app.js")).read_text(encoding="utf-8")
         self.assertIn(setup.FIRST_MEMORIES, app)
 
-    def test_window_opens_where_it_was_last_fitted_and_identity_calls_do_nothing_off_windows(self):
-        from hippocampus import web, winshell
+    def test_window_opens_where_it_was_last_fitted(self):
+        from hippocampus import web
         data = Path(self.tmp.name) / "data"
         data.mkdir(exist_ok=True)
         (data / "window.json").write_text('{"place": [-11, -45, 2582, 1584], "scale": 1.5}', encoding="utf-8")
@@ -243,8 +243,6 @@ class SetupTests(SetupBase):
         (data / "window.json").write_text("not json", encoding="utf-8")
         if sys.platform != "win32":                           # nothing saved and no Windows calls to make: a plain default
             self.assertEqual(web._opening_place(data), ["--window-position=0,0", "--window-size=1280,800"])
-            self.assertFalse(winshell.mark_window(1, "x"))
-            self.assertFalse(winshell.mark_shortcut(data / "none.lnk"))
 
     def test_open_app_tool_starts_the_app_detached(self):
         from hippocampus import server

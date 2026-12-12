@@ -377,7 +377,6 @@ def fit_window(bar: int, edge: int = 0, remember: Path | None = None) -> bool:
             return False
         work = info.work
         place = (work.left - edge, work.top - bar, work.right - work.left + 2 * edge, work.bottom - work.top + bar + edge)
-        _identify(window)
         if remember:                      # so the next launch opens at this size, not at a small one that then jumps
             try:
                 user.GetDpiForWindow.argtypes = [wintypes.HWND]
@@ -390,14 +389,6 @@ def fit_window(bar: int, edge: int = 0, remember: Path | None = None) -> bool:
     finally:
         if before:
             user.SetThreadDpiAwarenessContext(ctypes.c_void_p(before))
-
-
-def _identify(window) -> None:
-    """Windows only: the window and the Hippocampus shortcut are one app to the taskbar (see winshell)."""
-    from . import winshell
-    from .setup import app_command
-    icon = HERE / "icon.ico"
-    winshell.mark_window(window, subprocess.list2cmdline(app_command()), str(icon) if icon.is_file() else "")
 
 
 def _opening_place(data_dir: Path) -> list[str]:
@@ -485,7 +476,6 @@ def focus_window() -> bool:
         return False
     if user.IsIconic(window):
         user.ShowWindow(window, 9)                                       # SW_RESTORE
-    _identify(window)
     user.SetForegroundWindow(window)
     return True
 
@@ -514,18 +504,6 @@ def show(url: str, data_dir: Path, tab: bool = False) -> None:
                               "--disable-features=OptimizationGuideModelDownloading,OptimizationHints,Translate",
                               "--hide-crash-restore-bubble"],
                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            if sys.platform == "win32":                # name the window as soon as it exists, so no second taskbar icon shows
-                def name_it():
-                    import ctypes
-                    from ctypes import wintypes
-                    find = ctypes.windll.user32.FindWindowW
-                    find.restype = wintypes.HWND
-                    for _ in range(200):
-                        window = find("Chrome_WidgetWin_1", "Hippocampus")
-                        if window:
-                            return _identify(window)
-                        time.sleep(0.05)
-                threading.Thread(target=name_it, daemon=True).start()
             return
         except OSError:
             pass
