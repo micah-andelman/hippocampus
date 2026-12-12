@@ -476,8 +476,32 @@ def focus_window() -> bool:
         return False
     if user.IsIconic(window):
         user.ShowWindow(window, 9)                                       # SW_RESTORE
+    _identify(window)
     user.SetForegroundWindow(window)
     return True
+
+
+def _identify(window: int) -> bool:
+    """Windows only: the open window is Hippocampus to the taskbar, not the browser (see winshell). Never raises."""
+    try:
+        from . import winshell
+        from .setup import app_command, windowless
+        icon = HERE / "icon.ico"
+        return winshell.mark_window(window, subprocess.list2cmdline(windowless(app_command())),
+                                    str(icon) if icon.is_file() else "")
+    except Exception:
+        return False
+
+
+def _identify_when_open() -> None:
+    """Wait for the app's new window, then identify it. Runs on its own thread; never raises."""
+    try:
+        from . import winshell
+        window = winshell.find_app_window()
+        if window:
+            _identify(window)
+    except Exception:
+        pass
 
 
 def show(url: str, data_dir: Path, tab: bool = False) -> None:
@@ -504,6 +528,8 @@ def show(url: str, data_dir: Path, tab: bool = False) -> None:
                               "--disable-features=OptimizationGuideModelDownloading,OptimizationHints,Translate",
                               "--hide-crash-restore-bubble"],
                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if sys.platform == "win32":
+                threading.Thread(target=_identify_when_open, daemon=True).start()
             return
         except OSError:
             pass

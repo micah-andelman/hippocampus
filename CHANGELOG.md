@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Windows: one taskbar icon.** The app's window now tells the taskbar it is Hippocampus, not the browser: it carries the app's own id, and how to start the app again, so **Pin to taskbar** on the open window pins Hippocampus and the window lights that pin from then on. A shortcut setup makes from scratch carries the same id. Existing and pinned shortcuts are never changed.
+
 ## 0.3.5
 
 - The remote connector serves its own icon, so Claude shows the Hippocampus icon for it and not the icon of the site it is hosted beside. Redeploy the connector to get it.

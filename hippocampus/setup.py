@@ -40,6 +40,15 @@ def app_command() -> list[str]:
     return command[:-1] + ["ui", "--auto-exit"]
 
 
+def windowless(command: list[str]) -> list[str]:
+    """Windows: the same command with pythonw in place of python, so no console window sits behind the app."""
+    exe = Path(command[0])
+    quiet = exe.with_name("pythonw.exe")
+    if exe.name.lower() == "python.exe" and quiet.is_file():
+        return [str(quiet), *command[1:]]
+    return list(command)
+
+
 def claude(*args: str, runner=subprocess.run) -> tuple[int, str]:
     """Run the `claude` command. Returns (exit code, output); (127, '') when it is not installed."""
     exe = shutil.which("claude")
@@ -307,11 +316,9 @@ def make_launcher(command: list[str] | None = None, desktop: Path | None = None)
         if sys.platform == "win32":
             desktop = desktop or _windows_desktop()
             target = _free_name(desktop, "Hippocampus", ".lnk", _shortcut_is_ours)
-            exe = Path(command[0])
-            windowless = exe.with_name("pythonw.exe")
-            if exe.name.lower() == "python.exe" and windowless.is_file():
-                exe = windowless                                    # no console window behind the app
-            arguments = subprocess.list2cmdline(command[1:])
+            fresh = not target.exists()
+            exe, *rest = windowless(command)
+            arguments = subprocess.list2cmdline(rest)
             icon = Path(__file__).resolve().parent / "icon.ico"
             script = ("$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:HIPPO_LNK);"
                       "$s.TargetPath=$env:HIPPO_EXE;$s.Arguments=$env:HIPPO_ARGS;"
@@ -321,6 +328,9 @@ def make_launcher(command: list[str] | None = None, desktop: Path | None = None)
                    "HIPPO_ICON": str(icon) if icon.is_file() else ""}
             subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
                            env=env, check=True, capture_output=True, timeout=60)
+            if fresh:                                               # never one that was there before: it may be pinned
+                from . import winshell
+                winshell.mark_new_shortcut(target)
             return target
         if any("\n" in part or "\r" in part for part in command):
             return None                                             # no safe way to write that into a launcher
