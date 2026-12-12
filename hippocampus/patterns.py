@@ -205,7 +205,7 @@ def _sort_batch(state: dict, batch: list[tuple[str, list[str], str]], runner, sk
     data = _parse(runner(INSTRUCTIONS.format(skills=skill_names or "(none)", existing=existing, sessions=sessions)))
     by_id = {p["id"]: p for p in state["patterns"]}
     made = 0
-    for new in data.get("new") or []:
+    for new in data.get("new") if isinstance(data.get("new"), list) else []:
         if not isinstance(new, dict) or not isinstance(new.get("name"), str) or not new["name"].strip():
             continue
         pid = _next_id(state)
@@ -239,12 +239,12 @@ def merge_duplicates(state: dict, runner) -> int:
     data = _parse(runner(MERGE.format(kinds=kinds)))
     by_id = {p["id"]: p for p in state["patterns"]}
     merged = 0
-    for group in data.get("merge") or []:
-        keep = by_id.get(group.get("keep")) if isinstance(group, dict) else None
+    for group in data.get("merge") if isinstance(data.get("merge"), list) else []:
+        keep = by_id.get(group.get("keep")) if isinstance(group, dict) and isinstance(group.get("keep"), str) else None
         if not keep:
             continue
-        for drop_id in group.get("drop") or []:
-            drop = by_id.get(drop_id)
+        for drop_id in group.get("drop") if isinstance(group.get("drop"), list) else []:
+            drop = by_id.get(drop_id) if isinstance(drop_id, str) else None
             if not drop or drop is keep:
                 continue
             have = {s["id"] for s in keep["sessions"]}

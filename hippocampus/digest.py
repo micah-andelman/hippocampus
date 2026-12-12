@@ -69,6 +69,16 @@ Reply with JSON only, no prose:
 {{"disagree": [{{"pair": "<pair key>", "what": "one sentence saying what differs, naming both values"}}]}}"""
 
 
+def _list(value) -> list:
+    """A list from a model's reply, or [] when it sent something else there."""
+    return value if isinstance(value, list) else []
+
+
+def _key(value) -> str:
+    """A key from a model's reply: only text can name a session or pair (a list or object is no key)."""
+    return value if isinstance(value, str) else ""
+
+
 # ---------- settings and state ----------
 
 def _settings(paths: Paths) -> dict:
@@ -196,10 +206,10 @@ def _read_batch(paths: Paths, state: dict, batch: list[dict], runner, room: int)
                                              "summary": " ".join(text.split())[:400]}
     queued = []
     waiting = {i["name"] for i in store.list_inbox(paths)}
-    for mem in data.get("memories") or []:
+    for mem in _list(data.get("memories")):
         if len(queued) >= room or not isinstance(mem, dict):
             break
-        item = keys.get(mem.get("session"))
+        item = keys.get(_key(mem.get("session")))
         try:
             slug = store.slugify(str(mem.get("name", "")))
         except ValueError:
@@ -311,8 +321,8 @@ def check_disagreements(paths: Paths, runner=patterns.claude_runner) -> dict:
         data = patterns._parse(runner(DISAGREE.format(pairs=pairs)))
         for key, (a, b) in keys.items():
             state["asked"][_pair_key(a, b)] = time.time()
-        for row in data.get("disagree") or []:
-            pair = keys.get(row.get("pair")) if isinstance(row, dict) else None
+        for row in _list(data.get("disagree")):
+            pair = keys.get(_key(row.get("pair"))) if isinstance(row, dict) else None
             what = " ".join(str(row.get("what", "")).split())[:300] if pair else ""
             if pair and what:
                 state["found"].append({"key": _pair_key(*pair), "a": pair[0]["name"], "b": pair[1]["name"], "what": what})

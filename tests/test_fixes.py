@@ -73,6 +73,41 @@ class FileNameWinsTest(Base):
         self.assertTrue(self.old.exists())
 
 
+class OddModelReplyTest(Base):
+    """`hippocampus nightly` reads JSON a model wrote. A list or object where a key belongs must not crash it."""
+
+    def test_digest_skips_a_memory_whose_session_is_not_text(self):
+        import time
+        from hippocampus import digest
+        path = self.paths.projects_dir / "p" / "one.jsonl"
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps({"type": "user", "message": {"content": "please always answer in metric units"},
+                                    "timestamp": "2026-01-01T00:00:00Z"}) + "\n", encoding="utf-8")
+        old = time.time() - 3 * 3600
+        os.utime(path, (old, old))
+        reply = json.dumps({"sessions": {"s1": "Talked units."}, "memories": [
+            {"session": ["s1"], "name": "metric", "description": "d", "type": "user", "body": "b",
+             "quote": "please always answer in metric units"}]})
+        got = digest.run(self.paths, runner=lambda prompt: reply)
+        self.assertEqual((got["sessions"], got["drafts"]), (1, []))
+
+    def test_disagreement_check_skips_a_pair_key_that_is_not_text(self):
+        from hippocampus import digest
+        store.save(self.paths, "launch-a", "robot launch date plan", "project", "March.", section="Projects")
+        store.save(self.paths, "launch-b", "robot launch date plan too", "project", "May.", section="Projects")
+        reply = json.dumps({"disagree": [{"pair": ["p1"], "what": "x"}]})
+        self.assertEqual(digest.check_disagreements(self.paths, lambda prompt: reply)["found"], 0)
+
+    def test_merge_skips_ids_that_are_not_text(self):
+        from hippocampus import patterns
+        state = {"patterns": [{"id": "p1", "name": "a", "sessions": [{"id": "x"}]},
+                              {"id": "p2", "name": "b", "sessions": [{"id": "y"}]}]}
+        for reply in ({"merge": [{"keep": ["p1"], "drop": ["p2"]}]}, {"merge": [{"keep": "p1", "drop": [["p2"]]}]},
+                      {"merge": [{"keep": "p1", "drop": 2}]}, {"merge": 5}):
+            self.assertEqual(patterns.merge_duplicates(state, lambda prompt: json.dumps(reply)), 0)
+        self.assertEqual(len(state["patterns"]), 2)
+
+
 class SecretCheckTest(unittest.TestCase):
     def test_settings_named_like_environment_variables_are_caught(self):
         from hippocampus import cloud
