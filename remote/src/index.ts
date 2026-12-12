@@ -10,6 +10,7 @@
  * - Sign-in is OAuth (for the Claude client) gated by the owner's passphrase (Worker secret OWNER_PASSPHRASE)
  *   and an allow-list of redirect hosts, so a stranger can neither connect nor register their own app.
  */
+import { ICON_PNG_BASE64 } from "./icon";
 import OAuthProvider, { AuthorizationError, CimdFetchError, authorizationErrorRedirect } from "@cloudflare/workers-oauth-provider";
 import type { ConsentDescription } from "@cloudflare/workers-oauth-provider";
 
@@ -289,7 +290,8 @@ async function handleRpc(env: Env, msg: any): Promise<any | null> {
       return ok({
         protocolVersion: params?.protocolVersion || "2025-06-18",
         capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: "hippocampus-remote", version: "0.1.0" },
+        serverInfo: { name: "hippocampus-remote", title: "Hippocampus", version: "0.1.0",
+                      icons: [{ src: `data:image/png;base64,${ICON_PNG_BASE64}`, mimeType: "image/png", sizes: ["128x128"] }] },
         instructions: INSTRUCTIONS,
       });
     case "ping":
@@ -326,10 +328,10 @@ let formTargets = "";
 function page(title: string, inner: string, status = 200, headers = new Headers()): Response {
   headers.set("Content-Type", "text/html; charset=utf-8");
   headers.set("X-Frame-Options", "DENY");
-  headers.set("Content-Security-Policy", `default-src 'none'; style-src 'unsafe-inline'; form-action 'self'${formTargets}; frame-ancestors 'none'`);
+  headers.set("Content-Security-Policy", `default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; form-action 'self'${formTargets}; frame-ancestors 'none'`);
   headers.set("Cache-Control", "no-store");
   return new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${esc(title)}</title>
+<title>${esc(title)}</title><link rel="icon" type="image/png" href="/favicon.png">
 <style>body{font:16px/1.5 system-ui,sans-serif;max-width:30rem;margin:4rem auto;padding:0 1rem;background:#111;color:#eee}
 input{width:100%;padding:.6rem;font-size:1rem;margin:.4rem 0 1rem;box-sizing:border-box}button{padding:.6rem 1.2rem;font-size:1rem;margin-right:.5rem}
 .muted{color:#999;font-size:.9rem}.err{color:#f88}</style>${inner}`, { status, headers });
@@ -366,6 +368,10 @@ async function noteFail(env: Env) {
 const defaultHandler = {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+    if (["/favicon.ico", "/favicon.png", "/apple-touch-icon.png"].includes(url.pathname)) {
+      const bytes = Uint8Array.from(atob(ICON_PNG_BASE64), (c) => c.charCodeAt(0));
+      return new Response(bytes, { headers: { "Content-Type": "image/png", "Cache-Control": "public, max-age=86400" } });
+    }
     if (url.pathname === "/") return page("Hippocampus", "<h1>Hippocampus</h1><p>A private memory connector.</p>");
     if (url.pathname !== "/authorize") return new Response("Not found", { status: 404 });
     const oauth = env.OAUTH_PROVIDER;
