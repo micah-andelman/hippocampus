@@ -1739,7 +1739,10 @@ function renderSessions() {
       const row = el('button', { className: 'session' },
         el('span', { className: 'top' }, el('strong', { textContent: r.title || 'Untitled session' }), r.project ? el('span', { className: 'chip', textContent: r.project }) : null),
         el('span', { className: 'sum', textContent: r.summary }));
-      row.onclick = () => { $('q').value = query = r.title || r.summary.split(' ').slice(0, 5).join(' '); $('q').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' })); };
+      row.onclick = () => {                               // as if typed: the list, the brain and the count follow, then the search runs
+        $('q').value = r.title || r.summary.split(' ').slice(0, 5).join(' ');
+        $('q').dispatchEvent(new Event('input')); $('q').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+      };
       list.append(row);
     }
     if (!shown.length) list.append(el('p', { className: 'empty', textContent: 'No session matches.' }));
