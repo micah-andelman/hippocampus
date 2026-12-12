@@ -30,7 +30,7 @@ const el = (tag, props = {}, ...kids) => {
   return node;
 };
 
-let data = null, nodes = [], byName = new Map(), links = [], dust = [], timeline = null;
+let data = null, nodes = [], byName = new Map(), byStem = new Map(), links = [], dust = [], timeline = null;
 let view = 'brain', selected = null, hover = null, query = '', sectionFilter = null;
 let sortKey = 'title', sortDir = 1, sortBefore = null;   // sortBefore: the order to go back to when a search is cleared
 let kindFilter = null, whenFilter = '', flagFilter = '';  // the List page's own filters: kind, how recent, and what needs a look
@@ -365,23 +365,25 @@ function fitTimeline(roomW) {
 }
 
 /* ---------- build everything from the server's state ---------- */
+// a [[link]] names a memory by its name, or by its file name without .md (the health check accepts both)
+const linkTarget = (name) => byName.get(name) || byStem.get(name);
 function build() {
   const old = new Map(nodes.map((n) => [n.m.name, n.pos]));
-  byName = new Map();
+  byName = new Map(); byStem = new Map();
   nodes = data.memories.map((m) => {
     const node = { m, color: colorOf(m.section), region: regionOf(m.section), targets: {}, deg: 0, t: 0,
                    pos: old.get(m.name) || null, sx: 0, sy: 0, ss: 1, depth: 0, lit: 1, near: new Set(), back: [] };
-    byName.set(m.name, node);
+    byName.set(m.name, node); byStem.set(m.stem, node);
     return node;
   });
   const seen = new Set();
   links = [];
   for (const node of nodes) {
     for (const target of node.m.links) {
-      const other = byName.get(target);
+      const other = linkTarget(target);
       if (!other) continue;
       other.back.push(node);
-      const key = [node.m.name, target].sort().join('|');
+      const key = [node.m.name, other.m.name].sort().join('|');
       if (seen.has(key)) continue;
       seen.add(key);
       links.push([node, other]);
@@ -896,7 +898,7 @@ function inline(text, into) {
       textContent: part.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '') }));
     else if (part.startsWith('*')) into.append(el('em', { textContent: part.slice(1, -1) }));
     else if (part.startsWith('[[')) {
-      const name = part.slice(2, -2).split('|')[0].trim(), target = byName.get(name);
+      const name = part.slice(2, -2).split(/[|#]/)[0].trim(), target = linkTarget(name);
       if (target) into.append(el('button', { className: 'link', textContent: target.m.title, onclick: () => select(target) }));
       else into.append(name);
     } else into.append(part);
@@ -991,7 +993,7 @@ function select(node) {
     el('span', { className: 'chip sec' }, dot, m.section || 'Not in the index'),
     m.type ? el('span', { className: 'chip', textContent: m.type }) : null,
     el('span', { className: 'when', textContent: `Last dated ${niceDate(m.newest)}` }));
-  const out = node.m.links.map((name) => byName.get(name)).filter(Boolean);
+  const out = node.m.links.map(linkTarget).filter(Boolean);
   const edit = el('button', { className: 'btn go', textContent: 'Edit', title: 'Edit this memory here (or double-click the text)',
     onclick: () => editMemory(node) });
   const text = el('div', { className: 'editable', title: 'Double-click to edit' }, prose(m.body));
