@@ -51,10 +51,11 @@ SHIM = r"""/* Hosted demo: there is no Hippocampus server behind this page, so i
     if (!url.pathname.startsWith('/api/')) return real(input, init);
     if (url.pathname === '/api/ping') return json({ ok: true });
     state = state || await load();
+    const find = (wanted) => state.memories.find((x) => x.file === wanted) || state.memories.find((x) => x.name === wanted);   // the page sends the file name
     if ((init.method || 'GET') !== 'GET') {
       // editing works here, but only in this tab: nothing is sent anywhere, and a reload brings the demo back
       if (url.pathname === '/api/edit') {
-        const ask = JSON.parse(init.body || '{}'), m = state.memories.find((x) => x.name === ask.name);
+        const ask = JSON.parse(init.body || '{}'), m = find(ask.name);
         if (!m) return json({ error: 'no memory by that name' }, 400);
         const desc = String(ask.description || '').replace(/"/g, "'").replace(/\s*\n\s*/g, ' ').trim().slice(0, 400);
         const body = String(ask.body || '').replace(/\r\n/g, '\n').trim();
@@ -89,7 +90,7 @@ SHIM = r"""/* Hosted demo: there is no Hippocampus server behind this page, so i
         return json({ ok: true, demo: true });
       }
       if (url.pathname === '/api/reviewed') {
-        const ask = JSON.parse(init.body || '{}'), m = state.memories.find((x) => x.name === ask.name);
+        const ask = JSON.parse(init.body || '{}'), m = find(ask.name);
         if (!m) return json({ error: 'no memory by that name' }, 400);
         m.stale = '';
         state.review.stale = state.review.stale.filter((x) => x.name !== m.name);
@@ -106,19 +107,19 @@ SHIM = r"""/* Hosted demo: there is no Hippocampus server behind this page, so i
         return json({ ok: true, demo: true });
       }
       if (url.pathname === '/api/restore') {
-        const ask = JSON.parse(init.body || '{}'), m = state.memories.find((x) => x.name === ask.name);
-        const kept = (state.history[ask.name] || []), old = kept.find((v) => v.id === ask.version);
+        const ask = JSON.parse(init.body || '{}'), m = find(ask.name);
+        const kept = (m && state.history[m.name] || []), old = kept.find((v) => v.id === ask.version);
         if (!m || !old) return json({ error: 'that earlier version was not found' }, 400);
         const now = { id: 'now-' + Date.now(), when: new Date().toISOString().slice(0, 16).replace('T', ' '), description: m.description, body: m.body };
         Object.assign(m, { description: old.description, body: old.body, mtime: Date.now() / 1000 });
-        state.history[ask.name] = [now, ...kept.filter((v) => v !== old)];
+        state.history[m.name] = [now, ...kept.filter((v) => v !== old)];
         return json({ ok: true, file: m.file, demo: true });
       }
       return json({ error: 'This is a read-only demo. Install Hippocampus to approve and reject memories.' }, 403);
     }
     if (url.pathname === '/api/state') return json(state);
     if (url.pathname === '/api/skills') return json(state.skills);
-    if (url.pathname === '/api/history') return json({ versions: state.history[url.searchParams.get('name')] || [] });
+    if (url.pathname === '/api/history') { const m = find(url.searchParams.get('name')); return json({ versions: (m && state.history[m.name]) || [] }); }
     if (url.pathname === '/api/search') {
       const terms = (url.searchParams.get('q') || '').toLowerCase().split(/\s+/).filter(Boolean);
       const has = (text) => terms.length > 0 && terms.every((t) => text.toLowerCase().includes(t));

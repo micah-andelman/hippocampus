@@ -999,7 +999,7 @@ function select(node) {
     el('header', { className: 'note-head' }, facts, el('h2', { textContent: m.title }),
       m.description ? el('p', { className: 'lede', textContent: m.description }) : null),
     m.stale ? el('p', { className: 'warn' }, `May be out of date: ${m.stale}. `,
-      el('button', { className: 'link', textContent: 'It is still true', onclick: () => stillTrue(m.name, m.title) })) : null,
+      el('button', { className: 'link', textContent: 'It is still true', onclick: () => stillTrue(m.name, m.title, m.file) })) : null,
     m.indexed ? null : el('p', { className: 'warn', textContent: 'Not listed in MEMORY.md, so Claude never loads it.' }),
     text,
     ...related('Links to', out), ...related('Linked from', node.back),
@@ -1011,9 +1011,9 @@ function select(node) {
       el('button', { className: 'btn quiet danger', textContent: 'Delete', title: 'Remove this memory for good (asks you to confirm first)',
         onclick: () => deleteMemory(node) })));
 }
-async function stillTrue(name, title) {
+async function stillTrue(name, title, file) {
   try {
-    await post('/api/reviewed', { name });
+    await post('/api/reviewed', { name: file || name });
     toast(`Marked ${title} as still true today`);
     await load();
     if (selected && byName.get(name)) select(byName.get(name));
@@ -1023,7 +1023,7 @@ async function stillTrue(name, title) {
 async function showHistory(node) {
   const m = node.m;
   let versions = [];
-  try { versions = (await (await fetch('/api/history?name=' + encodeURIComponent(m.name))).json()).versions || []; }
+  try { versions = (await (await fetch('/api/history?name=' + encodeURIComponent(m.file))).json()).versions || []; }
   catch (err) { return toast('Could not read the earlier versions', true); }
   const back = el('button', { className: 'btn', textContent: 'Back to the memory', onclick: () => select(node) });
   const parts = [el('h2', { textContent: `Earlier versions of ${m.title}` }),
@@ -1034,7 +1034,7 @@ async function showHistory(node) {
     put.onclick = async () => {
       put.disabled = true;
       try {
-        await post('/api/restore', { name: m.name, version: v.id });
+        await post('/api/restore', { name: m.file, version: v.id });
         toast(`Put back the ${niceDate(v.when.slice(0, 10))} version. The one it replaced is kept too`);
         await load();
         if (byName.get(m.name)) select(byName.get(m.name));
@@ -1053,7 +1053,7 @@ async function showHistory(node) {
 async function deleteMemory(node) {
   const m = node.m;
   let plan;
-  try { plan = await post('/api/delete-check', { name: m.name }); }
+  try { plan = await post('/api/delete-check', { name: m.file }); }
   catch (err) { return toast(err.message, true); }
   const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
   const gone = [`the file ${plan.file}`];
@@ -1104,7 +1104,7 @@ function editMemory(node) {
     if (!changed()) return stop();
     save.disabled = cancel.disabled = true; save.textContent = 'Saving';
     try {
-      const out = await post('/api/edit', { name: m.name, title: m.title_editable ? title.value : null, description: desc.value, body: body.value, mtime: m.mtime });
+      const out = await post('/api/edit', { name: m.file, title: m.title_editable ? title.value : null, description: desc.value, body: body.value, mtime: m.mtime });
       editing = null; toast(out.demo ? 'Saved in this demo only. Reload the page to start over' : `Saved ${m.title}. The old version is in holding`);
       await load();
       const fresh = byName.get(m.name); if (fresh) select(fresh);
@@ -1607,7 +1607,7 @@ function renderHealth() {
   group('Links that lead nowhere', 'A [[link]] tells Claude to go and read another memory. These name one that was renamed, deleted or never written.', true, r.broken_links,
     (f) => {
       const [from, to] = f.split(' -> [['), target = (to || '').replace(/\]\]$/, ''), node = nodeOf(from);
-      const unlink = node && target ? act('Keep the words, drop the link', () => post('/api/edit', { name: node.m.name, description: node.m.description, mtime: node.m.mtime,
+      const unlink = node && target ? act('Keep the words, drop the link', () => post('/api/edit', { name: node.m.file, description: node.m.description, mtime: node.m.mtime,
         body: node.m.body.split(`[[${target}]]`).join(target) }), 'Link removed; the earlier version is in History') : null;
       return item([memoryLink(from), ' links to ', el('code', { textContent: `[[${target}]]` }), ', and no memory has that name.'], '', '',
         'Write that memory, point the link at the right one, or:', unlink, open(from));
@@ -1618,7 +1618,7 @@ function renderHealth() {
       const how = marked ? 'Asked because its own description calls it stale.'
         : `Asked because ${o.type || 'such'} notes are checked after ${o.limit_days} days, and the newest date in this one is ${node ? niceDate(node.m.newest) + ', ' : ''}${plural(o.age_days, 'day', 'days')} ago.`;
       return item([memoryLink(o.name), ' says:'], how, o.check || o.description, 'Is that still true?',
-        act('Yes, still true', () => post('/api/reviewed', { name: o.name }), 'Marked as still true today'), open(o.name, 'No, update it'));
+        act('Yes, still true', () => post('/api/reviewed', { name: node ? node.m.file : o.name }), 'Marked as still true today'), open(o.name, 'No, update it'));
     }, 'Nothing looks out of date: every memory has a date recent enough for its kind');
   group('Two memories on the same subject', 'When two notes cover the same ground, one gets updated and the other is left behind, and then they disagree.', false, r.possible_overlaps,
     (o) => item([memoryLink(o.a), ' and ', memoryLink(o.b), ' have nearly the same name and description.'], '', '',

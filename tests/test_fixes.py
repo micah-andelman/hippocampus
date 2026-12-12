@@ -73,6 +73,41 @@ class FileNameWinsTest(Base):
         self.assertTrue(self.old.exists())
 
 
+class PageSendsFileNamesTest(Base):
+    """`alpha.md` is called "Alpha project"; `zeta.md` has `name: alpha`. Acting on zeta must reach zeta.md."""
+
+    def setUp(self):
+        super().setUp()
+        (self.paths.memory_dir / "alpha.md").write_text(note("Alpha project", "the first", "A."), encoding="utf-8")
+        (self.paths.memory_dir / "zeta.md").write_text(note("alpha", "the last", "Z."), encoding="utf-8")
+
+    def test_the_server_resolves_a_file_name_to_that_file(self):
+        import threading
+        import urllib.request
+        from hippocampus.web import make_server
+        server = make_server(self.paths, 0)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            req = urllib.request.Request(f"http://127.0.0.1:{server.server_address[1]}/api/delete-check",
+                                         data=json.dumps({"name": "zeta.md"}).encode(), method="POST",
+                                         headers={"Content-Type": "application/json", "X-Hippocampus": "1"})
+            with urllib.request.urlopen(req) as res:
+                self.assertEqual(json.loads(res.read())["file"], "zeta.md")
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_the_page_sends_the_file_name_not_the_name_field(self):
+        app = (Path(store.__file__).with_name("app.js")).read_text(encoding="utf-8")
+        for call in ("/api/edit', { name: m.name", "/api/delete-check', { name: m.name", "/api/restore', { name: m.name",
+                     "/api/history?name=' + encodeURIComponent(m.name)", "/api/edit', { name: node.m.name",
+                     "/api/reviewed', { name })", "/api/reviewed', { name: o.name })"):
+            self.assertNotIn(call, app)
+        for call in ("/api/edit', { name: m.file", "/api/delete-check', { name: m.file", "/api/restore', { name: m.file",
+                     "/api/history?name=' + encodeURIComponent(m.file)"):
+            self.assertIn(call, app)
+
+
 class OddModelReplyTest(Base):
     """`hippocampus nightly` reads JSON a model wrote. A list or object where a key belongs must not crash it."""
 
