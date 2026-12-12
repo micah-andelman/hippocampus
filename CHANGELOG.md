@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The paste-into-Claude install prompt now upgrades an existing copy the way it was installed (no second copy beside it), checks the version that ends up running, uses Homebrew for uv when you have it, opens the Mac app the way a double-click does, and leaves "quit and reopen Claude" for last, since quitting can end the session doing the install.
 - **Windows: the app window opens in place.** It used to open as a smaller window and then jump to fill the screen. It now opens at the size and place it was last fitted to (and at the size of the screen the very first time).
 
 ## 0.3.3
