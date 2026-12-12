@@ -946,6 +946,7 @@ function prose(body) {
 
 /* ---------- detail panel ---------- */
 function openPanel(...content) {
+  delete $('panel-body').dataset.note;                    // select() marks it again when the panel shows a memory
   $('panel-body').replaceChildren(...content.filter((c) => c !== null && c !== undefined));
   $('panel').hidden = false; $('panel').scrollTop = 0;
   document.body.classList.add('panel-open');
@@ -1010,6 +1011,16 @@ function select(node) {
         onclick: () => showHistory(node) }),
       el('button', { className: 'btn quiet danger', textContent: 'Delete', title: 'Remove this memory for good (asks you to confirm first)',
         onclick: () => deleteMemory(node) })));
+  $('panel-body').dataset.note = m.file;
+}
+/* After a reload the memories are new objects: point the open panel at the new one, and redraw it if the memory changed. */
+function keepPanel(was) {
+  if (!was || editing) return;
+  const fresh = nodes.find((n) => n.m.file === was.m.file), showing = $('panel-body').dataset.note === was.m.file;
+  if (!fresh) { if (showing) { selected = null; closePanel(); } return; }
+  const changed = fresh.m.mtime !== was.m.mtime;
+  selected = fresh;
+  if (showing && changed) { const at = $('panel').scrollTop; select(fresh); $('panel').scrollTop = at; }
 }
 async function stillTrue(name, title, file) {
   try {
@@ -1952,7 +1963,9 @@ async function load(quiet = false) {
   if (data && fresh.memory_dir !== data.memory_dir) figuresShown = {};
   stateSeen = sign; data = fresh;
   const at = $('sheet').scrollTop;
+  const was = selected;
   build();
+  keepPanel(was);
   renderFolders();
   $('demo').hidden = !data.demo;
   const r = data.review, issues = r.stale.length + r.not_in_index.length + r.index_points_to_missing.length + r.broken_links.length
