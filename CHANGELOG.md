@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.4
 
 - **One prompt for any starting point.** The paste-into-Claude install prompt now looks before it acts (which system, whether Hippocampus is already installed and how, whether its app is running, which Python and installers are there, which Claude apps), then installs or upgrades one copy, checks the version that ends up running, runs setup and doctor, opens the app, and has a list of what to do when something goes wrong. It leaves "quit and reopen Claude" for last, since quitting can end the session doing the install.
 - `/hippoignore` and `/openhippo` are now installed for anyone who has Claude Code's folder, including people who only use the Code tab of the Claude desktop app and have no `claude` command.
