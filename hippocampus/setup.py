@@ -572,19 +572,6 @@ def setup(paths: Paths, yes: bool = False, out=print, asker: Asker | None = None
                 out("   Run `hippocampus doctor` for the command to try by hand.")
         else:
             out("   Skipped.")
-        if shutil.which("claude"):
-            target = claude_dir() / "skills" / "hippoignore" / "SKILL.md"
-            state = install_ignore_command()
-            out({"added": f"   Added the /hippoignore command ({target}). Type it in a chat to keep that chat out of",
-                 "updated": f"   Updated the /hippoignore command ({target}). Type it in a chat to keep that chat out of",
-                 "current": "   The /hippoignore command is installed. Type it in a chat to keep that chat out of",
-                 "theirs": f"   You already have a different skill called hippoignore ({target}); it is left alone."}[state])
-            if state != "theirs":
-                out("   the search index and stop Claude saving memories from it.")
-            opener = install_open_command()
-            out("   You already have a different skill called openhippo; it is left alone." if opener == "theirs"
-                else "   The /openhippo command is installed. Type it in Claude Code to open the app.")
-
     if "desktop" in want:
         current = desktop_registered()
         if desktop_config() is None:
@@ -616,6 +603,21 @@ def setup(paths: Paths, yes: bool = False, out=print, asker: Asker | None = None
     elif "chatgpt" in found:
         out("   You also have ChatGPT or Codex. To use these tools there too: hippocampus setup --for chatgpt")
 
+    # The slash commands live in Claude Code's own folder. The desktop app's Code tab uses that folder too, with no
+    # `claude` command on the PATH, so this does not wait for the command.
+    if shutil.which("claude") or claude_dir().is_dir():
+        target = claude_dir() / "skills" / "hippoignore" / "SKILL.md"
+        state = install_ignore_command()
+        out({"added": f"   Added the /hippoignore command ({target}). Type it in a chat to keep that chat out of",
+             "updated": f"   Updated the /hippoignore command ({target}). Type it in a chat to keep that chat out of",
+             "current": "   The /hippoignore command is installed. Type it in a chat to keep that chat out of",
+             "theirs": f"   You already have a different skill called hippoignore ({target}); it is left alone."}[state])
+        if state != "theirs":
+            out("   the search index and stop Claude saving memories from it.")
+        opener = install_open_command()
+        out("   You already have a different skill called openhippo; it is left alone." if opener == "theirs"
+            else "   The /openhippo command is installed. Type it in Claude Code to open the app.")
+
     # 3. the index
     out("\n3. Index your past sessions so they can be searched")
     db = index.connect(paths)
@@ -646,7 +648,7 @@ def setup(paths: Paths, yes: bool = False, out=print, asker: Asker | None = None
     if made:
         out("   - double-click Hippocampus " + ("in Applications or on your desktop" if sys.platform == "darwin"
             else "on your desktop" if sys.platform == "win32" else "in your app menu"))
-    if "claude" in want and shutil.which("claude"):
+    if shutil.which("claude") or claude_dir().is_dir():
         out("   - type /openhippo in Claude Code (in a new session)")
     if "desktop" in want and desktop_config() is not None:
         out('   - ask Claude in the desktop app to "open Hippocampus" (quit and reopen the app first)')

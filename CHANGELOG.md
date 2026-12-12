@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- The paste-into-Claude install prompt now upgrades an existing copy the way it was installed (no second copy beside it), checks the version that ends up running, uses Homebrew for uv when you have it, opens the Mac app the way a double-click does, and leaves "quit and reopen Claude" for last, since quitting can end the session doing the install.
+- **One prompt for any starting point.** The paste-into-Claude install prompt now looks before it acts (which system, whether Hippocampus is already installed and how, whether its app is running, which Python and installers are there, which Claude apps), then installs or upgrades one copy, checks the version that ends up running, runs setup and doctor, opens the app, and has a list of what to do when something goes wrong. It leaves "quit and reopen Claude" for last, since quitting can end the session doing the install.
+- `/hippoignore` and `/openhippo` are now installed for anyone who has Claude Code's folder, including people who only use the Code tab of the Claude desktop app and have no `claude` command.
 - **Windows: the app window opens in place.** It used to open as a smaller window and then jump to fill the screen. It now opens at the size and place it was last fitted to (and at the size of the screen the very first time).
 
 ## 0.3.3
