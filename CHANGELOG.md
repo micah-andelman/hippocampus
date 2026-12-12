@@ -3,7 +3,6 @@
 ## Unreleased
 
 - **Windows: the app window opens in place.** It used to open as a smaller window and then jump to fill the screen. It now opens at the size and place it was last fitted to (and at the size of the screen the very first time).
-- **Windows: one taskbar icon.** The open window and the Hippocampus shortcut are now one app to the taskbar: the pinned icon lights up, in place of a second icon appearing beside it. Shortcuts made by earlier versions pick this up when `hippocampus setup` is run again.
 
 ## 0.3.3
 
