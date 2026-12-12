@@ -1,0 +1,53 @@
+"""Regression tests for bugs found in review: each test failed before its fix.
+
+Temp folders and made-up notes only; nothing touches real memory.
+"""
+import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from hippocampus import store  # noqa: E402
+from hippocampus.config import Paths  # noqa: E402
+
+INDEX = "# Memory index\n\n## Work\n- [My day job](role.md) — works at the aquarium\n\n## Projects\n"
+
+
+def note(name, description, body, mem_type="user"):
+    return f'---\nname: {name}\ndescription: "{description}"\nmetadata:\n  type: {mem_type}\n---\n\n{body}\n'
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        root = Path(self.tmp.name)
+        self.paths = Paths(memory_dir=root / "memory", projects_dir=root / "projects", data_dir=root / "data")
+        self.paths.memory_dir.mkdir()
+        self.paths.index_file.write_text(INDEX, encoding="utf-8")
+        (self.paths.memory_dir / "role.md").write_text(note("role", "works at the aquarium", "Feeds the otters."),
+                                                       encoding="utf-8")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+
+class ApproveKeepsTitleTest(Base):
+    def test_approving_a_replacement_keeps_the_title_the_user_gave_it(self):
+        store.propose(self.paths, "role", "runs the aquarium's otter exhibit", "user", "Runs the otter exhibit now.")
+        store.approve(self.paths, "role", "Work")
+        index_text = self.paths.index_file.read_text(encoding="utf-8")
+        self.assertIn("- [My day job](role.md) — runs the aquarium's otter exhibit", index_text)
+        self.assertEqual(index_text.count("(role.md)"), 1)
+
+    def test_an_explicit_title_still_wins(self):
+        store.propose(self.paths, "role", "runs the otter exhibit", "user", "Runs it.")
+        store.approve(self.paths, "role", "Work", title="Job")
+        self.assertIn("- [Job](role.md)", self.paths.index_file.read_text(encoding="utf-8"))
+
+
+if __name__ == "__main__":
+    unittest.main()

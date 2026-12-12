@@ -299,6 +299,9 @@ def approve(paths: Paths, name: str, section: str, text: str | None = None, titl
     item = parse_memory(source)
     if not item["description"] or not item["body"].strip():
         raise ValueError("the memory needs a description line and some text before it can be approved")
+    if not title:                                  # replacing a memory: keep the title MEMORY.md already gives it
+        existing = find_memory(paths, slug)
+        title = (index_map(paths).get(existing["path"].name) or {}).get("title") if existing else None
     return _install(paths, slug, item["description"], item["type"] or "project", item["body"], section,
                     title, source=source, name=item["name"])
 
