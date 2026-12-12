@@ -49,5 +49,21 @@ class ApproveKeepsTitleTest(Base):
         self.assertIn("- [Job](role.md)", self.paths.index_file.read_text(encoding="utf-8"))
 
 
+class SecretCheckTest(unittest.TestCase):
+    def test_settings_named_like_environment_variables_are_caught(self):
+        from hippocampus import cloud
+        for secret in ("DB_PASSWORD=hunter2abc123xyz", "client_secret: 9f8e7d6c5b4a3f2e1d",
+                       "SECRET_KEY=made-up-a1b2c3d4e5f6", "GITHUB_TOKEN=abcdef1234567890abcd",
+                       "aws_secret_access_key = abcdEXAMPLE1234567890abcdEXAMPLE12345678",
+                       '"api_key": "abcd1234efgh5678ijkl"', "sk_live_" + "a1B2" * 6, "rk_test_" + "a1B2" * 6):
+            self.assertTrue(cloud.secret_reason(secret), secret)
+
+    def test_ordinary_words_near_a_colon_still_pass(self):
+        from hippocampus import cloud
+        for ordinary in ("max_tokens: 4096", "Secretary: the front desk", "token_budget: about 2000 words",
+                         "password_policy: twelve characters minimum", "pk_live_ keys are publishable"):
+            self.assertEqual(cloud.secret_reason(ordinary), "", ordinary)
+
+
 if __name__ == "__main__":
     unittest.main()

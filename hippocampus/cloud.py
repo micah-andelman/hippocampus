@@ -32,7 +32,7 @@ BOTH_CHANGED = ("Changed on this computer and in a cloud Claude app since the la
                 "computer's version (the old one is kept in the holding folder).")
 
 _SECRETS = [
-    ("an API key", re.compile(r"\b(?:sk|pk|rk)-(?:ant-|proj-|live-)?[A-Za-z0-9_-]{24,}")),
+    ("an API key", re.compile(r"\b(?:sk|pk|rk)-(?:ant-|proj-|live-)?[A-Za-z0-9_-]{24,}|\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}")),
     ("a GitHub token", re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,})")),
     ("a Slack token", re.compile(r"\bxox[abprs]-[A-Za-z0-9-]{10,}")),
     ("an AWS key", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
@@ -40,7 +40,8 @@ _SECRETS = [
     ("a private key", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")),
     ("a sign-in token", re.compile(r"\beyJ[A-Za-z0-9_-]{16,}\.eyJ[A-Za-z0-9_-]{16,}")),
     ("a password or key", re.compile(
-        r"(?i)\b(?:password|passwd|passphrase|api[_ -]?key|secret|token)\b\s*[:=]\s*[\"'`]?"
+        # also as part of a setting's name: DB_PASSWORD=, client_secret:, SECRET_KEY=, "api_key": ...
+        r"(?i)(?<![A-Za-z0-9])(?:password|passwd|passphrase|api[_ -]?key|secret|token)(?:_[A-Za-z0-9]+)*[\"']?\s*[:=]\s*[\"'`]?"
         r"(?=[^\s\"'`]*\d)(?=[^\s\"'`]*[A-Za-z])[^\s\"'`]{12,}")),
     ("a link with a key in it", re.compile(r"(?i)[?&](?:token|key|secret|sig|signature|auth|access_token)=[^&\s)]{16,}")),
 ]
