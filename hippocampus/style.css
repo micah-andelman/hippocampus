@@ -356,6 +356,12 @@ th:first-child { padding-left: 12px; }
 .group li .claim { margin: 8px 0 0; padding: 6px 12px; border-left: 3px solid var(--hair); font-size: 14.5px; line-height: 1.45; }
 .group li .ask { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 8px; font-weight: 600; font-size: 14px; }
 .group li .ask > span { margin-right: 4px; }
+.group li .what { font-size: 15.5px; }
+.group li .what code { font: 13px Consolas, monospace; padding: 1px 5px; border-radius: 4px; background: var(--lift); }
+.group .why strong { color: var(--paper); font-weight: 600; }
+.group.passed ul { margin-top: 6px; }
+.group.passed li { border: 0; padding: 4px 0 4px 24px; position: relative; color: var(--fog); font-size: 14px; }
+.group.passed li::before { content: ""; position: absolute; left: 3px; top: 9px; width: 9px; height: 5px; border: solid var(--ok); border-width: 0 0 2px 2px; transform: rotate(-45deg); }
 .meter { display: grid; grid-template-columns: 52px 1fr 130px; gap: 14px; align-items: center; margin-top: 10px; font-size: 13.5px; }
 .meter .what { color: var(--fog); }
 .meter .track { height: 6px; border-radius: 999px; background: rgba(255, 255, 255, .08); overflow: hidden; }
