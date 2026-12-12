@@ -529,7 +529,9 @@ def show(url: str, data_dir: Path, tab: bool = False) -> None:
                               "--hide-crash-restore-bubble"],
                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             if sys.platform == "win32":
-                threading.Thread(target=_identify_when_open, daemon=True).start()
+                # not a daemon: when the app was already running, this process ends as soon as the window is
+                # asked for, and a daemon thread would die before the window exists to be identified
+                threading.Thread(target=_identify_when_open).start()
             return
         except OSError:
             pass
