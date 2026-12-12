@@ -284,10 +284,20 @@ def _holding_path(folder: Path, stem: str) -> Path:
     return candidate
 
 
+def _queued(paths: Paths, name: str) -> tuple[Path, bool]:
+    """The queued file for `name`: its exact file name in the inbox ("My Note.md", as the app sends it), else the
+    file its name slugifies to. The flag says whether it was found by its file name."""
+    if name.endswith(".md") and name == Path(name).name and name not in (".md", "..md"):
+        exact = paths.inbox_dir / name
+        if exact.exists() or exact.is_symlink():
+            return exact, True
+    return paths.inbox_dir / f"{slugify(name)}.md", False
+
+
 def approve(paths: Paths, name: str, section: str, text: str | None = None, title: str | None = None) -> Path:
     """Move a queued proposal into the live memory folder and index it."""
-    slug = slugify(name)
-    source = paths.inbox_dir / f"{slug}.md"
+    source, by_file = _queued(paths, name)
+    slug = source.stem
     if not is_plain_file(source):
         raise FileNotFoundError(f"nothing queued under '{slug}'")
     if text is not None and text.strip():
@@ -300,6 +310,8 @@ def approve(paths: Paths, name: str, section: str, text: str | None = None, titl
     item = parse_memory(source)
     if not item["description"] or not item["body"].strip():
         raise ValueError("the memory needs a description line and some text before it can be approved")
+    if by_file:                                    # it goes live under its name, the one the Inbox showed it replacing
+        slug = slugify(item["name"])
     if not title:                                  # replacing a memory: keep the title MEMORY.md already gives it
         existing = find_memory(paths, slug)
         title = (index_map(paths).get(existing["path"].name) or {}).get("title") if existing else None
@@ -406,11 +418,10 @@ def rename_index_title(paths: Paths, file_name: str, title: str) -> bool:
 
 def reject(paths: Paths, name: str) -> Path:
     """Move a queued proposal to the rejected holding folder."""
-    slug = slugify(name)
-    source = paths.inbox_dir / f"{slug}.md"
+    source, _ = _queued(paths, name)
     if not source.exists() and not source.is_symlink():
-        raise FileNotFoundError(f"nothing queued under '{slug}'")
-    target = _holding_path(paths.rejected_dir, slug)
+        raise FileNotFoundError(f"nothing queued under '{source.stem}'")
+    target = _holding_path(paths.rejected_dir, source.stem)
     shutil.move(str(source), str(target))
     return target
 

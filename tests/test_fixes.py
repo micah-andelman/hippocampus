@@ -159,5 +159,44 @@ class SecretCheckTest(unittest.TestCase):
             self.assertEqual(cloud.secret_reason(ordinary), "", ordinary)
 
 
+class InboxByFileNameTest(Base):
+    """A hand-placed inbox file whose name does not slugify to itself can still be approved and rejected."""
+
+    def place(self, file_name, text):
+        self.paths.inbox_dir.mkdir(parents=True, exist_ok=True)
+        (self.paths.inbox_dir / file_name).write_text(text, encoding="utf-8")
+
+    def test_approve_by_file_name_with_no_name_line(self):
+        self.place("My Note.md", '---\ndescription: "likes tea"\n---\n\nDrinks green tea.\n')
+        target = store.approve(self.paths, "My Note.md", "Work")
+        self.assertEqual(target.name, "my-note.md")
+        self.assertIn("green tea", target.read_text(encoding="utf-8"))
+        self.assertFalse((self.paths.inbox_dir / "My Note.md").exists())
+
+    def test_reject_by_file_name(self):
+        self.place("My Note.md", '---\ndescription: "likes tea"\n---\n\nDrinks green tea.\n')
+        moved = store.reject(self.paths, "My Note.md")
+        self.assertTrue(moved.is_file())
+        self.assertFalse((self.paths.inbox_dir / "My Note.md").exists())
+
+    def test_approve_by_file_name_replaces_the_memory_its_name_field_names(self):
+        self.place("odd-file.md", note("role", "runs the otter exhibit", "Runs it now."))
+        target = store.approve(self.paths, "odd-file.md", "Work")
+        self.assertEqual(target.name, "role.md")
+        self.assertIn("Runs it now", target.read_text(encoding="utf-8"))
+
+    def test_names_still_work_and_paths_are_refused(self):
+        store.propose(self.paths, "tea", "likes tea", "user", "Drinks green tea.")
+        self.assertEqual(store.approve(self.paths, "tea", "Work").name, "tea.md")
+        with self.assertRaises(FileNotFoundError):
+            store.reject(self.paths, "../memory/role.md")
+        self.assertTrue((self.paths.memory_dir / "role.md").is_file())
+
+    def test_the_page_sends_the_inbox_file_name(self):
+        app = (Path(store.__file__).with_name("app.js")).read_text(encoding="utf-8")
+        self.assertIn("/api/approve', { name: item.file || item.name", app)
+        self.assertIn("/api/reject', { name: item.file || item.name }", app)
+
+
 if __name__ == "__main__":
     unittest.main()

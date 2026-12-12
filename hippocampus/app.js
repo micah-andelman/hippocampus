@@ -1363,8 +1363,8 @@ function renderInbox() {
       approve.disabled = reject.disabled = true;
       try { await work(); toast(done); await load(); } catch (err) { toast(err.message, true); approve.disabled = reject.disabled = false; }
     };
-    approve.onclick = () => act(() => post('/api/approve', { name: item.name, section: places.length ? section.value : '', text: text.value }), `Approved ${item.name}`);
-    reject.onclick = () => act(() => post('/api/reject', { name: item.name }), `Rejected ${item.name}. Moved to holding, not deleted`);
+    approve.onclick = () => act(() => post('/api/approve', { name: item.file || item.name, section: places.length ? section.value : '', text: text.value }), `Approved ${item.name}`);
+    reject.onclick = () => act(() => post('/api/reject', { name: item.file || item.name }), `Rejected ${item.name}. Moved to holding, not deleted`);
     // show it the way it will read once saved; the raw text is one click away for editing
     const preview = el('div', { className: 'preview' });
     const show = () => {

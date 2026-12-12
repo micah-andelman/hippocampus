@@ -160,7 +160,7 @@ def make_handler(holder: dict, seen: dict | None = None):
             if url.path == "/api/ping":
                 return self._send(200, {"ok": True})
             if url.path == "/api/state":
-                inbox = [{k: item[k] for k in ("name", "description", "type", "reason", "proposed", "raw", "replaces")}
+                inbox = [{k: item[k] for k in ("name", "file", "description", "type", "reason", "proposed", "raw", "replaces")}
                          for item in store.list_inbox(paths)]
                 for item in inbox:                   # what it would replace, so the page can show the two side by side
                     old = store.find_memory(paths, item["name"]) if item["replaces"] else None
