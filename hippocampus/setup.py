@@ -321,6 +321,8 @@ def make_launcher(command: list[str] | None = None, desktop: Path | None = None)
                    "HIPPO_ICON": str(icon) if icon.is_file() else ""}
             subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
                            env=env, check=True, capture_output=True, timeout=60)
+            from . import winshell
+            winshell.mark_shortcut(target)                          # the open window lights this icon, not a second one
             return target
         if any("\n" in part or "\r" in part for part in command):
             return None                                             # no safe way to write that into a launcher

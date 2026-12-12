@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Windows: the app window opens in place.** It used to open as a smaller window and then jump to fill the screen. It now opens at the size and place it was last fitted to (and at the size of the screen the very first time).
+- **Windows: one taskbar icon.** The open window and the Hippocampus shortcut are now one app to the taskbar: the pinned icon lights up, in place of a second icon appearing beside it. Shortcuts made by earlier versions pick this up when `hippocampus setup` is run again.
+
 ## 0.3.3
 
 - **One paste installs everything.** The paste-into-Claude prompt is rewritten as numbered steps Claude can follow without help: it finds Python, and if there is none (the one that ships with macOS is too old) it asks once and installs it with uv, which needs no password; it copes with a pip that refuses to install, finds the command wherever it landed, runs setup and doctor until clean, opens the app and tells you what to do next.
