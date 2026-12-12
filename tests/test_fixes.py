@@ -49,6 +49,30 @@ class ApproveKeepsTitleTest(Base):
         self.assertIn("- [Job](role.md)", self.paths.index_file.read_text(encoding="utf-8"))
 
 
+class FileNameWinsTest(Base):
+    """A note's `name:` can match another note's file name (a copied or renamed file). A file name must win."""
+
+    def setUp(self):
+        super().setUp()
+        self.old = self.paths.memory_dir / "a-copy.md"
+        self.old.write_text(note("notes", "an older copy", "Old text."), encoding="utf-8")
+        self.real = self.paths.memory_dir / "notes.md"
+        self.real.write_text(note("garden-notes", "the real one", "Tomatoes by the fence."), encoding="utf-8")
+        stamp = self.real.stat().st_mtime
+        os.utime(self.old, (stamp, stamp))                   # copied files keep their time
+
+    def test_lookup_by_file_name_finds_that_file(self):
+        self.assertEqual(store.find_memory(self.paths, "notes.md")["file"], "notes.md")
+        self.assertEqual(store.find_memory(self.paths, "notes")["file"], "notes.md")
+        self.assertEqual(store.find_memory(self.paths, "garden-notes")["file"], "notes.md")   # by name still works
+
+    def test_delete_by_file_name_removes_that_file_and_no_other(self):
+        plan = store.delete_plan(self.paths, "notes.md")
+        store.delete(self.paths, plan["file"], plan["mtime"])
+        self.assertFalse(self.real.exists())
+        self.assertTrue(self.old.exists())
+
+
 class SecretCheckTest(unittest.TestCase):
     def test_settings_named_like_environment_variables_are_caught(self):
         from hippocampus import cloud

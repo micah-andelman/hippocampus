@@ -97,11 +97,12 @@ def list_memories(paths: Paths) -> list[dict]:
 
 
 def find_memory(paths: Paths, name: str) -> dict | None:
+    """The memory whose file is `name` (with or without .md), else the first whose `name:` field is `name`. The
+    file comes first: another note's frontmatter may carry the same name, and a file name is never ambiguous."""
     wanted = name.strip().removesuffix(".md").lower()
-    for mem in list_memories(paths):
-        if wanted in (mem["name"].lower(), mem["path"].stem.lower()):
-            return mem
-    return None
+    memories = list_memories(paths)
+    return (next((m for m in memories if m["path"].stem.lower() == wanted), None)
+            or next((m for m in memories if m["name"].lower() == wanted), None))
 
 
 def list_inbox(paths: Paths) -> list[dict]:
