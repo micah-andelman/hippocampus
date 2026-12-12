@@ -216,7 +216,8 @@ def _run(args, paths) -> int:
               f"{result['suggested']} suggested as skills.")
         failures += result["failures"]
         read = digest.run(paths, runner=runner, limit=args.limit)
-        print(f"Summaries: read {read['sessions']} session(s). Draft memories queued in the inbox: "
+        where = "queued in the inbox" if store.inbox_on(paths) else "saved (in the inbox if no section fitted)"
+        print(f"Summaries: read {read['sessions']} session(s). Memories from what you said, {where}: "
               f"{', '.join(read['drafts']) or 'none'}.")
         failures += read["failures"]
         try:

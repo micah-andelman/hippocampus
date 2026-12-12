@@ -24,9 +24,10 @@ your own `claude` command, run headless with no tools and without saving a
 session, so it goes where your Claude Code chats already go: the prompts you
 typed in recent sessions and the opening of Claude's last reply (for summaries,
 repeat requests and draft memories), and the text of notes on the same subject
-(to find ones that disagree). A draft memory it writes is kept only if it quotes
-words you really typed, and it waits in the inbox: the nightly read never
-writes a memory by itself. Hippocampus never starts it; schedule it yourself
+(to find ones that disagree). A memory it writes is kept only if it quotes
+words you really typed, ends with that quote and the session's date, and is
+saved the way Claude's own saves are: straight into memory, or into the inbox
+if you turned that on. Hippocampus never starts it; schedule it yourself
 if you want it.
 
 **Optional remote mode (off unless you set it up).** It exists only so Claude Duet and claude.ai, which run

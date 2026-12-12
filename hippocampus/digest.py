@@ -5,8 +5,9 @@ when the user (or a task they schedule) runs `hippocampus nightly`. Three things
 
 - a one or two sentence summary of each session, shown in the app (and uploaded for the cloud apps only if
   the user turns sharing on; transcripts themselves never leave the computer);
-- draft memories for things the user said that a future session would need. They always go to the approval
-  inbox, never straight into memory, and each must quote the user's own words;
+- memories for things the user said that a future session would need. Each must quote the user's own words.
+  Like every other save they follow the inbox setting: straight into memory, under the section most notes of
+  that kind are in, or into the approval inbox when it is on or no section fits;
 - pairs of saved notes that state different things about the same subject, shown in the health check.
 
 State lives in <data_dir>/digest.json and <data_dir>/contradictions.json.
@@ -27,7 +28,7 @@ RECENT_DAYS = 14               # sessions older than this are not read (the firs
 PROMPTS = 10
 PROMPT_CHARS = 400
 REPLY_CHARS = 600
-MAX_DRAFTS = 8                 # per run, so a busy week cannot flood the inbox
+MAX_DRAFTS = 8                 # per run, so a busy week cannot flood memory or the inbox
 MAX_PAIRS = 15                 # note pairs checked for disagreement per run
 PAIR_CHARS = 1200
 
@@ -181,7 +182,7 @@ def _was_rejected(paths: Paths, slug: str) -> bool:
 
 
 def _read_batch(paths: Paths, state: dict, batch: list[dict], runner, room: int) -> list[str]:
-    """Send one batch to Claude; record summaries; queue drafts. Returns the names of drafts queued."""
+    """Send one batch to Claude; record summaries; save or queue memories. Returns their names."""
     keys = {f"s{i + 1}": item for i, item in enumerate(batch)}
     notes = "\n".join(f"- {m['name']}: {m['description'][:140]}" for m in store.list_memories(paths)) or "(none)"
     sessions = json.dumps([{"key": k, "title": v["title"], "person_said": v["prompts"], "last_reply_began": v["reply"]}
@@ -207,15 +208,33 @@ def _read_batch(paths: Paths, state: dict, batch: list[dict], runner, room: int)
                 or store.find_memory(paths, slug) or _was_rejected(paths, slug)):
             continue
         quote = " ".join(str(mem["quote"]).split())[:200]
+        when = item["ts"][:10] or "an unknown date"
+        fields = (str(mem.get("description", "")), str(mem.get("type", "")), str(mem.get("body", "")))
         try:
-            store.propose(paths, slug, str(mem.get("description", "")), str(mem.get("type", "")),
-                          str(mem.get("body", "")),
-                          f"Drafted from your session on {item['ts'][:10] or 'an unknown date'}. You said: \"{quote}\"")
-        except ValueError:
-            continue
+            if store.inbox_on(paths):
+                raise LookupError
+            # saved like any other memory, with where it came from on its last line
+            store.save(paths, slug, fields[0], fields[1],
+                       f"{fields[2].rstrip()}\n\nFrom the nightly read of your session on {when}. You said: \"{quote}\"",
+                       section=_section_for(paths, fields[1]))
+        except (LookupError, ValueError):                  # the inbox is on, or no section fits: it waits for the user
+            try:
+                store.propose(paths, slug, *fields, f"Drafted from your session on {when}. You said: \"{quote}\"")
+            except ValueError:
+                continue
         queued.append(slug)
         waiting.add(slug)
     return queued
+
+
+def _section_for(paths: Paths, mem_type: str) -> str:
+    """The MEMORY.md section most memories of this kind are under; "" when there is none to go by."""
+    placed, counts = store.index_map(paths), {}
+    for mem in store.list_memories(paths):
+        where = placed.get(mem["file"], {}).get("section")
+        if where and mem["type"] == mem_type:
+            counts[where] = counts.get(where, 0) + 1
+    return max(counts, key=counts.get) if counts else ""
 
 
 def run(paths: Paths, runner=patterns.claude_runner, limit: int | None = None, progress=None) -> dict:

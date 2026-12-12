@@ -212,7 +212,8 @@ class ImportTest(Base):
 
 
 class NightlyTest(Base):
-    def test_summary_and_a_quoted_draft_reach_the_inbox(self):
+    def test_summary_and_a_quoted_draft_reach_the_inbox_when_it_is_on(self):
+        store.set_inbox(self.paths, True)
         transcript(self.paths.projects_dir / "p" / "one.jsonl",
                    ["Always deploy the site with the preview flag first please", "now fix the nav bar on phones"])
 
@@ -233,6 +234,20 @@ class NightlyTest(Base):
         self.assertIn("You said", item["reason"])
         self.assertEqual(store.list_memories(self.paths), [])     # a draft is never saved straight into memory
         self.assertEqual(digest.run(self.paths, runner=runner)["sessions"], 0)      # read once
+
+    def test_with_the_inbox_off_a_quoted_note_is_saved_under_the_section_for_its_kind(self):
+        store.save(self.paths, "known", "already known", "feedback", "Body.", section="About")
+        transcript(self.paths.projects_dir / "p" / "one.jsonl", ["Always deploy the site with the preview flag first please"])
+        quote = "Always deploy the site with the preview flag first please"
+        note = {"session": "s1", "description": "Deploy with the preview flag first", "body": "Preview first.", "quote": quote}
+        reply = json.dumps({"sessions": {"s1": "Deployed."}, "memories": [
+            {**note, "name": "deploy-preview-first", "type": "feedback"}, {**note, "name": "no-place", "type": "project"}]})
+        got = digest.run(self.paths, runner=lambda p: reply)
+        self.assertEqual(got["drafts"], ["deploy-preview-first", "no-place"])
+        saved = store.find_memory(self.paths, "deploy-preview-first")
+        self.assertIn(quote, saved["body"])                       # where it came from stays with the note
+        self.assertEqual(store.index_map(self.paths)[saved["file"]]["section"], "About")
+        self.assertEqual([i["name"] for i in store.list_inbox(self.paths)], ["no-place"])   # no section to go by: it waits
 
     def test_rejected_drafts_and_existing_notes_do_not_come_back(self):
         store.save(self.paths, "known", "already known", "feedback", "Body.", section="About")

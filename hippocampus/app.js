@@ -1330,7 +1330,7 @@ function renderInbox() {
   const waiting = data.inbox.length;
   const col = el('div', { className: 'col' }, pageHead('Inbox',
     `${waiting ? (waiting === 1 ? 'One memory is' : waiting + ' memories are') + ' waiting.' : 'Memories that need your say wait here.'} Nothing is live until you approve it, and a rejected one is moved to holding, not deleted.`));
-  if (!data.inbox.length) col.append(el('p', { className: 'empty', textContent: 'Nothing waiting. Drafts from the nightly read, cloud saves that need a place, and (with "Ask me before saving" on) everything Claude saves land here.' }));
+  if (!data.inbox.length) col.append(el('p', { className: 'empty', textContent: 'Nothing waiting. Saves that have no section to go under land here, and with "Ask me before saving" on, so does everything Claude and the nightly read save.' }));
   for (const item of data.inbox) {
     const text = el('textarea', { value: item.raw, spellcheck: false });
     text.setAttribute('aria-label', `Text of ${item.name}`);
@@ -1658,8 +1658,8 @@ function renderHealth() {
       el('div', { className: 'inline' }, path, go)));
   }
   settings.append(el('p', { className: 'why last', textContent: data.nightly_at
-    ? `Nightly read last ran ${ago(data.nightly_at)}: session summaries, draft memories and the check for notes that disagree.`
-    : 'Session summaries, draft memories and the check for notes that disagree come from the nightly read. Run "hippocampus nightly" to start it.' }));
+    ? `Nightly read last ran ${ago(data.nightly_at)}: session summaries, memories from what you said and the check for notes that disagree.`
+    : 'Session summaries, memories from what you said and the check for notes that disagree come from the nightly read. Run "hippocampus nightly" to start it.' }));
   col.append(settings);
   sheet(col);
 }

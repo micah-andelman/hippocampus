@@ -93,10 +93,10 @@ adds its line to `MEMORY.md`, or reject it, which moves it to
 `~/.hippocampus/rejected`. A suggestion that replaces an existing memory keeps
 the old version in `~/.hippocampus/replaced`.
 
-Three more things wait in the inbox whether or not it is on, because none of
-them should become a memory without you: drafts from the nightly read, and, in
-remote mode, a cloud save with no section to go under or one for a memory you
-also changed on your computer. A suggestion that would replace a memory shows
+A few things wait in the inbox whether or not it is on, because none of
+them should become a memory without you: a save with no section to go under
+(from the cloud in remote mode, or from the nightly read), and a cloud save for
+a memory you also changed on your computer. A suggestion that would replace a memory shows
 what would change, line by line.
 
 Every replaced version stays in `~/.hippocampus/replaced`. Open a memory in the
@@ -112,9 +112,10 @@ your own `claude` command headless, with no tools and no saved session, and:
    shows as a repeat and at 5 is suggested as a skill;
 2. writes a line or two on what each recent session did (the Sessions tab, and
    under session hits in search);
-3. drafts memories from things you said that a later session would need. Each
-   must quote your own words, goes to the inbox, and is not offered again once
-   rejected;
+3. notes memories from things you said that a later session would need. Each
+   must quote your own words and is saved like any other memory: straight in,
+   ending with the quote and the date, or to the inbox if you turned it on (one
+   you reject there is not offered again);
 4. reads pairs of notes on the same subject and lists any that disagree.
 
 Nothing runs it for you. Schedule it (cron, Task Scheduler, launchd) if you
