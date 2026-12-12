@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **List filters.** Above the list: kind (with a count for each), section, how recently it was dated (today, last 7 or 30 days, older than 30 or 90), what needs a look (may be out of date, no links, not loaded) and a Sort by menu (newest, oldest, name, section, kind, most links, longest). Each choice shows how many memories it would leave. Memories with the same date are ordered by when the file was last saved.
+- **Search shows why it matched.** While you type, the list puts the best match first (a word in the title counts most), marks the matched words, and quotes the line of the memory's text where the word was found when the title and description do not show it.
+- **Insights keeps itself current.** The app now looks for changes by itself (every 20 seconds while it is in view, and when its window is picked), so a memory Claude saves while the app is open shows up without closing and reopening it. The large figures no longer restart from zero each time you come back to the window: they count up once, then move only from the old value to the new one, and the page keeps its scroll position. "The most recent is" now names the memory saved last, not the first alphabetically among those dated today.
+
 ## 0.3.1
 
 - The paste-into-Claude install prompt now upgrades an existing install, runs `hippocampus` directly when pipx installed it (falling back to `python -m hippocampus`), and reminds you to restart the Claude desktop app or ChatGPT after setup connects them.

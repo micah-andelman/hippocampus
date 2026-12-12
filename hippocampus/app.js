@@ -30,7 +30,8 @@ const el = (tag, props = {}, ...kids) => {
 
 let data = null, nodes = [], byName = new Map(), links = [], dust = [], timeline = null;
 let view = 'brain', selected = null, hover = null, query = '', sectionFilter = null;
-let sortKey = 'title', sortDir = 1;
+let sortKey = 'title', sortDir = 1, sortBefore = null;   // sortBefore: the order to go back to when a search is cleared
+let kindFilter = null, whenFilter = '', flagFilter = '';  // the List page's own filters: kind, how recent, and what needs a look
 
 /* ---------- small helpers ---------- */
 function hashOf(text) {
@@ -397,6 +398,33 @@ function matches(node) {
   if (!query) return true;
   const hay = (node.m.title + ' ' + node.m.name + ' ' + node.m.description + ' ' + node.m.body).toLowerCase();
   return query.toLowerCase().split(/\s+/).filter(Boolean).every((word) => hay.includes(word));
+}
+const queryWords = () => query.toLowerCase().split(/\s+/).filter(Boolean);
+const WHEN = [['', 'Any date'], ['0', 'Today'], ['7', 'Last 7 days'], ['30', 'Last 30 days'], ['-30', 'Older than 30 days'], ['-90', 'Older than 90 days']];
+const FLAGS = [['', 'Everything', () => true], ['stale', 'May be out of date', (n) => !!n.m.stale], ['alone', 'No links', (n) => !n.deg && !n.back.length],
+  ['unloaded', 'Not loaded by Claude', (n) => !n.m.indexed]];
+function inList(node) {                                   // the search and section apply everywhere; these three only to the List
+  if (!node.match) return false;
+  if (kindFilter !== null && (node.m.type || '') !== kindFilter) return false;
+  if (whenFilter) { const days = Number(whenFilter); if (whenFilter[0] === '-' ? node.m.age_days <= -days : node.m.age_days > days) return false; }
+  return (FLAGS.find((f) => f[0] === flagFilter) || FLAGS[0])[2](node);
+}
+function relevance(node) {                                // a word in the title counts for more than one in the text
+  const title = (node.m.title + ' ' + node.m.name).toLowerCase(), about = node.m.description.toLowerCase();
+  return queryWords().reduce((sum, word) => sum + (title.includes(word) ? 4 : about.includes(word) ? 2 : 1), 0);
+}
+function marked(text) {                                   // the text with the searched words set in <mark>
+  const words = queryWords().map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  if (!words.length) return [text];
+  return text.split(new RegExp(`(${words.join('|')})`, 'ig')).map((part, i) => (i % 2 ? el('mark', { textContent: part }) : part));
+}
+function foundIn(node) {                                  // where the search matched, when the title and description do not show it
+  const shown = (node.m.title + ' ' + node.m.description).toLowerCase(), missing = queryWords().filter((w) => !shown.includes(w));
+  if (!missing.length) return '';
+  const body = node.m.body.replace(/\s+/g, ' '), at = body.toLowerCase().indexOf(missing[0]);
+  if (at < 0) return '';
+  const from = Math.max(0, at - 60), to = Math.min(body.length, at + 110);
+  return (from ? '…' : '') + body.slice(from, to).trim() + (to < body.length ? '…' : '');
 }
 function applyFilters() {
   let count = 0;
@@ -1210,27 +1238,68 @@ function diffView(before, after) {
 function renderList() {
   if (!nodes.length) return sheet(el('p', { className: 'empty', textContent: 'No memories yet. The Brain tab says how to get the first ones.' }));
   const cols = [['title', 'Memory'], ['section', 'Section'], ['type', 'Kind'], ['newest', 'Last dated'], ['deg', 'Links']];
+  const downFirst = (key) => ['newest', 'deg', 'match', 'words'].includes(key);
+  const sortBy = (key, dir) => { sortDir = dir || (sortKey === key ? -sortDir : (downFirst(key) ? -1 : 1)); sortKey = key; renderList(); };
+  if (sortKey === 'match' && !query) { sortKey = 'title'; sortDir = 1; }
   const head = el('tr');
   for (const [key, label] of cols) {
-    const th = el('th', { scope: 'col' }, el('button', { textContent: label, onclick: () => {
-      sortDir = sortKey === key ? -sortDir : (key === 'newest' || key === 'deg' ? -1 : 1); sortKey = key; renderList(); } }));
+    const th = el('th', { scope: 'col' }, el('button', { textContent: label, onclick: () => sortBy(key) }));
     if (sortKey === key) th.setAttribute('aria-sort', sortDir > 0 ? 'ascending' : 'descending');
     head.append(th);
   }
-  const value = (n) => (sortKey === 'deg' ? n.deg : sortKey === 'section' ? Math.max(0, sectionIndex(n.m.section)) * 1000 : (n.m[sortKey] || '').toString().toLowerCase());
-  const rows = nodes.filter((n) => n.match).sort((a, b) => {
+  const words = (n) => (n.m.body.match(/\S+/g) || []).length;
+  const value = (n) => (sortKey === 'deg' ? n.deg : sortKey === 'match' ? relevance(n) : sortKey === 'words' ? words(n)
+    : sortKey === 'section' ? Math.max(0, sectionIndex(n.m.section)) * 1000 : (n.m[sortKey] || '').toString().toLowerCase());
+  const rows = nodes.filter(inList).sort((a, b) => {
     const va = value(a), vb = value(b);
-    return (va < vb ? -1 : va > vb ? 1 : a.m.title.localeCompare(b.m.title)) * sortDir;
+    if (va !== vb) return (va < vb ? -1 : 1) * sortDir;
+    if (sortKey === 'newest' && a.m.mtime !== b.m.mtime) return (a.m.mtime - b.m.mtime) * sortDir;   // same date: the file saved later is the newer
+    return a.m.title.localeCompare(b.m.title);
   });
+
+  // the filters: kind as a row of buttons with counts, the rest as menus
+  const pool = (skip) => nodes.filter((n) => { const keep = [kindFilter, whenFilter, flagFilter];   // what each choice would show, the other filters kept
+    if (skip === 'kind') kindFilter = null; if (skip === 'when') whenFilter = ''; if (skip === 'flag') flagFilter = '';
+    const ok = inList(n); [kindFilter, whenFilter, flagFilter] = keep; return ok; });
+  const kinds = el('div', { className: 'kinds', role: 'group' }); kinds.setAttribute('aria-label', 'Kind');
+  const ofKind = pool('kind'), kindNames = [...new Set(nodes.map((n) => n.m.type || ''))].sort((a, b) => (a === '') - (b === '') || a.localeCompare(b));
+  const kindButton = (label, kind, count) => {
+    const button = el('button', { onclick: () => { kindFilter = kind; renderList(); } }, label, el('span', { className: 'num', textContent: String(count) }));
+    button.setAttribute('aria-pressed', String(kindFilter === kind)); return button;
+  };
+  kinds.append(kindButton('All', null, ofKind.length), ...kindNames.map((kind) => kindButton(kind || 'no kind', kind, ofKind.filter((n) => (n.m.type || '') === kind).length)));
+  const menu = (label, options, current, change) => {
+    const pick = el('select', { className: 'input', onchange: () => { change(pick.value); } },
+      ...options.map(([val, text]) => el('option', { value: val, textContent: text, selected: val === current })));
+    pick.setAttribute('aria-label', label); pick.classList.toggle('on', !!current && label !== 'Sort by');
+    return el('label', {}, el('span', { textContent: label }), pick);
+  };
+  const ofFlag = pool('flag'), ofWhen = pool('when');
+  const whenCount = (val) => { const keep = whenFilter; whenFilter = val; const k = ofWhen.filter(inList).length; whenFilter = keep; return k; };
+  const flagCount = (test) => ofFlag.filter(test).length;
+  const sorts = [...(query ? [['match:-1', 'Best match']] : []), ['newest:-1', 'Newest first'], ['newest:1', 'Oldest first'], ['title:1', 'Name, A to Z'],
+    ['section:1', 'Section'], ['type:1', 'Kind'], ['deg:-1', 'Most links'], ['words:-1', 'Longest']];
+  const sortNow = `${sortKey}:${sortDir}`;
+  if (!sorts.some(([val]) => val === sortNow)) sorts.push([sortNow, `${(cols.find(([key]) => key === sortKey) || [0, sortKey])[1]}, ${sortDir > 0 ? 'A to Z' : 'Z to A'}`]);
+  const bar = el('div', { className: 'filters' }, kinds,
+    menu('Section', [['', 'All sections'], ...data.sections.filter((name) => nodes.some((n) => n.m.section === name)).map((name) => [name, name])], sectionFilter || '',
+      (val) => { sectionFilter = val || null; applyFilters(); renderLegend(); }),
+    menu('Dated', WHEN.map(([val, text]) => [val, val ? `${text} (${whenCount(val)})` : text]), whenFilter, (val) => { whenFilter = val; renderList(); }),
+    menu('Show', FLAGS.filter(([val, , test]) => !val || val === flagFilter || flagCount(test)).map(([val, text, test]) => [val, val ? `${text} (${flagCount(test)})` : text]),
+      flagFilter, (val) => { flagFilter = val; renderList(); }),
+    menu('Sort by', sorts, sortNow, (val) => { const [key, dir] = val.split(':'); sortBy(key, Number(dir)); }));
+
   const body = el('tbody');
   for (const node of rows) {
     const dot = el('span', { className: 'dot' }); dot.style.background = node.color;
     const when = el('td', { className: 'num' }, el('span', { className: node.m.stale ? 'old' : '', textContent: niceDate(node.m.newest),
       title: node.m.stale ? `May be out of date: ${node.m.stale}` : '' }));
+    const found = query ? foundIn(node) : '';
     const tr = el('tr', { className: 'row', tabIndex: 0 },
-      el('td', {}, el('span', { className: 't', textContent: node.m.title }),
+      el('td', {}, el('span', { className: 't' }, ...marked(node.m.title)),
         node.m.indexed ? null : el('span', { className: 'flag', textContent: 'not loaded', title: 'Not listed in MEMORY.md, so Claude never loads it' }),
-        el('span', { className: 'd', textContent: node.m.description })),
+        el('span', { className: 'd' }, ...marked(node.m.description)),
+        found ? el('span', { className: 'd found' }, ...marked(found)) : null),
       el('td', { className: 'sec' }, dot, node.m.section || 'Not in the index'),
       el('td', { className: 'num', textContent: node.m.type }), when,
       el('td', { className: 'num', textContent: String(node.deg) }));
@@ -1240,11 +1309,13 @@ function renderList() {
     body.append(tr);
   }
   const filtered = rows.length !== nodes.length;
-  const tally = el('p', { className: 'tally' }, filtered ? `${rows.length} of ${nodes.length} memories match` : `${nodes.length} memories`);
-  if (filtered) tally.append(el('button', { className: 'link', textContent: 'Show all', onclick: () => {
-    $('q').value = ''; query = ''; sectionFilter = null; applyFilters(); renderLegend(); } }));
-  sheet(tally, rows.length ? el('table', {}, el('thead', {}, head), body)
-                           : el('p', { className: 'empty', textContent: 'No memories match. Clear the search or the section filter.' }));
+  const tally = el('p', { className: 'tally' }, filtered ? `${rows.length} of ${nodes.length} memories` : `${nodes.length} memories`);
+  if (filtered) tally.append(el('button', { className: 'link', textContent: 'Clear filters', onclick: () => {
+    $('q').value = ''; query = ''; sectionFilter = null; kindFilter = null; whenFilter = flagFilter = ''; applyFilters(); renderLegend(); } }));
+  const keep = document.activeElement && document.activeElement.getAttribute && document.activeElement.closest('.filters') ? document.activeElement.getAttribute('aria-label') : null;
+  sheet(bar, tally, rows.length ? el('table', {}, el('thead', {}, head), body)
+                                : el('p', { className: 'empty', textContent: 'No memories match. Loosen a filter, or clear them all.' }));
+  if (keep) { const again = document.querySelector(`.filters select[aria-label="${keep}"]`); if (again) again.focus(); }
 }
 
 async function post(path, body) {
@@ -1310,6 +1381,7 @@ function svg(tag, attrs, ...kids) {
   node.append(...kids.filter(Boolean));
   return node;
 }
+let figuresShown = {};                                    // what each Insights figure last showed, so a refresh does not restart the count
 function renderInsights() {
   const all = nodes, n = all.length;
   const col = el('div', { className: 'col insights' }, el('h1', { textContent: 'Insights' }));
@@ -1323,28 +1395,31 @@ function renderInsights() {
   const recent = all.filter((node) => node.m.age_days <= 30).length;
 
   // the four figures the rest of the page explains; they count up once as the page opens
-  const figure = (value, label, suffix = '') => {
-    const num = el('span', { className: 'num', textContent: value.toLocaleString() + suffix });
-    if (!reduced) {
+  const figure = (value, key, label, suffix = '') => {     // counts up the first time, then only moves from the old value to a new one
+    const num = el('span', { className: 'num', textContent: value.toLocaleString() + suffix }), start = key in figuresShown ? figuresShown[key] : 0;
+    figuresShown[key] = value;
+    if (!reduced && start !== value && !document.hidden) {
       const from = performance.now();
       const tick = (now) => { const t = Math.min(1, (now - from) / 1100), eased = 1 - Math.pow(1 - t, 4);
-        num.textContent = Math.round(value * eased).toLocaleString() + suffix; if (t < 1 && num.isConnected) requestAnimationFrame(tick); };
-      num.textContent = '0' + suffix; requestAnimationFrame(tick);
+        num.textContent = Math.round(start + (value - start) * eased).toLocaleString() + suffix; if (t < 1 && num.isConnected) requestAnimationFrame(tick); };
+      num.textContent = start.toLocaleString() + suffix; requestAnimationFrame(tick);
+      setTimeout(() => { num.textContent = value.toLocaleString() + suffix; }, 1300);   // the true figure, even if the window was covered meanwhile
     }
     return el('div', { className: 'figure' }, num, el('span', { className: 'what', textContent: label }));
   };
-  const byAge = [...all].sort((a, b) => a.m.age_days - b.m.age_days), newest = byAge[0], eldest = byAge[n - 1];
+  // newest first; on the same date, the file saved last is the newer one
+  const byAge = [...all].sort((a, b) => a.m.age_days - b.m.age_days || b.m.mtime - a.m.mtime), newest = byAge[0], eldest = byAge[n - 1];
   const lengths = all.map(words).sort((a, b) => a - b), median = lengths[Math.floor(n / 2)];
   const lede = el('p', { className: 'lede' },
     `${n === 1 ? 'One memory' : 'Memories'} across ${plural(data.sections.length, 'section', 'sections')}. The most recent is `, link(newest), `, dated ${niceDate(newest.m.newest)}`,
     ...(n > 1 ? ['; the one untouched longest is ', link(eldest), `, ${niceDate(eldest.m.newest)}.`] : ['.']));
-  const lead = figure(n, n === 1 ? 'memory' : 'memories'); lead.classList.add('lead');
+  const lead = figure(n, 'count', n === 1 ? 'memory' : 'memories'); lead.classList.add('lead');
   col.append(el('div', { className: 'opening' }, lead, lede),
     el('div', { className: 'hero' },
-      figure(total, 'words, all told'),
-      figure(median, 'words in a typical one'),
-      figure(pairs.length, pairs.length === 1 ? 'link between them' : 'links between them'),
-      figure(Math.round((recent / n) * 100), 'dated in the last month', '%')));
+      figure(total, 'words', 'words, all told'),
+      figure(median, 'median', 'words in a typical one'),
+      figure(pairs.length, 'links', pairs.length === 1 ? 'link between them' : 'links between them'),
+      figure(Math.round((recent / n) * 100), 'recent', 'dated in the last month', '%')));
 
   const part = (title, why, ...rows) => col.append(el('section', { className: 'part' }, el('h2', { textContent: title }), el('p', { className: 'why', textContent: why }), ...rows));
   const tally = (key) => { const map = new Map(); for (const node of all) map.set(key(node), (map.get(key(node)) || 0) + 1); return [...map].sort((a, b) => b[1] - a[1]); };
@@ -1761,7 +1836,12 @@ function setView(name) {
 }
 for (const button of document.querySelectorAll('.views button')) button.onclick = () => setView(button.dataset.view);
 
-$('q').addEventListener('input', () => { query = $('q').value.trim(); applyFilters(); });
+$('q').addEventListener('input', () => {
+  const was = query; query = $('q').value.trim();
+  if (query && !was) { sortBefore = [sortKey, sortDir]; sortKey = 'match'; sortDir = -1; }             // searching: best match first
+  if (!query && was && sortKey === 'match') { [sortKey, sortDir] = sortBefore || ['title', 1]; }       // cleared: back to the order before
+  applyFilters();
+});
 $('q').addEventListener('keydown', async (e) => {
   if (e.key !== 'Enter' || !query) return;
   try {
@@ -1822,9 +1902,18 @@ function showTour(step) {
 }
 $('tour-open').onclick = () => showTour(nodes.length ? 0 : -1);
 
-async function load() {
-  try { data = await (await fetch('/api/state')).json(); }
-  catch (err) { return toast('Hippocampus is not running. Start it again with: hippocampus ui', true); }
+let stateSeen = '';
+async function load(quiet = false) {
+  let fresh;
+  try { fresh = await (await fetch('/api/state')).json(); }
+  catch (err) { return quiet ? null : toast('Hippocampus is not running. Start it again with: hippocampus ui', true); }
+  // nothing changed since the last look (the time of the check aside): leave the page as it is, where it is
+  const sign = JSON.stringify(fresh, (key, value) => (key === 'checked' ? undefined : value));
+  if (data && sign === stateSeen) return;
+  if (quiet && data && (editing || /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))) return;   // never redraw under someone typing
+  if (data && fresh.memory_dir !== data.memory_dir) figuresShown = {};
+  stateSeen = sign; data = fresh;
+  const at = $('sheet').scrollTop;
   build();
   renderFolders();
   $('demo').hidden = !data.demo;
@@ -1840,6 +1929,7 @@ async function load() {
   $('tour-open').hidden = !nodes.length;
   if (!tourOffered && nodes.length && !tourSeen()) showTour(0);
   tourOffered = true;
+  $('sheet').scrollTop = at;
 }
 function renderFolders() {
   const box = $('folder-box'), pick = $('folder');
@@ -1894,7 +1984,10 @@ if (new URLSearchParams(location.search).has('app')) {
   };
   setTimeout(fit, 150); setTimeout(fit, 1200);
 }
-document.addEventListener('visibilitychange', () => { if (!document.hidden && data) load(); });
+// Claude saves memories while the app sits open, so it looks again by itself: when the window is shown or picked, and every 20 seconds while it is in view
+document.addEventListener('visibilitychange', () => { if (!document.hidden && data) load(true); });
+window.addEventListener('focus', () => { if (data) load(true); });
+setInterval(() => { if (!document.hidden && data) load(true); }, 20000);
 resize();
 cam.cx = W / 2;
 // the brain is built once its surface has arrived; the 3D drawing (brain3d.js) waits for the same moment
