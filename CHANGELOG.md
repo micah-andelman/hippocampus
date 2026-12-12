@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.2
 
 - **Health says what it means.** The page opens with how many things need you. Each finding is a sentence naming the memory and what was found, the reason it was flagged (for example: project notes are checked after 30 days, and the newest date in this one is 71 days ago), why it matters, and the question with its answers as buttons. A link that leads nowhere can be dropped in one press, keeping the words. Checks that found nothing are listed under **Checked and fine**, so you can see what was looked at. The count on the Health tab now matches the page.
 - **The nightly read saves like everything else.** Memories it notes from what you said used to wait in the Inbox even with the Inbox off. They now go straight into memory, under the section most notes of that kind are in, and end with your quote and the session's date so you can see where each came from. With **Ask me before saving** on, or when no section fits, they wait in the Inbox as before.
