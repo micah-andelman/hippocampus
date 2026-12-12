@@ -1326,7 +1326,10 @@ async function post(path, body) {
 }
 
 function showInbox() { return !!(data && (data.inbox_on || data.inbox.length)); }   // the approval step is opt-in
+let inboxTexts = [];                                      // each Inbox card's text box and the text it started with
+const inboxEdited = () => inboxTexts.some(([box, raw]) => box.isConnected && box.value !== raw);
 function renderInbox() {
+  inboxTexts = [];
   const waiting = data.inbox.length;
   const col = el('div', { className: 'col' }, pageHead('Inbox',
     `${waiting ? (waiting === 1 ? 'One memory is' : waiting + ' memories are') + ' waiting.' : 'Memories that need your say wait here.'} Nothing is live until you approve it, and a rejected one is moved to holding, not deleted.`));
@@ -1334,6 +1337,7 @@ function renderInbox() {
   for (const item of data.inbox) {
     const text = el('textarea', { value: item.raw, spellcheck: false });
     text.setAttribute('aria-label', `Text of ${item.name}`);
+    inboxTexts.push([text, text.value]);
     const section = el('select'); section.setAttribute('aria-label', 'Section to file it under');
     const places = data.index_sections;
     for (const name of places) section.append(el('option', { textContent: name }));
@@ -1944,7 +1948,7 @@ async function load(quiet = false) {
   // nothing changed since the last look (the time of the check aside): leave the page as it is, where it is
   const sign = JSON.stringify(fresh, (key, value) => (key === 'checked' ? undefined : value));
   if (data && sign === stateSeen) return;
-  if (quiet && data && (editing || /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))) return;   // never redraw under someone typing
+  if (quiet && data && (editing || inboxEdited() || /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))) return;   // never redraw under someone typing
   if (data && fresh.memory_dir !== data.memory_dir) figuresShown = {};
   stateSeen = sign; data = fresh;
   const at = $('sheet').scrollTop;
