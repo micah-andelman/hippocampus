@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.3.5
 
+- The remote connector serves its own icon, so Claude shows the Hippocampus icon for it and not the icon of the site it is hosted beside. Redeploy the connector to get it.
 - The "Open in Obsidian" button is gone from a memory's panel. Hippocampus edits memories itself.
 
 ## 0.3.4

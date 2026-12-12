@@ -1,6 +1,6 @@
 {
   "name": "hippocampus",
-  "version": "0.3.4",
+  "version": "0.3.5",
   "description": "Search your Claude Code memories and past sessions, and save new memories, held for your approval if you turn the inbox on.",
   "icon": "./assets/hippocampus.png",
   "author": {
