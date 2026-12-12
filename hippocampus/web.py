@@ -174,7 +174,7 @@ def make_handler(holder: dict, seen: dict | None = None):
                 return self._send(200, {
                     "inbox": inbox, "inbox_on": store.inbox_on(paths), "sections": groups, "index_sections": store.index_sections(paths),
                     "review": report, "memories": cards, "memory_dir": shown_dir,
-                    "vault": paths.memory_dir.name, "folders": folders, "demo": bool(holder.get("demo")),
+                    "folders": folders, "demo": bool(holder.get("demo")),
                     "sync": sync_state(paths, bool(holder.get("demo"))),
                     "summaries": digest.recent(paths, 30)[:60], "nightly_at": digest.load(paths).get("last_run", 0),
                     "imported": imports.count(paths)})

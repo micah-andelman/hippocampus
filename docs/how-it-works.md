@@ -157,8 +157,8 @@ All optional.
 | `CLAUDE_CONFIG_DIR` | Where Claude Code's own folder is, if not `~/.claude` |
 | `CODEX_HOME` | Where Codex (and the ChatGPT desktop app) keeps its settings, if not `~/.codex` |
 
-The memory folder is plain markdown with wikilinks, so it also opens as an
-Obsidian vault, and the detail panel has an "Open in Obsidian" button.
+The memory folder is plain markdown with wikilinks, so any text editor or
+notes app can open it too.
 
 ## What it does not do
 

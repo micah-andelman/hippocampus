@@ -993,8 +993,6 @@ function select(node) {
   const out = node.m.links.map((name) => byName.get(name)).filter(Boolean);
   const edit = el('button', { className: 'btn go', textContent: 'Edit', title: 'Edit this memory here (or double-click the text)',
     onclick: () => editMemory(node) });
-  const open = el('a', { className: 'btn', textContent: 'Open in Obsidian',
-    href: `obsidian://open?vault=${encodeURIComponent(data.vault)}&file=${encodeURIComponent(m.stem)}` });
   const text = el('div', { className: 'editable', title: 'Double-click to edit' }, prose(m.body));
   text.ondblclick = () => editMemory(node);
   openPanel(
@@ -1006,7 +1004,7 @@ function select(node) {
     text,
     ...related('Links to', out), ...related('Linked from', node.back),
     el('p', { className: 'file', textContent: m.file }),
-    el('div', { className: 'actions pinned' }, edit, open,
+    el('div', { className: 'actions pinned' }, edit,
       el('span', { className: 'spacer' }),
       el('button', { className: 'btn quiet', textContent: 'History', title: 'Earlier versions: see what this memory said before, and put one back',
         onclick: () => showHistory(node) }),
