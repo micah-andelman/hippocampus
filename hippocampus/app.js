@@ -1036,8 +1036,11 @@ async function stillTrue(name, title, file) {
 async function showHistory(node) {
   const m = node.m;
   let versions = [];
-  try { versions = (await (await fetch('/api/history?name=' + encodeURIComponent(m.file))).json()).versions || []; }
-  catch (err) { return toast('Could not read the earlier versions', true); }
+  try {
+    const res = await fetch('/api/history?name=' + encodeURIComponent(m.file));
+    if (!res.ok) throw new Error('not read');              // the file is gone or renamed: not the same as "none kept"
+    versions = (await res.json()).versions || [];
+  } catch (err) { return toast('Could not read the earlier versions', true); }
   const back = el('button', { className: 'btn', textContent: 'Back to the memory', onclick: () => select(node) });
   const parts = [el('h2', { textContent: `Earlier versions of ${m.title}` }),
     el('p', { className: 'facts', textContent: versions.length ? `${plural(versions.length, 'version', 'versions')} kept. Lines marked − were removed since; lines marked + were added.`
@@ -1332,9 +1335,12 @@ function renderList() {
 }
 
 async function post(path, body) {
-  const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Hippocampus': '1' }, body: JSON.stringify(body) });
-  const out = await res.json();
-  if (!res.ok) throw new Error(out.error || 'Request failed');
+  let res, out;
+  // the browser's own words for a server that is gone ("Failed to fetch") say nothing about what to do
+  try { res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Hippocampus': '1' }, body: JSON.stringify(body) }); }
+  catch (err) { throw new Error('Hippocampus is not running, so nothing was changed. Start it again with: hippocampus ui'); }
+  try { out = await res.json(); } catch (err) { out = {}; }
+  if (!res.ok || !out) throw new Error((out && out.error) || 'That did not work. Try again');
   return out;
 }
 
