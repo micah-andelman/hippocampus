@@ -280,5 +280,30 @@ class TitleWithNoLatinLettersTest(Base):
             server.server_close()
 
 
+class PlainErrorsTest(Base):
+    """A change that fails for a reason of the system's is explained, not shown as "[Errno 17] ...: '/full/path'"."""
+
+    def test_a_system_error_is_put_into_words(self):
+        self.paths.data_dir.mkdir(parents=True, exist_ok=True)
+        self.paths.replaced_dir.parent.mkdir(parents=True, exist_ok=True)
+        self.paths.replaced_dir.write_text("a file where the holding folder should be", encoding="utf-8")
+        server, post = serve(self.paths)
+        try:
+            status, reply = post("/api/edit", {"name": "role.md", "description": "d", "body": "New text."})
+            self.assertEqual(status, 400)
+            self.assertNotIn("[Errno", reply["error"])
+            self.assertNotIn("[WinError", reply["error"])
+            self.assertNotIn(str(self.paths.data_dir), reply["error"])        # the file's name, not its whole path
+            self.assertIn("try again", reply["error"])
+            status, reply = post("/api/edit", {"body": "No name sent."})
+            self.assertEqual((status, reply["error"]), (400, "The request is missing name"))
+            status, reply = post("/api/edit", {"name": "nobody.md", "description": "d", "body": "b"})
+            self.assertEqual(reply["error"], "no memory called 'nobody.md'")   # the app's own refusals are unchanged
+        finally:
+            server.shutdown()
+            server.server_close()
+        self.assertIn("Feeds the otters", (self.paths.memory_dir / "role.md").read_text(encoding="utf-8"))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -107,6 +107,21 @@ def folder_label(folder: Path, projects_dir: Path) -> str:
     return "/".join(folder.parts[-2:]) if len(folder.parts) > 2 else str(folder)
 
 
+def plain_error(exc: Exception) -> str:
+    """What the page shows when a change fails. The app's own refusals are already sentences; what the system or
+    Python says ("[WinError 32] ...: 'C:\\...'", "'name'") is put into words."""
+    if isinstance(exc, OSError) and exc.errno is not None:      # from the system, not one of store's own messages
+        which = Path(str(exc.filename)).name if exc.filename else ""
+        reason = (exc.strerror or "it could not be read or written").rstrip(".")
+        return (f"Could not change {which or 'a file'}: {reason}. If it is open in another program, close it there "
+                "and try again")
+    if isinstance(exc, KeyError):
+        return f"The request is missing {exc.args[0] if exc.args else 'a field'}"
+    if isinstance(exc, json.JSONDecodeError):
+        return "The request could not be read"
+    return str(exc) or "That did not work"
+
+
 def make_handler(holder: dict, seen: dict | None = None):
     """`holder["paths"]` is the folder being viewed; the page can switch it to another discovered folder."""
     seen = seen if seen is not None else {}
@@ -314,7 +329,7 @@ def make_handler(holder: dict, seen: dict | None = None):
                     return self._send(200, {"ok": True})
                 self._send(404, {"error": "not found"})
             except Exception as exc:
-                self._send(400, {"error": str(exc)})
+                self._send(400, {"error": plain_error(exc)})
 
     return Handler
 
