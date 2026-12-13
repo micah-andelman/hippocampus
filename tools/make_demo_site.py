@@ -57,9 +57,10 @@ SHIM = r"""/* Hosted demo: there is no Hippocampus server behind this page, so i
       if (url.pathname === '/api/edit') {
         const ask = JSON.parse(init.body || '{}'), m = find(ask.name);
         if (!m) return json({ error: 'no memory by that name' }, 400);
-        const desc = String(ask.description || '').replace(/"/g, "'").replace(/\s*\n\s*/g, ' ').trim().slice(0, 400);
+        const textOnly = ask.description == null;         // as the server: no description sent, only the text changes
+        const desc = textOnly ? m.description : String(ask.description).replace(/"/g, "'").replace(/\s*\n\s*/g, ' ').trim().slice(0, 400);
         const body = String(ask.body || '').replace(/\r\n/g, '\n').trim();
-        if (!desc || !body) return json({ error: 'a memory needs a description and some text' }, 400);
+        if ((!textOnly && !desc) || !body) return json({ error: 'a memory needs a description and some text' }, 400);
         const names = new Map(state.memories.flatMap((x) => [[x.name, x.name], [x.stem, x.name]]));
         Object.assign(m, { description: desc, body: body + '\n', mtime: Date.now() / 1000,
           links: [...new Set([...body.matchAll(/\[\[([^\]|#]+)/g)].map((k) => names.get(k[1].trim())).filter((n) => n && n !== m.name))].sort() });
