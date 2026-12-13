@@ -305,5 +305,52 @@ class PlainErrorsTest(Base):
         self.assertIn("Feeds the otters", (self.paths.memory_dir / "role.md").read_text(encoding="utf-8"))
 
 
+class ListInIndexTest(Base):
+    """Health's "List it in MEMORY.md" for a file the index does not mention. (The page used to say "open it and
+    save it again", which never added the line.)"""
+
+    def setUp(self):
+        super().setUp()
+        (self.paths.memory_dir / "orphan_note.md").write_text(note("orphan_note", "found in a drawer", "Old text."), encoding="utf-8")
+        (self.paths.memory_dir / "café.md").write_text("# Where the good coffee is\n\nBy the harbour.\n", encoding="utf-8")
+        (self.paths.memory_dir / "blank.md").write_text("", encoding="utf-8")
+
+    def test_the_server_adds_the_line_and_leaves_the_file_alone(self):
+        before = (self.paths.memory_dir / "orphan_note.md").read_bytes()
+        server, post = serve(self.paths)
+        try:
+            status, reply = post("/api/list", {"name": "orphan_note.md", "section": "Projects"})
+            self.assertEqual(status, 200, reply)
+            status, reply = post("/api/list", {"name": "café.md", "section": "Work"})       # no frontmatter, accented name
+            self.assertEqual(status, 200, reply)
+            status, reply = post("/api/list", {"name": "orphan_note.md", "section": "Nowhere"})
+            self.assertEqual(status, 200, reply)                                            # already listed: nothing to do
+            status, reply = post("/api/list", {"name": "blank.md", "section": "Work"})
+            self.assertEqual(status, 400)
+            self.assertIn("empty", reply["error"])
+        finally:
+            server.shutdown()
+            server.server_close()
+        index = self.paths.index_file.read_text(encoding="utf-8")
+        self.assertIn("## Projects\n- [Orphan note](orphan_note.md) — found in a drawer\n", index)
+        self.assertIn("- [My day job](role.md) — works at the aquarium\n- [Café](café.md) — Where the good coffee is\n", index)
+        self.assertEqual(index.count("orphan_note.md"), 1)
+        self.assertEqual((self.paths.memory_dir / "orphan_note.md").read_bytes(), before)
+        from hippocampus import review
+        self.assertEqual(review.review(self.paths)["not_in_index"], ["blank.md"])
+
+    def test_it_needs_a_real_section_when_the_index_has_sections(self):
+        with self.assertRaises(ValueError):
+            store.list_in_index(self.paths, "orphan_note.md", "Nowhere")
+        with self.assertRaises(ValueError):
+            store.list_in_index(self.paths, "orphan_note.md")
+        self.assertNotIn("orphan_note.md", self.paths.index_file.read_text(encoding="utf-8"))
+
+    def test_the_page_offers_it(self):
+        app = (Path(store.__file__).with_name("app.js")).read_text(encoding="utf-8")
+        self.assertIn("post('/api/list', { name: f,", app)
+        self.assertNotIn("save it again to add its line", app)
+
+
 if __name__ == "__main__":
     unittest.main()

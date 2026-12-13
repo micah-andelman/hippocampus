@@ -269,6 +269,26 @@ def add_index_line(paths: Paths, section: str, title: str, file_name: str, hook:
     _write_text(paths.index_file, "\n".join(lines) + "\n")
 
 
+def list_in_index(paths: Paths, name: str, section: str = "") -> Path:
+    """Give a memory that is in the folder but not in MEMORY.md its line there, so Claude loads it. The file is
+    not changed. The line's hook is the description, or the first line of the text when there is none (as
+    `create` does). Like `save`, it needs one of MEMORY.md's sections when there are any."""
+    mem = find_memory(paths, name)
+    if mem is None:
+        raise FileNotFoundError(f"no memory called '{name}'")
+    if mem["file"] in indexed_files(paths):
+        return mem["path"]
+    sections = index_sections(paths)
+    if sections and section.strip() not in sections:
+        raise ValueError("say which section of MEMORY.md it belongs under; the sections are: " + "; ".join(sections))
+    hook = mem["description"] or next((line.strip(" #\t") for line in mem["body"].splitlines() if line.strip(" #\t")), "")
+    if not hook:
+        raise ValueError("this memory is empty; open it and write something before listing it")
+    add_index_line(paths, section.strip() if sections else "", _title_from(mem["name"].replace("_", " ")),
+                   mem["file"], hook[:200])
+    return mem["path"]
+
+
 def _title_from(name: str) -> str:
     return name.replace("-", " ").strip().capitalize()
 

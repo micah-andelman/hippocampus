@@ -286,6 +286,10 @@ def make_handler(holder: dict, seen: dict | None = None):
                     target = store.mark_reviewed(paths, data["name"])
                     changed()
                     return self._send(200, {"ok": True, "file": target.name})
+                if self.path == "/api/list":
+                    target = store.list_in_index(paths, data["name"], str(data.get("section", "")))
+                    changed()
+                    return self._send(200, {"ok": True, "file": target.name})
                 if self.path == "/api/restore":
                     target = store.restore(paths, data["name"], str(data.get("version", "")))
                     changed()

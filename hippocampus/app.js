@@ -1621,7 +1621,17 @@ function renderHealth() {
       act('Both are right', () => post('/api/disagreement', { key: d.key }), 'Dismissed. It comes back only if one of the two notes changes')),
     data.nightly_at ? `No notes disagree (compared by the nightly read ${ago(data.nightly_at)})` : null);
   group('Memories Claude never reads', 'Claude only loads the memories MEMORY.md lists. These files are in the folder but not on the list.', true, r.not_in_index,
-    (f) => item([memoryLink(f), ' is not listed in MEMORY.md.'], '', '', 'Open it and save it again to add its line, or delete it if it is not wanted.', open(f)),
+    (f) => {
+      const node = nodeOf(f), places = data.index_sections || [];
+      const section = el('select', { className: 'input' }, ...places.map((name) => el('option', { textContent: name })));
+      section.setAttribute('aria-label', 'Section of MEMORY.md to list it under');
+      const at = node ? sectionFor(node.m.type, places) : -1;
+      if (at >= 0) section.selectedIndex = at;
+      return item([memoryLink(f), ' is not listed in MEMORY.md.'], '', '', places.length ? 'List it under' : 'List it, or open it and delete it if it is not wanted.',
+        places.length ? section : null,
+        act('List it in MEMORY.md', () => post('/api/list', { name: f, section: places.length ? section.value : '' }), 'Listed in MEMORY.md. Claude can load it from the next session'),
+        open(f));
+    },
     `All ${r.total} memories are listed in MEMORY.md, so Claude can load each one`);
   group('MEMORY.md lists files that are gone', 'Claude is told a memory exists, goes to open it and finds nothing.', true, r.index_points_to_missing,
     (f) => item([el('strong', { textContent: f }), ' is listed in MEMORY.md, but there is no such file in the folder.'], '', '',
