@@ -232,7 +232,7 @@ def make_handler(holder: dict, seen: dict | None = None):
                     changed()
                     return self._send(200, {"ok": True, "file": target.name})
                 if self.path == "/api/edit":
-                    target = store.edit(paths, data["name"], data.get("description", ""), data.get("body", ""),
+                    target = store.edit(paths, data["name"], data.get("description"), data.get("body", ""),
                                         data.get("title"), data.get("mtime"))
                     changed()
                     return self._send(200, {"ok": True, "file": target.name})

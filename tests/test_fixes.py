@@ -198,5 +198,69 @@ class InboxByFileNameTest(Base):
         self.assertIn("/api/reject', { name: item.file || item.name }", app)
 
 
+def serve(paths):
+    """A running app server for `paths` and a post(path, body) -> (status, reply) to call it with."""
+    import threading
+    import urllib.error
+    import urllib.request
+    from hippocampus.web import make_server
+    server = make_server(paths, 0)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
+    def post(path, body):
+        req = urllib.request.Request(f"http://127.0.0.1:{server.server_address[1]}{path}",
+                                     data=json.dumps(body).encode(), method="POST",
+                                     headers={"Content-Type": "application/json", "X-Hippocampus": "1"})
+        try:
+            with urllib.request.urlopen(req) as res:
+                return res.status, json.loads(res.read())
+        except urllib.error.HTTPError as err:
+            return err.code, json.loads(err.read())
+    return server, post
+
+
+class DropTheLinkTest(Base):
+    """Health's "Keep the words, drop the link" changes the text only, so it works on a note with no description."""
+
+    def setUp(self):
+        super().setUp()
+        self.bare = self.paths.memory_dir / "bare.md"
+        self.bare.write_text("---\nname: bare\nmetadata:\n  type: user\n---\n\nSee [[gone]] for more.\n", encoding="utf-8")
+        self.loose = self.paths.memory_dir / "loose.md"
+        self.loose.write_text("No frontmatter, and a [[gone]] link.\n", encoding="utf-8")
+
+    def test_the_server_saves_new_text_for_a_note_with_no_description(self):
+        server, post = serve(self.paths)
+        try:
+            status, reply = post("/api/edit", {"name": "bare.md", "body": "See gone for more.",
+                                               "mtime": self.bare.stat().st_mtime})
+            self.assertEqual((status, reply.get("file")), (200, "bare.md"), reply)
+            status, reply = post("/api/edit", {"name": "loose.md", "body": "No frontmatter, and a gone link."})
+            self.assertEqual(status, 200, reply)
+        finally:
+            server.shutdown()
+            server.server_close()
+        # only the text changed: no description was made up, and the frontmatter is as it was
+        self.assertEqual(self.bare.read_text(encoding="utf-8"),
+                         "---\nname: bare\nmetadata:\n  type: user\n---\n\nSee gone for more.\n")
+        self.assertEqual(self.loose.read_text(encoding="utf-8"), "No frontmatter, and a gone link.\n")
+        self.assertEqual(len(store.history(self.paths, "bare")), 1)          # the earlier version is kept
+
+    def test_a_text_only_edit_keeps_the_description_there_is(self):
+        store.edit(self.paths, "role", None, "Feeds the otters and the seals.")
+        mem = store.find_memory(self.paths, "role")
+        self.assertEqual((mem["description"], mem["body"].strip()), ("works at the aquarium", "Feeds the otters and the seals."))
+
+    def test_the_edit_form_still_needs_a_description_and_every_edit_needs_text(self):
+        with self.assertRaises(ValueError):
+            store.edit(self.paths, "role", "", "Some text.")                 # the form sent an empty description
+        with self.assertRaises(ValueError):
+            store.edit(self.paths, "role", None, "  ")
+
+    def test_the_page_sends_no_description_when_it_drops_a_link(self):
+        app = (Path(store.__file__).with_name("app.js")).read_text(encoding="utf-8")
+        self.assertIn("post('/api/edit', { name: node.m.file, mtime: node.m.mtime, body })", app)
+
+
 if __name__ == "__main__":
     unittest.main()

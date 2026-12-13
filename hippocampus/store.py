@@ -368,11 +368,15 @@ def _set_description(raw: str, description: str) -> str:
     return f"---\n{line}\n---\n\n{raw}"
 
 
-def edit(paths: Paths, name: str, description: str, body: str, title: str | None = None,
+def edit(paths: Paths, name: str, description: str | None, body: str, title: str | None = None,
          mtime: float | None = None) -> Path:
     """Change a live memory in place: its description, its body and (when MEMORY.md has a plain line for it) its
     title. The rest of the frontmatter is kept. The old version goes to the holding folder first. With `mtime`,
-    refuse if the file changed on disk since the page read it, so an edit made elsewhere is not overwritten."""
+    refuse if the file changed on disk since the page read it, so an edit made elsewhere is not overwritten.
+
+    A `description` of None changes the text only: the frontmatter stays exactly as it is, with or without a
+    description (like `mark_reviewed`, a change to one part of a note leaves the rest alone). A description
+    that is given must not be empty."""
     mem = find_memory(paths, name)
     if mem is None:
         raise FileNotFoundError(f"no memory called '{name}'")
@@ -381,9 +385,13 @@ def edit(paths: Paths, name: str, description: str, body: str, title: str | None
         raise ValueError(f"'{target.name}' is a link; refusing to write through it")
     if mtime is not None and abs(target.stat().st_mtime - float(mtime)) > 0.001:
         raise ValueError("this memory changed on disk since you opened it; reload to see the new version")
-    description = description.replace('"', "'").replace("\r", "").replace("\n", " ").strip()[:MAX_LINE_CHARS]
+    text_only = description is None
+    if not text_only:
+        description = str(description).replace('"', "'").replace("\r", "").replace("\n", " ").strip()[:MAX_LINE_CHARS]
     body = body.replace("\r\n", "\n").strip()
-    if not description or not body:
+    if not body:
+        raise ValueError("a memory needs some text")
+    if not text_only and not description:
         raise ValueError("a memory needs a description and some text")
     if len(body) > MAX_BODY_CHARS:
         raise ValueError(f"the text is too long ({len(body)} characters; the limit is {MAX_BODY_CHARS})")
@@ -391,7 +399,10 @@ def edit(paths: Paths, name: str, description: str, body: str, title: str | None
     raw = mem["raw"]
     end = raw.find("\n---", 3) if raw.startswith("---") else -1
     head = raw[:end + 4] if end != -1 else ""
-    text = _set_description(head, description) + "\n\n" + body + "\n" if head else _set_description(body + "\n", description)
+    if text_only:
+        text = (head + "\n\n" if head else "") + body + "\n"
+    else:
+        text = _set_description(head, description) + "\n\n" + body + "\n" if head else _set_description(body + "\n", description)
 
     shutil.copy2(str(target), str(_holding_path(paths.replaced_dir, target.stem)))
     _write_text(target, text)

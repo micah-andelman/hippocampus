@@ -1629,7 +1629,7 @@ function renderHealth() {
       const unlink = node && target ? act('Keep the words, drop the link', () => {
         const body = node.m.body.replace(linkRe, (_, words) => (words || '').trim() || target);
         if (body === node.m.body) throw new Error('Could not find that link in the text. Open the memory to change it');
-        return post('/api/edit', { name: node.m.file, description: node.m.description, mtime: node.m.mtime, body });
+        return post('/api/edit', { name: node.m.file, mtime: node.m.mtime, body });   // no description: only the text changes
       }, 'Link removed; the earlier version is in History') : null;
       return item([memoryLink(from), ' links to ', el('code', { textContent: `[[${target}]]` }), ', and no memory has that name.'], '', '',
         'Write that memory, point the link at the right one, or:', unlink, open(from));
