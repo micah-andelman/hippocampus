@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Health: "List it in MEMORY.md".** A memory that is in the folder but not in `MEMORY.md` can now be listed with one button (with a section picker when the index has sections). The old advice, "open it and save it again", never added the line.
+- "Keep the words, drop the link" works on a note with no description. It changes the text only and leaves the frontmatter as it is.
+- A new memory whose title has no a-z letters or digits is refused in plain words.
+- When a change fails for the system's reasons (a locked file, no permission), the app names the file and says what to try, where it used to show Python's raw error. With the app stopped, buttons say it is not running.
+- History says it could not be read when the request fails, where it used to say none were kept.
+
 ## 0.3.6
 
 - **Windows: one taskbar icon.** The app's window now tells the taskbar it is Hippocampus, not the browser, including when the app was already running in the background. A shortcut that setup makes from scratch carries the same id, so a taskbar pin made from that shortcut and the open window are one button. Existing shortcuts are never changed: if yours was made by an older version, a pin made from it still shows a second icon while the app is open.
