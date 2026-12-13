@@ -341,7 +341,11 @@ def create(paths: Paths, title: str, description: str, mem_type: str, body: str,
     title = re.sub(r"[\[\]\n\r]", "", title).strip()[:120]
     if not title:
         raise ValueError("give the memory a title")
-    slug = slugify(title)
+    try:
+        slug = slugify(title)
+    except ValueError:                       # "日本語", "!!!": nothing in it can go in a file name
+        raise ValueError("the title needs at least one letter from a to z or a digit, because the memory's "
+                         "file is named after it") from None
     if find_memory(paths, slug) or (paths.memory_dir / f"{slug}.md").exists():
         raise ValueError(f"there is already a memory called '{slug}'. Open it and press Edit, or pick another title")
     if (paths.inbox_dir / f"{slug}.md").exists():

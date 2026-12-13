@@ -262,5 +262,23 @@ class DropTheLinkTest(Base):
         self.assertIn("post('/api/edit', { name: node.m.file, mtime: node.m.mtime, body })", app)
 
 
+class TitleWithNoLatinLettersTest(Base):
+    """A new memory's file is named after its title; a title with nothing to name it by says so in plain words."""
+
+    def test_the_refusal_talks_about_the_title(self):
+        server, post = serve(self.paths)
+        try:
+            for title in ("日本語", "!!!"):
+                status, reply = post("/api/create", {"title": title, "type": "user", "body": "Some text.", "section": "Work"})
+                self.assertEqual(status, 400)
+                self.assertIn("title", reply["error"])
+                self.assertNotIn("name must contain", reply["error"])
+            status, reply = post("/api/create", {"title": "Café ☕", "type": "user", "body": "Some text.", "section": "Work"})
+            self.assertEqual((status, reply.get("file")), (200, "caf.md"), reply)      # accents are dropped, as before
+        finally:
+            server.shutdown()
+            server.server_close()
+
+
 if __name__ == "__main__":
     unittest.main()
