@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Health: "Merge them" and "Keep both".** Two memories on the same subject can now be merged from the Health tab: pick which note keeps its name, check the combined draft (the second note adds only lines the first does not already say), and save. The other note moves to holding, not deleted, leaves `MEMORY.md`, and links to it point at the kept note. "Keep both" stops the check asking about that pair again.
 - **Health: "List it in MEMORY.md".** A memory that is in the folder but not in `MEMORY.md` can now be listed with one button (with a section picker when the index has sections). The old advice, "open it and save it again", never added the line.
 - "Keep the words, drop the link" works on a note with no description. It changes the text only and leaves the frontmatter as it is.
 - A new memory whose title has no a-z letters or digits is refused in plain words.

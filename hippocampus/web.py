@@ -294,6 +294,19 @@ def make_handler(holder: dict, seen: dict | None = None):
                     target = store.restore(paths, data["name"], str(data.get("version", "")))
                     changed()
                     return self._send(200, {"ok": True, "file": target.name})
+                if self.path == "/api/merge":
+                    done = store.merge(paths, str(data["keep"]), str(data["drop"]), str(data.get("body", "")),
+                                       str(data.get("description", "")), data.get("keep_mtime"), data.get("drop_mtime"))
+                    db = index.connect(paths)
+                    try:
+                        index.refresh_memories(paths, db)          # the dropped note leaves search too
+                    finally:
+                        db.close()
+                    changed()
+                    return self._send(200, {"ok": True, **done})
+                if self.path == "/api/keep-apart":
+                    review.keep_apart(paths, str(data["a"]), str(data["b"]))
+                    return self._send(200, {"ok": True})
                 if self.path == "/api/disagreement":
                     ok = review.dismiss_disagreement(paths, str(data.get("key", "")))
                     return self._send(200 if ok else 404, {"ok": ok} if ok else {"error": "Not found"})

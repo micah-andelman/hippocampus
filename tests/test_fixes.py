@@ -354,3 +354,43 @@ class ListInIndexTest(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MergeOverlapTest(Base):
+    """Health's "Two memories on the same subject" offers a merge, not only advice."""
+
+    def setUp(self):
+        super().setUp()
+        mem = self.paths.memory_dir
+        (mem / "role-notes.md").write_text(note("role-notes", "more on the aquarium job", "Feeds the otters.\nWorks weekends."),
+                                           encoding="utf-8")
+        (mem / "pets.md").write_text(note("pets", "pets", "See [[role-notes|the job]] and [[role-notes#hours]]."),
+                                     encoding="utf-8")
+        with open(self.paths.index_file, "a", encoding="utf-8") as f:
+            f.write("- [Role notes](role-notes.md) — more\n- [Pets](pets.md) — pets\n")
+
+    def test_merge_keeps_one_holds_the_other_and_relinks(self):
+        from hippocampus import review
+        done = store.merge(self.paths, "role", "role-notes", "Feeds the otters.\nWorks weekends.", "aquarium job")
+        mem = self.paths.memory_dir
+        self.assertFalse((mem / "role-notes.md").exists())
+        self.assertTrue(Path(done["held_at"]).is_file())                 # moved to holding, not deleted
+        self.assertIn("Works weekends.", (mem / "role.md").read_text(encoding="utf-8"))
+        index = self.paths.index_file.read_text(encoding="utf-8")
+        self.assertNotIn("role-notes.md", index)
+        self.assertIn("(role.md) — aquarium job", index)
+        self.assertIn("[[role|the job]] and [[role#hours]]", (mem / "pets.md").read_text(encoding="utf-8"))
+        self.assertEqual(store.history(self.paths, "role")[0]["body"].strip(), "Feeds the otters.")
+        self.assertFalse(review.review(self.paths)["broken_links"])
+
+    def test_merge_refuses_a_note_changed_since_the_page_read_it(self):
+        with self.assertRaises(ValueError):
+            store.merge(self.paths, "role", "role-notes", "x", "y", drop_mtime=1.0)
+        self.assertTrue((self.paths.memory_dir / "role-notes.md").exists())
+
+    def test_keep_both_stops_the_question(self):
+        from hippocampus import review
+        (self.paths.memory_dir / "role-two.md").write_text(note("role-two", "works at the aquarium", "x"), encoding="utf-8")
+        self.assertTrue(any({o["a"], o["b"]} == {"role", "role-two"} for o in review.review(self.paths)["possible_overlaps"]))
+        review.keep_apart(self.paths, "role-two", "role")
+        self.assertFalse(any({o["a"], o["b"]} == {"role", "role-two"} for o in review.review(self.paths)["possible_overlaps"]))

@@ -119,6 +119,31 @@ def dismiss_disagreement(paths: Paths, key: str) -> bool:
     return bool(hit)
 
 
+def _apart_file(paths: Paths):
+    return paths.data_dir / "kept-apart.json"
+
+
+def overlap_key(a: str, b: str) -> str:
+    return "\x00".join(sorted((a.lower(), b.lower())))
+
+
+def kept_apart(paths: Paths) -> set[str]:
+    """Pairs the user said are separate subjects, so the overlap check stops asking about them."""
+    try:
+        got = json.loads(_apart_file(paths).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return set()
+    return {k for k in got if isinstance(k, str)} if isinstance(got, list) else set()
+
+
+def keep_apart(paths: Paths, a: str, b: str) -> None:
+    pairs = kept_apart(paths) | {overlap_key(a, b)}
+    paths.data_dir.mkdir(parents=True, exist_ok=True)
+    draft = _apart_file(paths).with_name("kept-apart.json.new")
+    draft.write_text(json.dumps(sorted(pairs), ensure_ascii=False), encoding="utf-8")
+    os.replace(draft, _apart_file(paths))
+
+
 def disagreements(paths: Paths, memories: list[dict]) -> list[dict]:
     """Pairs of notes Claude judged to state different things, while both notes are still as they were then."""
     by_name = {m["name"]: m for m in memories}
@@ -151,11 +176,11 @@ def review(paths: Paths, today: date | None = None) -> dict:
                           "description": mem["description"], "check": check_line(mem)})
     stale.sort(key=lambda s: -s["age_days"])
 
-    overlaps = []
+    overlaps, apart = [], kept_apart(paths)
     for i, a in enumerate(memories):
         for b in memories[i + 1:]:
             score = _similar(a, b)
-            if score >= 0.34:
+            if score >= 0.34 and overlap_key(a["name"], b["name"]) not in apart:
                 overlaps.append({"a": a["name"], "b": b["name"], "similarity": round(score, 2)})
     overlaps.sort(key=lambda o: -o["similarity"])
 

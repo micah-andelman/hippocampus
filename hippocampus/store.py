@@ -538,6 +538,56 @@ def restore(paths: Paths, name: str, version: str) -> Path:
     return target
 
 
+# ---------- merging two notes into one ----------
+
+def _relink(text: str, old: set[str], new: str | None) -> str:
+    """Point every [[old]] link (also [[old|words]] and [[old#part]]) at `new`; with `new` None, keep only the words."""
+    def swap(m: re.Match) -> str:
+        if m.group(1).strip().lower() not in old:
+            return m.group(0)
+        if new is None:
+            return (m.group(3) or "").strip() or m.group(1).strip()
+        return f"[[{new}{m.group(2) or ''}{'|' + m.group(3) if m.group(3) is not None else ''}]]"
+    return re.sub(r"\[\[([^\]|#]+)(#[^\]|]*)?(?:\|([^\]]*))?\]\]", swap, text)
+
+
+def merge(paths: Paths, keep: str, drop: str, body: str, description: str,
+          keep_mtime: float | None = None, drop_mtime: float | None = None) -> dict:
+    """Make two notes one. `keep` gets the merged text and description (its old version goes to holding, so
+    History can undo it). `drop` is moved to holding, not deleted, and its MEMORY.md line goes. Links to `drop`
+    in other notes are pointed at `keep`. With the mtimes, refuse if either note changed since the page read it."""
+    a, b = find_memory(paths, keep), find_memory(paths, drop)
+    if a is None or b is None:
+        raise FileNotFoundError(f"no memory called '{keep if a is None else drop}'")
+    if a["path"] == b["path"]:
+        raise ValueError("pick two different memories to merge")
+    for mem, mtime in ((a, keep_mtime), (b, drop_mtime)):
+        if not is_plain_file(mem["path"]):
+            raise ValueError(f"'{mem['file']}' is a link; refusing to write through it")
+        if mtime is not None and abs(mem["path"].stat().st_mtime - float(mtime)) > 0.001:
+            raise ValueError(f"{mem['file']} changed on disk since you opened it; reload and merge again")
+    old_names = {b["name"].lower(), b["path"].stem.lower()}
+    body = _relink(body.replace("\r\n", "\n"), old_names, None)       # a link from the note to itself is just words
+    target = edit(paths, a["file"], description, body)
+    placed = index_map(paths).get(a["file"])
+    if placed and description.strip():                                # its MEMORY.md hook follows the new description
+        add_index_line(paths, placed["section"], placed["title"], a["file"], description.strip())
+    held = _holding_path(paths.replaced_dir, b["path"].stem)
+    shutil.move(str(b["path"]), str(held))
+    unindexed = remove_index_line(paths, b["file"])
+    keep_name = find_memory(paths, a["file"])["name"]
+    relinked = 0
+    for mem in list_memories(paths):
+        if mem["path"] == target:
+            continue
+        new = _relink(mem["raw"], old_names, keep_name)
+        if new != mem["raw"] and is_plain_file(mem["path"]):
+            shutil.copy2(str(mem["path"]), str(_holding_path(paths.replaced_dir, mem["path"].stem)))
+            _write_text(mem["path"], new)
+            relinked += 1
+    return {"file": target.name, "dropped": b["file"], "held_at": str(held), "unindexed": unindexed, "relinked": relinked}
+
+
 # ---------- deleting for good ----------
 
 _STAMP = r"\d{8}-\d{6}-\d{6}(?:-\d+)?"

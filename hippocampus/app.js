@@ -1578,6 +1578,52 @@ function renderInsights() {
     ranked('Longest', 'Claude reads a whole memory when it opens one, so these cost the most.', long, words, (k) => plural(k, 'word', 'words'))));
   sheet(col);
 }
+// a draft of two notes as one: the first note's text, then any line of the second that the first does not already say
+function mergedText(first, second) {
+  const said = new Set(first.split('\n').map((line) => line.trim().toLowerCase()).filter(Boolean));
+  const extra = second.split('\n').filter((line) => !line.trim() || !said.has(line.trim().toLowerCase()));
+  const rest = extra.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  return rest ? `${first.trim()}\n\n${rest}` : first.trim();
+}
+// opens under a "Two memories on the same subject" row: pick the note to keep, check the combined draft, save
+function mergeForm(row, a, b) {
+  const old = row.querySelector('.merge');
+  if (old) { old.remove(); return; }
+  let [keep, drop] = b.m.body.length > a.m.body.length ? [b, a] : [a, b];   // the fuller note keeps its name
+  const desc = el('input', { type: 'text', className: 'input' }), body = el('textarea', { className: 'input', spellcheck: true });
+  desc.setAttribute('aria-label', 'Description of the merged note'); body.setAttribute('aria-label', 'Text of the merged note');
+  body.style.cssText = 'display:block;width:100%;min-height:220px;margin-top:6px;font:13px/1.55 Consolas,monospace;padding:10px';
+  desc.style.cssText = 'display:block;width:100%;margin-top:6px';
+  let touched = false;
+  body.addEventListener('input', () => { touched = true; }); desc.addEventListener('input', () => { touched = true; });
+  const fill = () => { desc.value = keep.m.description || drop.m.description || ''; body.value = mergedText(keep.m.body, drop.m.body); touched = false; };
+  const pick = el('select', { className: 'input' }, el('option', { textContent: a.m.title }), el('option', { textContent: b.m.title }));
+  pick.setAttribute('aria-label', 'Which note to keep');
+  pick.selectedIndex = keep === a ? 0 : 1;
+  pick.onchange = () => {
+    if (touched && !confirm('Start the draft again from the other note? Your edits to it are lost.')) { pick.selectedIndex = keep === a ? 0 : 1; return; }
+    [keep, drop] = pick.selectedIndex === 0 ? [a, b] : [b, a]; fill(); note.textContent = gone();
+  };
+  const gone = () => `"${drop.m.title}" is moved to holding (not deleted) and taken out of MEMORY.md. Links to it now point at "${keep.m.title}". The old version of "${keep.m.title}" stays in its History.`;
+  const note = el('span', { className: 'sub' });
+  const save = el('button', { className: 'btn small go', textContent: 'Save merged note' });
+  save.onclick = async () => {
+    save.disabled = true;
+    try {
+      await post('/api/merge', { keep: keep.m.file, drop: drop.m.file, body: body.value, description: desc.value,
+        keep_mtime: keep.m.mtime, drop_mtime: drop.m.mtime });
+      toast(`Merged into "${keep.m.title}". "${drop.m.title}" is in holding`); await load();
+    } catch (err) { toast(err.message, true); save.disabled = false; }
+  };
+  fill(); note.textContent = gone();
+  row.append(el('div', { className: 'merge' },
+    el('div', { className: 'ask' }, el('span', { textContent: 'Keep the name of' }), pick),
+    el('label', { className: 'sub', textContent: 'Description (the one line Claude sees)' }), desc,
+    el('label', { className: 'sub', textContent: 'Merged text: the kept note, then whatever the other adds. Edit it before saving.' }), body,
+    note,
+    el('div', { className: 'ask' }, save, el('button', { className: 'btn small', textContent: 'Cancel', onclick: () => row.querySelector('.merge').remove() }))));
+  body.focus();
+}
 function renderHealth() {
   const r = data.review, s = data.sync || {}, load_ = r.index_load, wrong = (s.attention || []).length;
   const todo = r.stale.length + r.not_in_index.length + r.index_points_to_missing.length + r.broken_links.length + (r.disagreements || []).length
@@ -1659,8 +1705,15 @@ function renderHealth() {
         act('Yes, still true', () => post('/api/reviewed', { name: node ? node.m.file : o.name }), 'Marked as still true today'), open(o.name, 'No, update it'));
     }, 'Nothing looks out of date: every memory has a date recent enough for its kind');
   group('Two memories on the same subject', 'When two notes cover the same ground, one gets updated and the other is left behind, and then they disagree.', false, r.possible_overlaps,
-    (o) => item([memoryLink(o.a), ' and ', memoryLink(o.b), ' have nearly the same name and description.'], '', '',
-      'Read both. Merge them into one, or leave them if they really are separate.', open(o.a, 'Open the first'), open(o.b, 'Open the second')),
+    (o) => {
+      const a = nodeOf(o.a), b = nodeOf(o.b);
+      const row = item([memoryLink(o.a), ' and ', memoryLink(o.b), ' have nearly the same name and description.'], '', '',
+        'Merge them into one, or keep both if they really are separate.',
+        a && b ? el('button', { className: 'btn small go', textContent: 'Merge them', onclick: () => mergeForm(row, a, b) }) : null,
+        act('Keep both', () => post('/api/keep-apart', { a: o.a, b: o.b }), 'Kept apart. The check will not ask about these two again'),
+        open(o.a, 'Open the first'), open(o.b, 'Open the second'));
+      return row;
+    },
     'No two memories cover the same subject');
   group('Memories with no description', 'The description is the one line Claude sees when deciding whether to open a memory. Without it, the memory is unlikely to be read.', false, r.missing_description,
     (f) => item([memoryLink(f), ' has no description.'], '', '', 'Open it and add a line saying what it holds.', open(f)),
