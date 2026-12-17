@@ -249,16 +249,45 @@ class NightlyTest(Base):
         self.assertEqual(store.index_map(self.paths)[saved["file"]]["section"], "About")
         self.assertEqual([i["name"] for i in store.list_inbox(self.paths)], ["no-place"])   # no section to go by: it waits
 
-    def test_rejected_drafts_and_existing_notes_do_not_come_back(self):
+    def test_rejected_drafts_do_not_come_back_and_a_known_subject_gets_the_detail_added(self):
         store.save(self.paths, "known", "already known", "feedback", "Body.", section="About")
         store.propose(self.paths, "nope", "d", "feedback", "b")
         store.reject(self.paths, "nope")
         transcript(self.paths.projects_dir / "p" / "one.jsonl", ["Please remember that I prefer short answers always"])
         quote = "Please remember that I prefer short answers always"
         reply = json.dumps({"sessions": {"s1": "Talked."}, "memories": [
-            {"session": "s1", "name": n, "description": "d", "type": "feedback", "body": "b", "quote": quote}
+            {"session": "s1", "name": n, "description": "d", "type": "feedback", "body": "Short answers.", "quote": quote}
             for n in ("known", "nope")]})
-        self.assertEqual(digest.run(self.paths, runner=lambda p: reply)["drafts"], [])
+        self.assertEqual(digest.run(self.paths, runner=lambda p: reply)["drafts"], ["known"])
+        known = store.find_memory(self.paths, "known")
+        self.assertTrue(known["body"].startswith("Body."))
+        self.assertIn("Short answers.", known["body"])
+        self.assertEqual(known["description"], "already known")
+        self.assertEqual(len(store.list_memories(self.paths)), 1)
+
+    def test_a_draft_on_an_existing_subject_joins_that_note(self):
+        store.save(self.paths, "chem101-final-prep", "CHEM 101 final exam prep plan", "project", "Plan: labs first.",
+                   section="About")
+        transcript(self.paths.projects_dir / "p" / "one.jsonl", ["Remember the chem final moved to Friday at noon"])
+        quote = "Remember the chem final moved to Friday at noon"
+        base = {"session": "s1", "type": "project", "quote": quote}
+        reply = json.dumps({"sessions": {"s1": "Talked."}, "memories": [
+            {**base, "name": "chem-final-date", "description": "d", "body": "Final is Friday noon.",
+             "into": "chem101-final-prep"}]})
+        self.assertEqual(digest.run(self.paths, runner=lambda p: reply)["drafts"], ["chem101-final-prep"])
+        self.assertIn("Final is Friday noon.", store.find_memory(self.paths, "chem101-final-prep")["body"])
+        self.assertIsNone(store.find_memory(self.paths, "chem-final-date"))
+
+    def test_a_draft_that_looks_like_an_existing_subject_is_saved_for_the_tidy_up(self):
+        store.save(self.paths, "chem101-final-prep", "CHEM 101 final exam prep plan", "project", "Plan.", section="About")
+        transcript(self.paths.projects_dir / "p" / "one.jsonl", ["Remember I scored 80 on the chem practice final"])
+        quote = "Remember I scored 80 on the chem practice final"
+        reply = json.dumps({"sessions": {"s1": "Talked."}, "memories": [
+            {"session": "s1", "name": "chem101-practice-score", "description": "practice final score",
+             "type": "project", "body": "Scored 80.", "quote": quote}]})
+        digest.run(self.paths, runner=lambda p: reply)
+        self.assertEqual(store.list_inbox(self.paths), [])          # nothing waits on the user
+        self.assertIsNotNone(store.find_memory(self.paths, "chem101-practice-score"))   # consolidate folds it in
 
     def test_failed_batch_is_left_for_next_time_and_ignored_sessions_are_skipped(self):
         transcript(self.paths.projects_dir / "p" / "one.jsonl", ["a prompt that is long enough to count"])

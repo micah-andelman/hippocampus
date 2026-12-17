@@ -394,3 +394,130 @@ class MergeOverlapTest(Base):
         self.assertTrue(any({o["a"], o["b"]} == {"role", "role-two"} for o in review.review(self.paths)["possible_overlaps"]))
         review.keep_apart(self.paths, "role-two", "role")
         self.assertFalse(any({o["a"], o["b"]} == {"role", "role-two"} for o in review.review(self.paths)["possible_overlaps"]))
+
+
+class HealthCountsOnlyDecisionsTest(Base):
+    """Notes that only share a subject are a tidy-up, listed once per subject and left out of the count."""
+
+    def write(self, name, description, mem_type="user", body="x"):
+        (self.paths.memory_dir / f"{name}.md").write_text(note(name, description, body, mem_type), encoding="utf-8")
+
+    def setUp(self):
+        super().setUp()
+        self.write("kiln-glaze-recipes", "glaze mixes for the pottery kiln")
+        self.write("kiln-firing-log", "when each batch went into the kiln")
+        self.write("kiln-repair-quote", "what fixing the kiln element costs")
+        self.write("kiln-class-times", "evening pottery class schedule")
+
+    def test_a_shared_subject_is_one_optional_row_not_a_pair_each(self):
+        from hippocampus import review
+        report = review.review(self.paths)
+        self.assertFalse([o for o in report["possible_overlaps"] if o["a"].startswith("kiln")])
+        kiln = [g for g in report["subjects"] if g["subject"] == "kiln"]
+        self.assertEqual(len(kiln), 1)
+        self.assertEqual(len(kiln[0]["notes"]), 4)
+        self.assertEqual(report["needs_you"], 0)              # unlisted notes and subjects are fixed by the tidy-up
+        self.assertIn("do not raise", review.format_review(report))
+
+    def test_leaving_a_subject_hides_it_until_it_gains_a_note(self):
+        from hippocampus import review
+        review.keep_subject(self.paths, "kiln", 4)
+        self.assertFalse([g for g in review.review(self.paths)["subjects"] if g["subject"] == "kiln"])
+        self.write("kiln-shelf-sizes", "shelf sizes inside the kiln")
+        self.assertTrue([g for g in review.review(self.paths)["subjects"] if g["subject"] == "kiln"])
+
+    def test_two_notes_sharing_only_a_first_word_are_not_a_subject(self):
+        from hippocampus import review
+        self.write("chat-export-steps", "how to download conversations")
+        self.write("chat-vs-email", "which channel a reply should go to")
+        self.assertFalse([g for g in review.review(self.paths)["subjects"] if g["subject"] == "chat"])
+
+    def test_stale_notes_on_one_subject_are_asked_about_once(self):
+        from datetime import date
+        from hippocampus import review
+        for name in ("kiln-glaze-recipes", "kiln-firing-log", "kiln-repair-quote"):
+            self.write(name, "old kiln note from 2020-01-05", "project", "As of 2020-01-05 the kiln plan stands.")
+        report = review.review(self.paths, today=date(2026, 6, 1))
+        kiln = [s for s in report["stale"] if s["subject"] == "kiln"]
+        self.assertEqual(len(kiln), 3)
+        lone = [s for s in report["stale"] if not s["subject"]]
+        self.assertEqual(report["stale_asks"], 1 + len(lone))
+        self.assertIn("ask once for all of them", review.format_review(report))
+
+
+class ConsolidateTest(Base):
+    """`hippocampus consolidate`: Claude says which notes are one topic; Hippocampus merges them without asking."""
+
+    def write(self, name, description, body, section="Work"):
+        store.save(self.paths, name, description, "project", body, section=section)
+
+    def setUp(self):
+        super().setUp()
+        self.write("kiln-firing-log", "when each batch went into the kiln", "Batch 1 fired 2026-03-01.")
+        self.write("kiln-repair-quote", "what fixing the kiln element costs", "Element repair quoted at $90.")
+        self.write("kiln-class-times", "evening pottery class at the kiln studio", "Class is Tuesdays 7pm.")
+        (self.paths.memory_dir / "pets.md").write_text(note("pets", "the cats", "Two cats. See [[kiln-repair-quote]]."),
+                                                       encoding="utf-8")
+
+    def reply(self, merges=(), conflicts=()):
+        return lambda prompt: json.dumps({"merges": list(merges), "conflicts": list(conflicts)})
+
+    def test_notes_on_one_topic_become_one_and_the_rest_go_to_holding(self):
+        from hippocampus import consolidate
+        merged = {"keep": "kiln-firing-log", "notes": ["kiln-firing-log", "kiln-repair-quote"],
+                  "description": "the kiln: firings and repairs", "body": "Batch 1 fired 2026-03-01.\nElement repair quoted at $90."}
+        got = consolidate.run(self.paths, runner=self.reply([merged]))
+        self.assertEqual(got["merged"], [{"keep": "kiln-firing-log", "dropped": ["kiln-repair-quote"]}])
+        self.assertIsNone(store.find_memory(self.paths, "kiln-repair-quote"))
+        self.assertIn("$90", store.find_memory(self.paths, "kiln-firing-log")["body"])
+        self.assertIsNotNone(store.find_memory(self.paths, "kiln-class-times"))      # Claude kept it separate
+        self.assertTrue(list(self.paths.replaced_dir.glob("kiln-repair-quote.*.md")))  # held, not deleted
+        self.assertIn("[[kiln-firing-log]]", (self.paths.memory_dir / "pets.md").read_text(encoding="utf-8"))
+        self.assertNotIn("kiln-repair-quote.md", self.paths.index_file.read_text(encoding="utf-8"))
+
+    def test_an_unchanged_group_is_asked_about_once(self):
+        from hippocampus import consolidate
+        calls = []
+        runner = lambda prompt: calls.append(1) or json.dumps({"merges": [], "conflicts": []})   # noqa: E731
+        consolidate.run(self.paths, runner=runner)
+        consolidate.run(self.paths, runner=runner)
+        self.assertEqual(len(calls), 1)
+
+    def test_a_merge_that_does_not_fit_the_group_is_ignored(self):
+        from hippocampus import consolidate
+        bad = [{"keep": "pets", "notes": ["pets", "kiln-firing-log"], "description": "x", "body": "x"},
+               {"keep": "kiln-firing-log", "notes": ["kiln-firing-log", "kiln-class-times"], "description": "x", "body": ""}]
+        got = consolidate.run(self.paths, runner=self.reply(bad))
+        self.assertEqual(got["merged"], [])
+        self.assertEqual(len(store.list_memories(self.paths)), 5)
+
+    def test_what_claude_cannot_settle_is_the_one_thing_that_asks_the_user(self):
+        from hippocampus import consolidate, review
+        clash = {"a": "kiln-class-times", "b": "kiln-firing-log", "what": "one says Tuesdays, the other Thursdays"}
+        got = consolidate.run(self.paths, runner=self.reply(conflicts=[clash]))
+        self.assertEqual(got["conflicts"], 1)
+        report = review.review(self.paths)
+        self.assertEqual([d["what"] for d in report["disagreements"]], [clash["what"]])
+        self.assertEqual(report["needs_you"], 1)
+
+    def test_structure_is_fixed_without_asking(self):
+        from hippocampus import consolidate, review
+        consolidate.run(self.paths, runner=self.reply())
+        report = review.review(self.paths)
+        self.assertEqual(report["not_in_index"], [])                 # pets.md was listed
+        self.assertEqual(report["broken_links"], [])
+        (self.paths.memory_dir / "kiln-class-times.md").unlink()
+        (self.paths.memory_dir / "pets.md").write_text(note("pets", "the cats", "See [[gone-note|the old one]]."), encoding="utf-8")
+        consolidate.fix_structure(self.paths)
+        report = review.review(self.paths)
+        self.assertEqual((report["index_points_to_missing"], report["broken_links"]), ([], []))
+        self.assertIn("See the old one.", (self.paths.memory_dir / "pets.md").read_text(encoding="utf-8"))
+
+    def test_a_conflict_with_a_note_merged_in_the_same_run_names_the_merged_note(self):
+        from hippocampus import consolidate, review
+        merged = {"keep": "kiln-firing-log", "notes": ["kiln-firing-log", "kiln-repair-quote"],
+                  "description": "the kiln", "body": "Batch 1 fired 2026-03-01.\nElement repair quoted at $90."}
+        clash = {"a": "kiln-class-times", "b": "kiln-repair-quote", "what": "two different studio addresses"}
+        consolidate.run(self.paths, runner=self.reply([merged], [clash]))
+        [d] = review.review(self.paths)["disagreements"]
+        self.assertEqual({d["a"], d["b"]}, {"kiln-class-times", "kiln-firing-log"})

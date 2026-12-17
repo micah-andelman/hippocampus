@@ -9,8 +9,12 @@ from datetime import date, datetime
 from .config import Paths
 from .store import indexed_files, list_inbox, list_memories, read_index
 from .search import tokens
+from . import topics
 
 INDEX_MAX_LINES, INDEX_MAX_BYTES = 200, 25_000     # Claude Code loads no more of MEMORY.md than this
+TOPIC_PAIRS_MAX = 1500                               # past this many notes the subject pass is skipped (it is n²)
+NEAR_COPY = 0.2               # shared wording for a subject match to count as a near-copy that needs the user
+SUBJECT_PAIR_MIN = 0.1        # two notes that only share a lead word are listed as a subject only past this
 STALE_DAYS = {"project": 30, "reference": 120, "user": 180, "feedback": 180}
 _DATE = re.compile(r"\b(20\d\d)-(\d\d)-(\d\d)\b")
 
@@ -182,9 +186,32 @@ def review(paths: Paths, today: date | None = None) -> dict:
             score = _similar(a, b)
             if score >= 0.34 and overlap_key(a["name"], b["name"]) not in apart:
                 overlaps.append({"a": a["name"], "b": b["name"], "similarity": round(score, 2)})
+    # Near-copies found by the subject matcher: a similar name or description AND real shared wording. A shared lead
+    # word alone (chem101-... beside chem101-...) is not a near-copy: those are listed once per subject, below.
+    paired = {overlap_key(o["a"], o["b"]) for o in overlaps} | apart
+    for mem in memories if len(memories) <= TOPIC_PAIRS_MAX else []:
+        for other in topics.related(mem["name"], mem["description"], memories)[:1]:
+            key = overlap_key(mem["name"], other["name"])
+            b = next(m for m in memories if m["name"] == other["name"])
+            score = _similar(mem, b)
+            if key not in paired and score >= NEAR_COPY and not other["why"].startswith("both names start"):
+                paired.add(key)
+                overlaps.append({"a": mem["name"], "b": other["name"], "similarity": round(score, 2),
+                                 "why": other["why"]})
     overlaps.sort(key=lambda o: -o["similarity"])
 
-    return {
+    subjects = subject_groups(memories, apart)
+    # stale notes on one subject are one question ("are the chem101 notes still true?"), not one per note
+    stale_subjects: dict[str, int] = {}
+    for s in stale:
+        s["subject"] = topics.subject_of(s["name"])
+        stale_subjects[s["subject"]] = stale_subjects.get(s["subject"], 0) + 1
+    for s in stale:
+        if stale_subjects.get(s["subject"], 0) < 2:
+            s["subject"] = ""
+    stale_asks = len({s["subject"] for s in stale if s["subject"]}) + sum(1 for s in stale if not s["subject"])
+
+    report = {
         "checked": time.strftime("%Y-%m-%d %H:%M"),
         "total": len(memories),
         "inbox": len(list_inbox(paths)),
@@ -197,12 +224,80 @@ def review(paths: Paths, today: date | None = None) -> dict:
         "broken_links": sorted({f"{m['name']} -> [[{link}]]" for m in memories for link in m["links"]
                                 if link not in names}),
         "missing_description": sorted(m["file"] for m in memories if not m["description"]),
+        "subjects": subjects,
     }
+    report["stale_asks"] = stale_asks
+    report["needs_you"] = needs_you(report)
+    return report
+
+
+def needs_you(report: dict) -> int:
+    """How many things need the user. Only notes that contradict each other, plus what the nightly tidy-up cannot
+    fix by itself (a note with no description, MEMORY.md too long). Near-copies and notes on one subject are merged
+    by `hippocampus consolidate`, MEMORY.md lines and broken links are fixed by it, and out-of-date notes are a
+    question for when there is time: none of those are counted."""
+    return (len(report.get("disagreements", [])) + len(report["missing_description"])
+            + (1 if (report.get("index_load") or {}).get("state", "ok") != "ok" else 0))
+
+
+def subject_key(subject: str, size: int) -> str:
+    return f"\x01subject:{subject}:{size}"
+
+
+def _subjects_left(apart: set[str]) -> dict[str, int]:
+    """Subjects the user said to leave as they are, with how many notes the subject had then."""
+    out = {}
+    for key in apart:
+        if key.startswith("\x01subject:"):
+            subject, _, size = key[len("\x01subject:"):].rpartition(":")
+            if size.isdigit():
+                out[subject] = max(out.get(subject, 0), int(size))
+    return out
+
+
+def keep_subject(paths: Paths, subject: str, size: int) -> None:
+    """Stop listing a subject until it gains another note."""
+    pairs = kept_apart(paths) | {subject_key(subject, size)}
+    paths.data_dir.mkdir(parents=True, exist_ok=True)
+    draft = _apart_file(paths).with_name("kept-apart.json.new")
+    draft.write_text(json.dumps(sorted(pairs), ensure_ascii=False), encoding="utf-8")
+    os.replace(draft, _apart_file(paths))
+
+
+def subject_groups(memories: list[dict], apart: set[str] | None = None) -> list[dict]:
+    """Subjects whose notes are spread over several files (chem101-a, chem101-b, ...), one entry per subject.
+
+    Three or more notes always count; two only when they also share some wording (otherwise 'chat-handoff' and
+    'chat-vs-code' would pair up just for starting with the same word). Each entry names its closest pair, the
+    natural first merge.
+    """
+    apart = apart or set()
+    left = _subjects_left(apart)
+    by_subject: dict[str, list[dict]] = {}
+    for mem in memories:
+        subject = topics.subject_of(mem["name"])
+        if subject:
+            by_subject.setdefault(subject, []).append(mem)
+    out = []
+    for subject, mems in by_subject.items():
+        if len(mems) < 2 or len(mems) <= left.get(subject, 0):
+            continue
+        pairs = [(_similar(a, b), a["name"], b["name"]) for i, a in enumerate(mems) for b in mems[i + 1:]]
+        score, a, b = max(pairs)
+        if len(mems) == 2:                     # two notes: they must share wording beyond the lead word itself
+            beyond = _similar(*({**m, "name": m["name"][len(subject):], "description": re.sub(
+                rf"\b{re.escape(subject)}\b", " ", m["description"], flags=re.I)} for m in mems))
+            if beyond < SUBJECT_PAIR_MIN or overlap_key(a, b) in apart:
+                continue
+        out.append({"subject": subject, "notes": sorted(m["name"] for m in mems),
+                    "closest": {"a": a, "b": b, "similarity": round(score, 2)}})
+    out.sort(key=lambda g: (-len(g["notes"]), g["subject"]))
+    return out
 
 
 def format_review(report: dict) -> str:
     lines = [f"Memory health, {report['checked']}: {report['total']} memories, "
-             f"{report['inbox']} waiting in the inbox."]
+             f"{report['inbox']} waiting in the inbox. Needs the user: {report.get('needs_you', needs_you(report))}."]
 
     def section(title, rows):
         if rows:
@@ -216,17 +311,28 @@ def format_review(report: dict) -> str:
                 f"{load['max_lines']} lines or {load['max_bytes'] // 1000} KB")
         section("MEMORY.md IS OVER THE LOAD LIMIT (the end of it is never read; shorten it):"
                 if load["state"] == "over" else "MEMORY.md IS CLOSE TO THE LOAD LIMIT:", [size])
-    section("POSSIBLY STALE (confirm with the user or update):",
-            [f"{s['name']} ({s['type']}): {s['age_days']} days since its newest date; {s['why']}"
-             for s in report["stale"]])
+    stale_rows, done = [], set()
+    for s in report["stale"]:
+        subject = s.get("subject", "")
+        if not subject:
+            stale_rows.append(f"{s['name']} ({s['type']}): {s['age_days']} days since its newest date; {s['why']}")
+        elif subject not in done:
+            done.add(subject)
+            group = [x["name"] for x in report["stale"] if x.get("subject") == subject]
+            stale_rows.append(f"{subject} ({len(group)} notes, ask once for all of them): {', '.join(group)}")
     section("NOTES THAT DISAGREE (ask the user which is right, then fix the other):",
             [f"{d['a']} <-> {d['b']}: {d['what']}" for d in report.get("disagreements", [])])
-    section("POSSIBLE OVERLAPS (same topic; check for contradictions or merge):",
-            [f"{o['a']} <-> {o['b']} (similarity {o['similarity']})" for o in report["possible_overlaps"]])
-    section("NOT LISTED IN MEMORY.md (never loaded):", report["not_in_index"])
-    section("MEMORY.md POINTS TO MISSING FILES:", report["index_points_to_missing"])
-    section("BROKEN [[LINKS]]:", report["broken_links"])
+    section("POSSIBLY STALE (not urgent; ask only if the user wants to go through old notes):", stale_rows)
+    section("NEAR-COPIES (the nightly tidy-up merges these by itself; do not raise them):",
+            [f"{o['a']} <-> {o['b']} ({o.get('why') or 'similarity ' + str(o['similarity'])})"
+             for o in report["possible_overlaps"]])
+    section("NOT LISTED IN MEMORY.md (the nightly tidy-up lists these):", report["not_in_index"])
+    section("MEMORY.md POINTS TO MISSING FILES (the nightly tidy-up removes these lines):", report["index_points_to_missing"])
+    section("BROKEN [[LINKS]] (the nightly tidy-up undoes these):", report["broken_links"])
     section("NO DESCRIPTION:", report["missing_description"])
+    section("SUBJECTS SPREAD OVER SEVERAL NOTES (the nightly tidy-up merges those that are one topic; do not raise):",
+            [f"{g['subject']}: {len(g['notes'])} notes, closest pair {g['closest']['a']} + {g['closest']['b']}"
+             for g in report.get("subjects", [])])
     if len(lines) == 1:
         lines.append("Nothing to fix.")
     return "\n".join(lines)

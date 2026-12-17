@@ -9,6 +9,17 @@ from . import __version__, index, review, search, store
 from .config import discover_memory_dirs, load_paths
 
 
+
+def print_consolidate(got: dict) -> list[str]:
+    """Say what the consolidate step did; return its failures."""
+    for m in got["merged"]:
+        print(f"Merged into {m['keep']}: {', '.join(m['dropped'])} (moved to holding; History can undo it).")
+    fixed = got["fixed"]
+    print(f"One note per topic: looked at {got['asked']} group(s), merged {len(got['merged'])}, "
+          f"{got['conflicts']} conflict(s) left for you. Listed in MEMORY.md: {len(fixed['listed'])}; "
+          f"dead MEMORY.md lines removed: {len(fixed['unlisted'])}; broken links undone: {len(fixed['unlinked'])}.")
+    return got["failures"]
+
 def main(argv=None) -> int:
     for stream in (sys.stdout, sys.stderr):          # Windows consoles default to a legacy encoding
         if stream is not None and hasattr(stream, "reconfigure"):
@@ -63,6 +74,10 @@ def main(argv=None) -> int:
                                              "draft memories, notes that disagree")
     p_night.add_argument("--limit", type=int, help="read at most this many sessions")
     p_night.add_argument("--model", default="sonnet", help="Claude model to use (default: sonnet)")
+    p_cons = sub.add_parser("consolidate", help="merge notes that are one topic (with Claude) and fix MEMORY.md and "
+                                                 "links; part of nightly")
+    p_cons.add_argument("--model", default="sonnet", help="Claude model to use (default: sonnet)")
+    p_cons.add_argument("--max-groups", type=int, default=6, help="topic groups to send to Claude this run")
     p_share = sub.add_parser("share-summaries", help="remote mode only: upload session summaries with your notes (off by default)")
     p_share.add_argument("switch", nargs="?", choices=("on", "off"))
     p_skills = sub.add_parser("skills", help="list every skill Claude Code can use here")
@@ -220,6 +235,9 @@ def _run(args, paths) -> int:
         print(f"Summaries: read {read['sessions']} session(s). Memories from what you said, {where}: "
               f"{', '.join(read['drafts']) or 'none'}.")
         failures += read["failures"]
+        if not store.inbox_on(paths):                    # with the inbox on, the user approves every change
+            from . import consolidate
+            failures += print_consolidate(consolidate.run(paths, runner=runner))
         try:
             pairs = digest.check_disagreements(paths, runner=runner)
             print(f"Notes that disagree: checked {pairs['checked']} pair(s), found {pairs['found']}.")
@@ -228,6 +246,11 @@ def _run(args, paths) -> int:
         for failure in failures:
             print(f"  left for next time: {failure}", file=sys.stderr)
         return 0
+    elif args.command == "consolidate":
+        from . import consolidate, patterns
+        runner = lambda prompt: patterns.claude_runner(prompt, model=args.model)     # noqa: E731
+        for failure in print_consolidate(consolidate.run(paths, runner=runner, max_groups=args.max_groups)):
+            print(f"  left for next time: {failure}", file=sys.stderr)
     elif args.command == "share-summaries":
         from . import digest
         if args.switch:

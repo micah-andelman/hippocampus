@@ -345,6 +345,15 @@ th:first-child { padding-left: 12px; }
 .group.serious h2 .n { color: #e39a8b; background: rgba(208, 112, 94, .14); }
 .group.fine h2 .n { color: #9bcfc4; background: rgba(111, 167, 156, .14); }
 .group h2 .push { flex: 1; }
+.group.tidy summary { display: block; list-style: none; cursor: pointer; }
+.group.tidy summary::-webkit-details-marker { display: none; }
+.group.tidy > summary::before { display: none; }
+.group.tidy summary h2 { margin: 0; width: 100%; }
+.group.tidy summary h2::after { content: "Show"; margin-left: auto; font-size: 12.5px; font-weight: 500; color: var(--fog); }
+.group.tidy[open] summary h2::after { content: "Hide"; }
+.group.tidy[open] summary { margin-bottom: 6px; }
+.group.tidy h2::before { background: var(--fog); }
+.group.tidy > .group { border: 0; border-top: 1px solid var(--hair); border-radius: 0; background: none; padding: 14px 0 0; margin: 14px 0 0; }
 .group .why { margin: 0 0 6px; }
 .group .why.last { margin: 14px 0 0; padding-top: 14px; border-top: 1px solid var(--hair); max-width: none; }
 .group ul { list-style: none; margin: 8px 0 0; padding: 0; }

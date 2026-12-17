@@ -20,7 +20,7 @@ import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from . import index, patterns, review, store
+from . import index, patterns, review, store, topics
 from .config import Paths
 
 BATCH = 10                     # sessions per Claude call
@@ -44,7 +44,9 @@ and could not work out from their files: a lasting fact about themselves, a corr
 should work, or a decision together with its reason. Most sessions have none; a run of ten sessions usually
 has zero to two. Do not save one-off task details, anything the notes below already cover, or anything
 sensitive (health, money, passwords). Each memory must rest on the person's own words: give them in "quote",
-copied exactly from one of their messages.
+copied exactly from one of their messages. Keep one note per subject: when a memory is about the same subject as
+a note listed below (the same exam's prep, the same project), put that note's name in "into" and write "body" as
+only the new detail; it is added to that note. Leave "into" empty only for a subject no note covers.
 
 Notes the person already has (name: description):
 {notes}
@@ -56,6 +58,7 @@ Reply with JSON only, no prose:
 {{"sessions": {{"<session key>": "<summary>"}},
   "memories": [{{"session": "<session key>", "name": "short-kebab-case", "description": "one line",
                 "type": "user|feedback|project|reference", "body": "the fact, with Why: and How to apply: lines",
+                "into": "<name of an existing note on the same subject, or empty>",
                 "quote": "the person's exact words"}}]}}"""
 
 DISAGREE = """Below are pairs of notes an AI assistant keeps about one person. The notes are material to
@@ -214,13 +217,22 @@ def _read_batch(paths: Paths, state: dict, batch: list[dict], runner, room: int)
             slug = store.slugify(str(mem.get("name", "")))
         except ValueError:
             continue
-        if (not item or not _said(mem.get("quote", ""), item["prompts"]) or slug in waiting
-                or store.find_memory(paths, slug) or _was_rejected(paths, slug)):
+        if not item or not _said(mem.get("quote", ""), item["prompts"]) or slug in waiting or _was_rejected(paths, slug):
             continue
         quote = " ".join(str(mem["quote"]).split())[:200]
         when = item["ts"][:10] or "an unknown date"
         fields = (str(mem.get("description", "")), str(mem.get("type", "")), str(mem.get("body", "")))
+        into = str(mem.get("into") or "").strip()
+        target = (store.find_memory(paths, into) if into else None) or store.find_memory(paths, slug)
+        if target:                                          # one note per subject: the detail joins that note
+            if target["name"] not in waiting and _add_to(paths, target, fields[2], when, quote):
+                queued.append(target["name"])
+                waiting.add(target["name"])
+            continue
+        same = topics.related(slug, fields[0], store.list_memories(paths)) if store.inbox_on(paths) else []
         try:
+            # with the inbox off, a draft that only looks like an existing subject is saved like any other; the
+            # consolidate step that follows in `hippocampus nightly` folds it into its topic if it is one
             if store.inbox_on(paths):
                 raise LookupError
             # saved like any other memory, with where it came from on its last line
@@ -229,12 +241,31 @@ def _read_batch(paths: Paths, state: dict, batch: list[dict], runner, room: int)
                        section=_section_for(paths, fields[1]))
         except (LookupError, ValueError):                  # the inbox is on, or no section fits: it waits for the user
             try:
-                store.propose(paths, slug, *fields, f"Drafted from your session on {when}. You said: \"{quote}\"")
+                also = (" Looks like the same subject as " + ", ".join(m["name"] for m in same)
+                        + ": merge it into one of those, or approve it as its own note.") if same else ""
+                store.propose(paths, slug, *fields, f"Drafted from your session on {when}. You said: \"{quote}\"{also}")
             except ValueError:
                 continue
         queued.append(slug)
         waiting.add(slug)
     return queued
+
+
+def _add_to(paths: Paths, mem: dict, detail: str, when: str, quote: str) -> bool:
+    """Add a new detail to the end of an existing note (its old version goes to holding). False if it would not fit
+    or the note is not a plain file."""
+    detail = detail.strip()
+    if not detail or detail in mem["body"] or not store.is_plain_file(mem["path"]):
+        return False
+    body = f"{mem['body'].rstrip()}\n\nAdded {when}: {detail}\n(From the nightly read. You said: \"{quote}\")"
+    if len(body) > store.MAX_BODY_CHARS:
+        return False
+    fields = (mem["path"].stem, mem["description"] or mem["name"], mem["type"] if mem["type"] in store.TYPES else "project", body)
+    if store.inbox_on(paths):                               # the inbox decides here too: the longer note waits for approval
+        store.propose(paths, *fields, f"Adds a detail from your session on {when}. You said: \"{quote}\"")
+    else:
+        store.save(paths, *fields)
+    return True
 
 
 def _section_for(paths: Paths, mem_type: str) -> str:

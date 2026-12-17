@@ -305,7 +305,10 @@ def make_handler(holder: dict, seen: dict | None = None):
                     changed()
                     return self._send(200, {"ok": True, **done})
                 if self.path == "/api/keep-apart":
-                    review.keep_apart(paths, str(data["a"]), str(data["b"]))
+                    if data.get("subject"):
+                        review.keep_subject(paths, str(data["subject"]), int(data.get("size") or 0))
+                    else:
+                        review.keep_apart(paths, str(data["a"]), str(data["b"]))
                     return self._send(200, {"ok": True})
                 if self.path == "/api/disagreement":
                     ok = review.dismiss_disagreement(paths, str(data.get("key", "")))

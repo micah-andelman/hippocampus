@@ -38,8 +38,10 @@ const INSTRUCTIONS =
   "in full. Save what a future session would need, as you learn it and without asking first: facts they state " +
   "about themselves, decisions and their reasons, corrections, pointers to outside resources. Whenever they ask " +
   "you to remember something ('remember', 'rmb', 'note that', 'don't forget', 'keep in mind'), call memory_save " +
-  "for it, even if you also keep your own memory; if they say not to save something, don't. Search first so you " +
-  "update an existing note (same name) instead of adding a near-copy. The tool's reply says whether the note " +
+  "for it, even if you also keep your own memory; if they say not to save something, don't. Keep one note per " +
+  "subject (all of one exam's prep, all of one project): search first, and put new detail into the existing note " +
+  "by saving it under the same name, rather than starting a near-copy; memory_save holds back a new note that " +
+  "looks like an existing subject and lists the matching notes. The tool's reply says whether the note " +
   "was saved or is waiting for the user's approval; tell them which. memory_review lists notes that look out " +
   "of date or disagree with each other: when you brief the user or plan their day, call it and ask them about " +
   "one or two, then save the corrected note. recent_work says what their Claude Code sessions on their own " +
@@ -97,7 +99,8 @@ const TOOLS = [
     description: "Save a note to the user's memory: a new one, or a replacement for an existing one (same name). " +
       "Call this whenever the user asks you to remember something, and when you learn something durable about " +
       "them. It is saved at once, unless the user has turned on the approval inbox in Hippocampus, in which case " +
-      "it waits there for them.",
+      "it waits there for them. One note per subject: a new name that looks like the subject of an existing note " +
+      "is held back and the matching notes are listed, so the detail can go into one of them.",
     inputSchema: {
       type: "object",
       properties: {
@@ -107,6 +110,8 @@ const TOOLS = [
         body: { type: "string", description: "The note. For feedback/project notes add 'Why:' and 'How to apply:' lines." },
         section: { type: "string", description: "For a new note: the MEMORY.md section it belongs under (see memory_overview)." },
         reason: { type: "string", description: "Why this is worth keeping (shown if it waits for approval)." },
+        new_topic: { type: "boolean", description: "Set true only after a save was held back, when this really is " +
+          "a different subject from the notes listed." },
       },
       required: ["name", "description", "type", "body"],
     },
@@ -164,6 +169,60 @@ function search(bundle: Bundle, query: string, limit: number) {
     hits.push({ score, name: note.name, description: note.description, snippet });
   }
   return hits.sort((a, b) => b.score - a.score).slice(0, limit);
+}
+
+// ---------------------------------------------------------------- one note per subject (as hippocampus/topics.py)
+
+const STOP = new Set(("a an and are as at be but by did do does for from had has have how i if in is it its me my of on " +
+  "or our so that the their them then there these they this to was we were what when where which who why will with " +
+  "you your about can could would should").split(" "));
+const NOISE = /^(\d+|20\d\d|(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\d*|(mon|tue|wed|thu|fri|sat|sun)[a-z]*|today|tonight|morning|night|update[ds]?|status|notes?|new|old|latest|info|details?|misc|general|user|rule|rules)$/;
+const NOT_SUBJECTS = new Set(("ask always never no not dont do use check verify keep avoid prefer how what why when " +
+  "where claude assistant my me about").split(" "));
+
+function topicWords(text: string): string[] {
+  const all = (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) || []);
+  const kept = all.filter((w) => !STOP.has(w) && w.length > 1);
+  return (kept.length ? kept : all).filter((w) => !NOISE.test(w));
+}
+
+function related(name: string, description: string, notes: Note[]): { name: string; description: string; why: string }[] {
+  const others = notes.filter((n) => n.name.toLowerCase() !== name.toLowerCase());
+  if (!others.length) return [];
+  const heads = new Map(others.map((n) => [n.name, topicWords(n.name.replace(/-/g, " "))]));
+  const bags = new Map(others.map((n) => [n.name, new Set([...heads.get(n.name)!, ...topicWords(n.description)])]));
+  const newHead = topicWords(name.replace(/-/g, " "));
+  const newBag = new Set([...newHead, ...topicWords(description)]);
+  const count = others.length + 1;
+  const seen = new Map<string, number>();
+  for (const bag of [...bags.values(), newBag]) for (const w of bag) seen.set(w, (seen.get(w) || 0) + 1);
+  const idf = (w: string) => Math.log((count + 1) / ((seen.get(w) || 0) + 0.5));
+  const weight = (bag: Iterable<string>) => { let t = 0; for (const w of bag) t += idf(w); return t; };
+  const both = (a: Set<string>, b: Set<string>) => [...a].filter((w) => b.has(w));
+  const leadLimit = Math.max(3, Math.floor(count / 5));
+  const lead = newHead[0] || "";
+  const found = [];
+  for (const n of others) {
+    const head = heads.get(n.name)!;
+    let why = "", score = 0;
+    if (head.length && lead === head[0] && lead.length > 2 && !NOT_SUBJECTS.has(lead) && (seen.get(lead) || 0) <= leadLimit) {
+      why = `both names start with '${lead}'`; score = 1;
+    }
+    const shareName = weight(both(new Set(newHead), new Set(head))) / (weight(new Set(newHead)) || 1);
+    const shareAll = weight(both(newBag, bags.get(n.name)!)) / (Math.min(weight(newBag), weight(bags.get(n.name)!)) || 1);
+    if (!why && (shareName >= 0.5 || shareAll >= 0.45)) why = shareName >= 0.5 ? "similar name" : "similar description";
+    if (why) found.push({ name: n.name, description: n.description, why, score: score + Math.max(shareName, shareAll) });
+  }
+  return found.sort((a, b) => b.score - a.score).slice(0, 4).map(({ name, description, why }) => ({ name, description, why }));
+}
+
+function holdMessage(name: string, matches: { name: string; description: string; why: string }[]): string {
+  const rows = matches.map((m) => `- ${m.name}: ${m.description.slice(0, 160)} (${m.why})`).join("\n");
+  return `Not saved yet: '${name}' looks like the same subject as a note that already exists, and Hippocampus keeps ` +
+    `one note per subject (all of one exam's prep in one note, all of one project in one note).\n${rows}\n` +
+    "If it belongs with one of these: memory_read that note, work the new detail into it (replace lines it makes " +
+    "out of date, keep what still holds, put dated progress as dated lines), and memory_save it under that note's " +
+    "name. If it really is a different subject, call memory_save again with new_topic: true.";
 }
 
 function slugify(name: string): string {
@@ -261,6 +320,12 @@ async function save(env: Env, bundle: Bundle | null, a: any) {
   if (isNew && sections.length && !sections.includes(section))
     return text("Say which section of MEMORY.md this new note belongs under (the section argument). The sections are: " +
       sections.join("; "), true);
+
+  if (isNew && a.new_topic !== true) {
+    const notes = Object.entries(bundle.files).map(([f, raw]) => parseNote(f, raw));
+    const matches = related(slug, description, notes);
+    if (matches.length) return text(holdMessage(slug, matches), true);
+  }
 
   const pending = await env.MEMORY_KV.list({ prefix: "inbox:" });
   if (pending.keys.length >= MAX_PENDING_PROPOSALS)

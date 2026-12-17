@@ -309,6 +309,28 @@ class ServerTests(Base):
         self.assertIn("- [Comms style](comms-style.md) — direct and short", self.paths.index_file.read_text(encoding="utf-8"))
         self.assertTrue(list(self.paths.replaced_dir.glob("comms-style.*.md")))
 
+    def test_a_new_note_on_an_existing_subject_is_held_back(self):
+        tools = Tools(self.paths)
+        args = {"name": "chem101-final-prep", "description": "CHEM 101 final exam prep plan", "type": "project",
+                "body": "Labs first.", "section": "Projects"}
+        tools.call("memory_save", args)
+        late = {**args, "name": "chem101-tue-progress", "description": "CHEM 101 progress Tuesday", "body": "Did labs."}
+        with self.assertRaises(ValueError) as err:
+            tools.call("memory_save", late)
+        self.assertIn("chem101-final-prep", str(err.exception))
+        self.assertIsNone(store.find_memory(self.paths, "chem101-tue-progress"))
+        tools.call("memory_save", {**args, "body": "Labs first.\nTue: did labs."})        # same name: no question
+        self.assertIn("did labs", store.find_memory(self.paths, "chem101-final-prep")["body"])
+        tools.call("memory_save", {**late, "new_topic": True})                            # confirmed separate
+        self.assertIsNotNone(store.find_memory(self.paths, "chem101-tue-progress"))
+
+    def test_related_notes_by_subject(self):
+        from hippocampus import topics
+        mems = store.list_memories(self.paths)
+        self.assertEqual(topics.related("bike-commute", "rides a bike to class", mems), [])
+        store.save(self.paths, "ask-before-booking", "check first", "feedback", "x", section="Projects")
+        self.assertEqual(topics.related("ask-for-receipts", "keep receipts", store.list_memories(self.paths)), [])
+
     def test_with_the_inbox_on_a_save_waits_for_approval(self):
         store.set_inbox(self.paths, True)
         self.assertTrue(store.inbox_on(self.paths))
