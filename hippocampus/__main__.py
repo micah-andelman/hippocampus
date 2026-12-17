@@ -15,8 +15,8 @@ def print_consolidate(got: dict) -> list[str]:
     for m in got["merged"]:
         print(f"Merged into {m['keep']}: {', '.join(m['dropped'])} (moved to holding; History can undo it).")
     fixed = got["fixed"]
-    print(f"One note per topic: looked at {got['asked']} group(s), merged {len(got['merged'])}, "
-          f"{got['conflicts']} conflict(s) left for you. Listed in MEMORY.md: {len(fixed['listed'])}; "
+    print(f"One note per topic: looked at {got['asked']} group(s), merged {len(got['merged'])} (newest statement kept). "
+          f"Listed in MEMORY.md: {len(fixed['listed'])}; "
           f"dead MEMORY.md lines removed: {len(fixed['unlisted'])}; broken links undone: {len(fixed['unlinked'])}.")
     return got["failures"]
 

@@ -491,14 +491,16 @@ class ConsolidateTest(Base):
         self.assertEqual(got["merged"], [])
         self.assertEqual(len(store.list_memories(self.paths)), 5)
 
-    def test_what_claude_cannot_settle_is_the_one_thing_that_asks_the_user(self):
+    def test_the_newest_statement_wins_and_nothing_asks_the_user(self):
         from hippocampus import consolidate, review
-        clash = {"a": "kiln-class-times", "b": "kiln-firing-log", "what": "one says Tuesdays, the other Thursdays"}
-        got = consolidate.run(self.paths, runner=self.reply(conflicts=[clash]))
-        self.assertEqual(got["conflicts"], 1)
-        report = review.review(self.paths)
-        self.assertEqual([d["what"] for d in report["disagreements"]], [clash["what"]])
-        self.assertEqual(report["needs_you"], 1)
+        seen = []
+        merged = {"keep": "kiln-firing-log", "notes": ["kiln-firing-log", "kiln-class-times"],
+                  "description": "the kiln", "body": "Class is Thursdays 7pm.", "conflicts": "ignored"}
+        got = consolidate.run(self.paths, runner=lambda p: seen.append(p) or json.dumps({"merges": [merged]}))
+        self.assertIn("most recent statement", seen[0])
+        self.assertIn("saved: ", seen[0])
+        self.assertEqual(len(got["merged"]), 1)
+        self.assertEqual(review.review(self.paths)["needs_you"], 0)
 
     def test_structure_is_fixed_without_asking(self):
         from hippocampus import consolidate, review
@@ -512,12 +514,3 @@ class ConsolidateTest(Base):
         report = review.review(self.paths)
         self.assertEqual((report["index_points_to_missing"], report["broken_links"]), ([], []))
         self.assertIn("See the old one.", (self.paths.memory_dir / "pets.md").read_text(encoding="utf-8"))
-
-    def test_a_conflict_with_a_note_merged_in_the_same_run_names_the_merged_note(self):
-        from hippocampus import consolidate, review
-        merged = {"keep": "kiln-firing-log", "notes": ["kiln-firing-log", "kiln-repair-quote"],
-                  "description": "the kiln", "body": "Batch 1 fired 2026-03-01.\nElement repair quoted at $90."}
-        clash = {"a": "kiln-class-times", "b": "kiln-repair-quote", "what": "two different studio addresses"}
-        consolidate.run(self.paths, runner=self.reply([merged], [clash]))
-        [d] = review.review(self.paths)["disagreements"]
-        self.assertEqual({d["a"], d["b"]}, {"kiln-class-times", "kiln-firing-log"})

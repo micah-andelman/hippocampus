@@ -2,9 +2,9 @@
 
 Notes that look like one subject (they lead with the same word, or say nearly the same thing) are sent to the user's
 own Claude, which says which of them are really one topic and writes the merged note. Hippocampus then merges them
-with `store.merge`, so every replaced note goes to holding (not deleted) and History can undo it. Notes that state
-different things are merged with the newer statement kept; only when Claude cannot tell which is right is the pair
-left for the user, as a disagreement on the Health tab.
+with `store.merge`, so every replaced note goes to holding (not deleted) and History can undo it. Where notes on one
+topic state different things, the most recent statement is kept: the user fixes it by hand if it turns out wrong, so
+nothing here waits for them.
 
 The same run fixes what needs no judgment: a note missing from MEMORY.md is listed, a MEMORY.md line for a file that
 is gone is removed, and a [[link]] to a note that does not exist keeps its words and loses the link.
@@ -34,16 +34,15 @@ practice results, what worked) is ONE topic: do not split it into sub-topics. Ke
 For each group of two or more notes that are one topic, write the merged note:
 - keep every fact, date, number, name, file path, link ([[name]]) and quote that is still true or useful as history;
 - say each thing once: drop repeats;
-- when two notes state different things and one is clearly newer (a later date, or it says it corrects or replaces
-  the other), keep the newer one and drop the old, or keep both as dated history when the change itself matters;
-- when you cannot tell which of two statements is right, do NOT merge those notes: list the pair under "conflicts";
+- when two notes state different things, keep only the most recent statement: the one with the later date in the
+  text, or else the one from the note saved last (each note's "saved" date is given). Drop the older statement;
+  the person corrects it by hand if the newer one turns out wrong;
 - write plain markdown, grouped under short headings, at most {limit} characters;
 - "keep" is the name of the note in the group whose name best fits the whole topic.
 
 Reply with JSON only:
 {{"merges": [{{"keep": "<note name>", "notes": ["<every note name in the group, keep included>"],
-  "description": "<one line saying what the merged note holds>", "body": "<merged markdown>"}}],
- "conflicts": [{{"a": "<note name>", "b": "<note name>", "what": "<one sentence: what they disagree on>"}}]}}
+  "description": "<one line saying what the merged note holds>", "body": "<merged markdown>"}}]}}
 Leave out any note that belongs with no other. Use empty lists when there is nothing.
 
 Notes:
@@ -96,7 +95,8 @@ def candidates(paths: Paths) -> list[list[dict]]:
 
 
 def _note_text(m: dict) -> str:
-    return f"--- {m['name']} ---\ndescription: {m['description']}\n{m['body'].strip()}"
+    saved = time.strftime("%Y-%m-%d %H:%M", time.localtime(m["mtime"]))
+    return f"--- {m['name']} ---\nsaved: {saved}\ndescription: {m['description']}\n{m['body'].strip()}"
 
 
 def _apply(paths: Paths, mems: list[dict], merge: dict) -> dict | None:
@@ -119,35 +119,6 @@ def _apply(paths: Paths, mems: list[dict], merge: dict) -> dict | None:
         store.merge(paths, by_name[keep]["file"], by_name[n]["file"], body, description)
         dropped.append(n)
     return {"keep": keep, "dropped": dropped}
-
-
-def _record_conflicts(paths: Paths, mems: list[dict], conflicts: list, moved: dict[str, str]) -> int:
-    """Pairs Claude could not settle become disagreements on the Health tab (the one thing that asks the user).
-    Read after the merges, so a note merged meanwhile is named by the note it went into."""
-    by_name = {}
-    for m in mems:
-        now = store.find_memory(paths, moved.get(m["name"], m["name"]))
-        if now:
-            by_name[m["name"]] = now
-    state = review.load_disagreements(paths)
-    known = {f.get("key") for f in state["found"]}
-    added = 0
-    for c in conflicts if isinstance(conflicts, list) else []:
-        if not isinstance(c, dict):
-            continue
-        a, b = by_name.get(str(c.get("a", ""))), by_name.get(str(c.get("b", "")))
-        a, b = (a, b) if not a or not b or a["name"] <= b["name"] else (b, a)
-        what = " ".join(str(c.get("what", "")).split())[:300]
-        if not a or not b or a["path"] == b["path"] or not what:
-            continue
-        key = hashlib.sha256((a["raw"] + "\x00" + b["raw"]).encode("utf-8")).hexdigest()[:24]
-        if key not in known:
-            state["found"].append({"key": key, "a": a["name"], "b": b["name"], "what": what})
-            known.add(key)
-            added += 1
-    if added:
-        review.save_disagreements(paths, state)
-    return added
 
 
 def fix_structure(paths: Paths) -> dict:
@@ -180,9 +151,9 @@ def fix_structure(paths: Paths) -> dict:
 
 
 def run(paths: Paths, runner=patterns.claude_runner, max_groups: int = MAX_GROUPS, progress=None) -> dict:
-    """Merge notes that are one topic, then fix structure. Returns {merged, conflicts, asked, fixed, failures}."""
+    """Merge notes that are one topic, then fix structure. Returns {merged, asked, fixed, failures}."""
     state = _load(paths)
-    merged, conflicts, asked, failures = [], 0, 0, []
+    merged, asked, failures = [], 0, []
     live = set()
     for mems in candidates(paths):
         key = _group_key(mems)
@@ -198,7 +169,6 @@ def run(paths: Paths, runner=patterns.claude_runner, max_groups: int = MAX_GROUP
             failures.append(str(exc)[:200])
             continue
         asked += 1
-        moved: dict[str, str] = {}
         for merge in data.get("merges") if isinstance(data.get("merges"), list) else []:
             if isinstance(merge, dict):
                 try:
@@ -208,8 +178,6 @@ def run(paths: Paths, runner=patterns.claude_runner, max_groups: int = MAX_GROUP
                     got = None
                 if got:
                     merged.append(got)
-                    moved.update({n: got["keep"] for n in got["dropped"]})
-        conflicts += _record_conflicts(paths, mems, data.get("conflicts"), moved)
         left = [m for m in mems if store.find_memory(paths, m["file"])]
         if len(left) == len(mems):                       # nothing merged: do not ask about this group again
             state["asked"][key] = time.time()
@@ -218,4 +186,4 @@ def run(paths: Paths, runner=patterns.claude_runner, max_groups: int = MAX_GROUP
     state["asked"] = {k: v for k, v in state["asked"].items() if k in live}
     state["last_run"] = time.time()
     _save(paths, state)
-    return {"merged": merged, "conflicts": conflicts, "asked": asked, "fixed": fix_structure(paths), "failures": failures}
+    return {"merged": merged, "asked": asked, "fixed": fix_structure(paths), "failures": failures}
