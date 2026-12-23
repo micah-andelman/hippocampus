@@ -157,6 +157,7 @@ DEMO_SKILLS = [
     ("plot-tide-data", "Plot a week of tide pool logger readings and flag drift. Use when Sam asks for a graph of an export."),
     ("grant-budget", "Turn a list of parts and hours into a grant budget table."),
     ("field-checklist", "Make the packing and safety checklist for a day in the field: tide times, batteries, spare probes, who to call."),
+    ("paper-digest", "Find recent papers on a topic and write a short summary of each for the Monday lab meeting."),
     ("lab-reply", "Draft a reply to a lab email in Sam's voice: short, friendly, with one clear ask."),
 ]
 DEMO_PLUGINS = {
@@ -255,6 +256,8 @@ def build(root: Path) -> Paths:
         (folder / "SKILL.md").write_text(f"---\nname: {name}\ndescription: {description}\n---\n\nMade-up demo skill.\n",
                                          encoding="utf-8")
     (root / "plugins" / "installed_plugins.json").write_text(json.dumps({"plugins": installed}), encoding="utf-8")
+    paths.data_dir.mkdir(parents=True, exist_ok=True)
+    (paths.data_dir / "skills.json").write_text(json.dumps({"favourites": ["yours:::plot-tide-data"]}), encoding="utf-8")
     kinds = []
     for number, (name, description, times, status) in enumerate(DEMO_REPEATS):
         sessions = [{"id": f"demo-{number}-{k}", "ts": (datetime.now(timezone.utc) - timedelta(days=3 * k + number)).strftime("%Y-%m-%dT%H:%M:%SZ"),

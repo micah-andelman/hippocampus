@@ -2024,8 +2024,8 @@ const clock = (ts) => { const d = new Date(ts); return isNaN(d) ? '' : d.toLocal
 
 /* ---------- skills: finding one that is there, and repeats that could become one ---------- */
 let skillData = null, skillQuery = '', skillsFailed = '', skillsAgain = 0;
-let skillPart = 'find', skillFrom = '', skillSort = '', skillOpen = '';      // skillOpen: the one showing its full text
-const skillGroups = new Set(['Used lately', 'Yours']);                       // the groups that are open
+let skillPart = 'find', skillFrom = '', skillShow = '', skillSort = '', skillOpen = '';      // skillOpen: the one showing its full text
+const skillGroups = new Set(['Favourites', 'Used lately', 'Yours']);                       // the groups that are open
 async function loadSkills() {
   skillsFailed = '';
   let fresh = null;
@@ -2094,6 +2094,18 @@ function skillRequest(p) {
   return `Use /skill-creator to make a skill for this request I keep making: "${p.name}". ${p.description}\n\nHow I have asked for it (${p.count} sessions):\n`
     + p.examples.filter(Boolean).map((x) => `- ${x}`).join('\n');
 }
+/* A SKILL.md to start from: the front matter and the shape filled in from what the nightly read knows. It does not know the
+   steps, so those lines are left for the user, or for Claude. */
+function skillDraft(p, taken = []) {
+  const plain = (text) => String(text || '').replace(/\s+/g, ' ').replace(/"/g, "'").trim();
+  let name = plain(p.name).toLowerCase().replace(/['’]/g, '').split(/[^a-z0-9]+/).filter((w) => w && !FILLER.has(w)).slice(0, 5).join('-').slice(0, 60).replace(/-+$/, '') || 'my-skill';
+  if (taken.includes(name)) name += '-2';
+  const about = plain(p.description).replace(/([^.!?])$/, '$1.'), asked = [...new Set(p.examples.map(plain).filter(Boolean))].slice(0, 5);
+  const description = `${about} Use when asked to ${plain(p.name).replace(/[.!?]+$/, '').replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())}.`.trim().slice(0, 900);
+  return `---\nname: ${name}\ndescription: "${description}"\n---\n\n# ${plain(p.name)}\n\n${about ? about + '\n\n' : ''}`
+    + (asked.length ? `## How it has been asked for\n\n${asked.map((x) => `- ${x}`).join('\n')}\n\n` : '')
+    + '## Steps\n\n1. (what to read or look up first)\n2. (what to do with it)\n3. (what the result looks like, and where it goes)\n\n## Before saying it is done\n\n- (how to check the result)\n';
+}
 async function copyText(text, done) {
   try { await navigator.clipboard.writeText(text); toast(done); } catch (err) { toast('Could not copy. Select the text and copy it instead', true); }
 }
@@ -2121,21 +2133,35 @@ function renderSkills() {
   if (wasFind && box) { box.focus({ preventScroll: true }); box.setSelectionRange(...wasFind); }
   else if (wasRow) { const row = [...document.querySelectorAll('.skill-row')].find((r) => r.dataset.skill === wasRow); if (row) row.focus({ preventScroll: true }); }
 }
-function skillRow(s, wanted = [], where = '') {           // where: the group, since a skill used lately is in two
+function skillRow(s, wanted = [], where = '', inGroup = false) {     // where: the group, since a skill used lately is in two
   const key = where + skillKey(s), open = skillOpen === key;
-  const used = s.count ? `Used ${s.count === 1 ? 'once' : s.count + ' times'}` : '';
+  const used = s.count ? `Used ${s.count === 1 ? 'once' : s.count + ' times'}` : '', known = skillData.counted !== false;
+  const about = skillShow === 'never' ? s.helps : s.description;
   const head = el('button', { className: 'skill-row', type: 'button' },
     el('span', { className: 'top' }, el('span', { className: 't' }, ...markWords(skillCall(s), wanted)), s.enabled ? null : el('span', { className: 'flag', textContent: 'off' })),
-    el('span', { className: 'd' }, ...(s.description ? markWords(s.description, wanted) : ['No description'])),
-    el('span', { className: 'from' }, skillOrigin(s), used ? el('span', { className: 'used', textContent: `${used}${s.last ? ', last ' + niceDate(s.last.slice(0, 10)) : ''}` }) : null));
+    el('span', { className: 'd' }, ...(about ? markWords(about, wanted) : ['No description'])),
+    el('span', { className: 'from' }, s.alike.length && skillShow !== 'alike' ? el('span', { textContent: 'has a look-alike' }) : null, inGroup ? null : el('span', { textContent: skillOrigin(s) }), !used ? (known && skillShow !== 'never' ? el('span', { textContent: 'not used yet' }) : null) : el('span', { className: 'used', textContent: `${used}${s.last ? ', last ' + niceDate(s.last.slice(0, 10)) : ''}` })));
   head.dataset.skill = key; head.setAttribute('aria-expanded', String(open));
-  const box = el('div', { className: 'skill', role: 'listitem' }, head);
+  const star = el('button', { className: 'star', type: 'button', title: s.favourite ? 'Remove from favourites' : 'Keep at the top' },
+    svg('svg', { viewBox: '0 0 24 24', width: 17, height: 17, 'aria-hidden': 'true' }, svg('path', { d: 'M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z' })));
+  star.setAttribute('aria-label', `Favourite ${s.name}`); star.setAttribute('aria-pressed', String(s.favourite));
+  star.onclick = async () => {
+    try { await post('/api/favourite', { key: s.key, on: !s.favourite }); } catch (err) { return toast(err.message, true); }
+    s.favourite = !s.favourite; toast(s.favourite ? `${s.name} is kept at the top` : `${s.name} is no longer a favourite`);
+    renderSkills();
+    const again = [...document.querySelectorAll('.star')].find((x) => x.getAttribute('aria-label') === `Favourite ${s.name}`); if (again) again.focus({ preventScroll: true });
+  };
+  const box = el('div', { className: 'skill', role: 'listitem' }, head, star);
   const fill = () => {
-    if (box.classList.toggle('open', skillOpen === key) && box.children.length < 2) {
+    if (box.classList.toggle('open', skillOpen === key) && box.children.length < 3) {
       const words = `Use the ${s.name} skill${s.source === 'connector' ? ` from ${s.plugin}` : ''} to `;
       box.append(el('div', { className: 'more' },
         el('p', { className: 'note', textContent: !s.enabled ? 'Its plugin is turned off. Turn it on with /plugin in Claude Code.'
           : s.typed ? `Type /${s.command} in Claude Code${s.project ? `, inside ${s.project}` : ''}, or ask for it in words.` : 'This one cannot be typed as a command. Ask Claude for it in words.' }),
+        ...s.alike.map((a) => { const other = skillData.installed.find((x) => x.key === a.key);
+          return other ? el('p', { className: 'note' }, a.same_name ? 'Same name as ' : 'May do the same job as ',
+            el('button', { className: 'link', textContent: skillCall(other), onclick: () => { skillShow = 'alike'; skillFrom = skillQuery = skillOpen = ''; renderSkills(); } }),
+            ` (${skillOrigin(other)}${other.count ? `, used ${other.count === 1 ? 'once' : other.count + ' times'}` : ''}), judging by ${a.same_name ? 'the name' : 'the words that describe them'}.`) : null; }),
         s.path ? el('p', { className: 'where', textContent: s.path }) : null,
         el('div', { className: 'row' },
           s.typed ? el('button', { className: 'btn small go', textContent: `Copy /${s.command}`, onclick: () => copyText('/' + s.command, `Copied /${s.command}`) }) : null,
@@ -2151,7 +2177,7 @@ function skillRow(s, wanted = [], where = '') {           // where: the group, s
   return box;
 }
 function findSkills(d, col) {
-  const box = el('input', { type: 'search', placeholder: 'What do you want to do? Try a word or two', value: skillQuery, className: 'skill-find', autocomplete: 'off', spellcheck: false });
+  const box = el('input', { type: 'search', placeholder: 'What do you want to do?', value: skillQuery, className: 'skill-find', autocomplete: 'off', spellcheck: false });
   box.setAttribute('aria-label', 'Search skills'); box.setAttribute('enterkeyhint', 'search');
   const menus = el('div', { className: 'menus' }), tally = el('p', { className: 'tally' }), list = el('div', { className: 'skill-results' });
   tally.setAttribute('role', 'status');
@@ -2161,36 +2187,52 @@ function findSkills(d, col) {
     pick.setAttribute('aria-label', label); pick.classList.toggle('on', !!current);
     return el('label', {}, el('span', { textContent: label }), pick);
   };
-  const rows = (skills, wanted, where) => el('div', { className: 'skill-list', role: 'list' }, ...skills.map((s) => skillRow(s, wanted, where)));
-  const byName = (a, b) => (a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1);
+  const rows = (skills, wanted, where, inGroup) => el('div', { className: 'skill-list', role: 'list' }, ...skills.map((s) => skillRow(s, wanted, where, inGroup)));
+  const byName = (a, b) => b.favourite - a.favourite || (a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1);
   const group = (name, skills) => {
     const what = el('details', { className: 'skill-group', open: skillGroups.has(name) }, el('summary', {}, el('strong', { textContent: name }), el('span', { className: 'num', textContent: String(skills.length) }),
       el('span', { className: 'names', textContent: skills.slice(0, 12).map((s) => s.name).join(', ') })));
-    const fill = () => { if (what.open && what.children.length < 2) what.append(rows(skills, [], name === 'Used lately' ? 'lately ' : '')); };
+    const fill = () => { if (what.open && what.children.length < 2) what.append(rows(skills, [], { 'Used lately': 'lately ', Favourites: 'favourite ' }[name] || '', !['Used lately', 'Favourites'].includes(name))); };
     what.addEventListener('toggle', () => { if (what.open) skillGroups.add(name); else skillGroups.delete(name); fill(); });
     fill(); return what;
   };
   const draw = () => {
-    const wanted = wantedWords(skillQuery), pool = d.installed.filter((s) => !skillFrom || skillKind(s) === skillFrom);
+    const wanted = wantedWords(skillQuery), from = d.installed.filter((s) => !skillFrom || skillKind(s) === skillFrom);
+    const SHOW = [['', 'All'], ['favourite', 'Favourites', (s) => s.favourite], ['used', 'Used', (s) => s.count], ['never', 'Not used yet', (s) => !s.count], ['alike', 'Look-alikes', (s) => s.alike.length]];
+    const showing = SHOW.find(([key]) => key === skillShow), pool = showing[2] ? from.filter(showing[2]) : from;
     const [found, whole] = searchSkills(pool, skillQuery);
     const kinds = SKILL_FROM.map(([key, label]) => [key, label, d.installed.filter((s) => skillKind(s) === key).length]).filter(([, , count]) => count);
     const keep = menus.contains(document.activeElement) ? document.activeElement.getAttribute('aria-label') : '';
     menus.replaceChildren(menu('From', [['', `Everywhere (${d.installed.length})`], ...kinds.map(([key, label, count]) => [key, `${label} (${count})`])], skillFrom, (val) => { skillFrom = val; }),
+      menu('Show', SHOW.filter(([key, , test]) => !key || key === skillShow || (from.some(test) && (d.counted !== false || !['used', 'never'].includes(key)))).map(([key, label, test]) => [key, test ? `${label} (${from.filter(test).length})` : label]), skillShow, (val) => { skillShow = val; }),
       wanted.length ? '' : menu('Sort by', [['', 'Where it comes from'], ['used', 'Most used'], ['last', 'Last used'], ['name', 'Name, A to Z']], skillSort, (val) => { skillSort = val; }));
     if (keep) { const again = menus.querySelector(`select[aria-label="${keep}"]`); if (again) again.focus(); }
-    const parts = [];
-    if (wanted.length) {
+    const parts = [], jump = (count, words, show) => (count ? el('button', { className: 'link', textContent: `${count} ${words}`.trim(), onclick: () => { skillShow = show; skillFrom = ''; draw(); } }) : `${count} ${words}`.trim());
+    if (skillShow === 'alike' && !wanted.length) {
+      const seen = new Set(); let pairs = 0;
+      for (const s of pool) for (const a of s.alike) {
+        const other = d.installed.find((x) => x.key === a.key), pair = [s.key, a.key].sort().join(' ');
+        if (!other || seen.has(pair)) continue;
+        seen.add(pair); pairs += 1;
+        parts.push(el('p', { className: 'pair-why', textContent: a.same_name ? 'The same name in two places' : 'Described in much the same words' }), rows([s, other], [], `pair${pairs} `));
+      }
+      tally.textContent = pairs ? `${plural(pairs, 'pair', 'pairs')} that may do the same job. Only their names and descriptions were compared, so open both before dropping one.` : '';
+      if (!pairs) parts.push(el('p', { className: 'empty', textContent: 'No two skills look alike.' }));
+    } else if (wanted.length) {
       tally.textContent = !found.length ? '' : whole ? `${plural(found.length, 'skill', 'skills')}, best match first` : 'No skill has all of those words. The closest:';
       parts.push(found.length ? rows(found, wanted) : el('p', { className: 'empty', textContent: `No skill matches${skillFrom ? ' there. Look everywhere, or try' : '. Try'} other words for the same thing: "chart" for "graph", "email" for "message".` }));
-    } else if (skillSort || skillFrom) {
-      const order = { used: (a, b) => b.count - a.count || byName(a, b), last: (a, b) => (b.last > a.last ? 1 : b.last < a.last ? -1 : byName(a, b)) }[skillSort] || byName;
-      tally.textContent = plural(pool.length, 'skill', 'skills');
-      parts.push(rows([...pool].sort(order), []));
+    } else if (skillSort || skillFrom || skillShow) {
+      const order = { used: (a, b) => b.favourite - a.favourite || b.count - a.count || byName(a, b), last: (a, b) => b.favourite - a.favourite || (b.last > a.last ? 1 : b.last < a.last ? -1 : byName(a, b)) }[skillSort] || byName;
+      tally.textContent = plural(pool.length, 'skill', 'skills') + (skillShow === 'never' ? ' with no use in the chats on this computer. Claude Code deletes old chats, so one you used long ago can be here. Each line says when it helps, in its own words.' : '');
+      parts.push(pool.length ? rows([...pool].sort(order), []) : el('p', { className: 'empty', textContent: 'None of these. Look everywhere, or show all.' }));
     } else {
-      const lately = pool.filter((s) => s.count && s.last).sort((a, b) => (b.last > a.last ? 1 : -1)).slice(0, 5), groups = new Map();
+      const liked = pool.filter((s) => s.favourite).sort(byName), lately = pool.filter((s) => s.count && s.last && !s.favourite).sort((a, b) => (b.last > a.last ? 1 : -1)).slice(0, 5), groups = new Map();
       for (const s of pool) groups.set(skillGroup(s), [...(groups.get(skillGroup(s)) || []), s]);
       const rank = (s) => SKILL_FROM.findIndex(([key]) => key === skillKind(s));
-      tally.textContent = d.counted === false ? 'Reading past sessions for built-in and connector skills, and for how often each was used…' : '';
+      const used = pool.filter((s) => s.count).length, alike = pool.filter((s) => s.alike.length).length;
+      if (d.counted === false) tally.textContent = `You have ${plural(pool.length, 'skill', 'skills')}. Reading past sessions for built-in and connector skills, and for how often each was used…`;
+      else tally.replaceChildren(el('span', {}, `You have ${plural(pool.length, 'skill', 'skills')} and use `, jump(used, '', 'used'), '. ', jump(pool.length - used, 'not used yet', 'never'), '.', ...(alike ? [' ', jump(alike, 'look alike', 'alike'), '.'] : [])));
+      if (liked.length) parts.push(group('Favourites', liked));
       if (lately.length) parts.push(group('Used lately', lately));
       for (const [name, skills] of [...groups].sort((a, b) => rank(a[1][0]) - rank(b[1][0]) || (a[0].toLowerCase() < b[0].toLowerCase() ? -1 : 1))) parts.push(group(name, skills.sort(byName)));
       if (!pool.length) parts.push(el('p', { className: 'empty', textContent: 'Claude Code has no skills on this computer yet.' }));
@@ -2224,9 +2266,22 @@ function suggestSkills(d, col) {
   const setStatus = async (p, status, done) => {
     try { await post('/api/pattern', { id: p.id, status }); toast(done); await loadSkills(); } catch (err) { toast(err.message, true); }
   };
+  const showDraft = (p, button) => {
+    const card = button.closest('.card'), old = card.querySelector('.draft');
+    if (old) { old.remove(); button.textContent = 'Draft the skill'; return; }
+    button.textContent = 'Hide the draft';
+    const text = skillDraft(p, d.installed.map((s) => s.name)), name = (text.match(/^name: (.*)$/m) || [])[1];
+    const area = el('textarea', { value: text, spellcheck: false }); area.setAttribute('aria-label', `Draft of ${name}`);
+    card.append(el('div', { className: 'draft' }, el('p', { className: 'note', textContent: 'A start, not a finished skill: the lines in brackets are the steps, which only you or Claude know. Nothing is saved until you do it.' }), area,
+      el('div', { className: 'row' }, el('button', { className: 'btn small go', textContent: 'Copy the draft', onclick: () => copyText(area.value, 'Copied the draft') }),
+        el('button', { className: 'btn small', textContent: 'Copy it for Claude to finish', onclick: () => copyText(`Finish this skill draft with me: ask me what you need to know about the steps, fill them in, then save it as ~/.claude/skills/${name}/SKILL.md\n\n${area.value}`, 'Copied. Paste it into Claude Code') }),
+        el('span', { className: 'where', textContent: `Goes in ~/.claude/skills/${name}/SKILL.md` }))));
+    area.focus({ preventScroll: true }); area.setSelectionRange(0, 0);
+  };
   const repeatCard = (p) => {
     const buttons = p.status === 'open'
-      ? [el('button', { className: 'btn go', textContent: 'Copy request for Claude', onclick: () => copyText(skillRequest(p), 'Copied. Paste it into Claude Code to make the skill') }),
+      ? [el('button', { className: 'btn go', textContent: 'Draft the skill', onclick: (e) => showDraft(p, e.target) }),
+         el('button', { className: 'btn', textContent: 'Copy request for Claude', title: 'Asks Claude to make the whole skill, steps included', onclick: () => copyText(skillRequest(p), 'Copied. Paste it into Claude Code to make the skill') }),
          el('button', { className: 'btn', textContent: 'I made it', onclick: () => setStatus(p, 'skill', `Marked ${p.name} as made`) }),
          el('button', { className: 'btn', textContent: 'Not useful', onclick: () => setStatus(p, 'dismissed', `Dismissed ${p.name}. Reopen it below any time`) })]
       : [el('button', { className: 'btn', textContent: 'Reopen', onclick: () => setStatus(p, 'open', `Reopened ${p.name}`) })];
@@ -2316,6 +2371,7 @@ function setView(name) {
     const box = document.querySelector('.skill-find');     // ready to type in, except where that would bring up a phone's keyboard
     if (changed && box && matchMedia('(pointer: fine)').matches) box.focus({ preventScroll: true });
   }
+  reading = null;
   if (name === 'sessions') renderSessions();
   $('tab-inbox').hidden = !showInbox();                    // emptied while it was open: the tab goes once the page is left
   if (changed) $('sheet').scrollTop = 0;                   // a page opens at its top, not where the last one was left
@@ -2337,7 +2393,9 @@ function markWaiting() {
 strip.addEventListener('scroll', markWaiting, { passive: true }); window.addEventListener('resize', markWaiting);
 new MutationObserver(markWaiting).observe(strip, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
 
+const TIP = $('q-tip').textContent, SEARCHED = 'Past sessions were searched too. Click one to read it';
 $('q').addEventListener('input', () => {
+  $('q-tip').textContent = TIP;
   const was = query; query = $('q').value.trim();
   if (query && !was) { sortBefore = [sortKey, sortDir]; sortKey = 'match'; sortDir = -1; }             // searching: best match first
   if (!query && was && sortKey === 'match') { [sortKey, sortDir] = sortBefore || ['title', 1]; }       // cleared: back to the order before
@@ -2351,6 +2409,7 @@ $('q').addEventListener('keydown', async (e) => {
     const mems = found.memories.map((h) => byName.get(h.name) || nodes.find((n) => n.m.stem === h.name)).filter(Boolean);
     if (view !== 'list') parts.push(...related('Memories', mems.sort(bestFirst)));                    // the List already shows them, in this same order
     parts.push(found.sessions.length ? el('h3', { className: 'sub', textContent: 'Past sessions' }) : el('p', { className: 'facts', textContent: `No past session mentions "${query}".` }));
+    const words = wantedWords(query);
     for (const hit of found.sessions) {
       parts.push(el('button', { className: 'hit', title: 'Read this session from here', onclick: () => readSession(hit.ref, hit.idx, words) },
         el('div', { className: 'when', textContent: `${hit.ts ? niceDate(hit.ts.slice(0, 10)) : 'Undated'}, ${hit.role === 'user' ? 'you' : 'Claude'}${hit.title ? ', in "' + hit.title + '"' : ''}${hit.project === 'claude.ai' ? ' (claude.ai)' : ''}` }),
@@ -2359,6 +2418,7 @@ $('q').addEventListener('keydown', async (e) => {
           .map((part, i) => (i % 2 ? el('mark', { textContent: part }) : part)))));
     }
     selected = null; openPanel(...parts);
+    $('q-tip').textContent = SEARCHED;
   } catch (err) { toast(signedOut ? SIGNED_OUT : 'Search failed. Is Hippocampus still running?', true); }
 });
 document.addEventListener('keydown', (e) => {
@@ -2371,7 +2431,6 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') { if (typing) document.activeElement.blur(); else closePanel(); }
   if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key === '/') { e.preventDefault(); (view === 'skills' && document.querySelector('.skill-find') || $('q')).focus(); }
-  reading = null;
   if (e.key === 'n') { e.preventDefault(); newMemory(); }
   const quick = { 1: 'brain', 2: 'timeline', 3: 'list', 4: 'insights', 5: 'sessions' }[e.key];
   if (quick) setView(quick);
@@ -2472,9 +2531,7 @@ function setViewQuiet() {
   if (view === 'insights') renderInsights();
   if (view === 'sessions') renderSessions();
   renderLegend();
-const TIP = $('q-tip').textContent, SEARCHED = 'Past sessions were searched too. Click one to read it';
   $('hint').textContent = HINTS[view] || '';
-  $('q-tip').textContent = TIP;
 }
 
 let wasNarrow = window.innerWidth <= 760;
@@ -2488,7 +2545,6 @@ const bar = document.querySelector('.bar'), measureBar = () => document.document
 if (window.ResizeObserver) new ResizeObserver(measureBar).observe(bar); else window.addEventListener('resize', measureBar);
 measureBar();
 setInterval(() => { if (!signedOut) fetch('/api/ping').catch(() => {}); }, 30000);
-    const words = wantedWords(query);
 // opened as its own window (/?app) there is no title bar, so the page offers the way out; F11 brings the title bar back
 if (new URLSearchParams(location.search).has('app')) {
   $('quit').hidden = false; $('quit').onclick = () => window.close();
@@ -2497,7 +2553,6 @@ if (new URLSearchParams(location.search).has('app')) {
   const fit = () => {
     if (!/^Win/.test(navigator.platform)) return;
     // the window has an unseen border for resizing on three sides; that much goes past the screen edges too
-    $('q-tip').textContent = SEARCHED;
     const edge = Math.max(0, Math.round((outerWidth - innerWidth) / 2 * devicePixelRatio));
     const bar = Math.round((outerHeight - innerHeight) * devicePixelRatio) - edge;
     if (bar > 0) post('/api/fit', { bar, edge }).catch(() => {});

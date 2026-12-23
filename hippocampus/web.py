@@ -405,7 +405,7 @@ def make_handler(holder: dict, seen: dict | None = None):
                 home = paths.projects_dir.parent if holder.get("demo") else claude_dir()
                 db = index.connect(paths)
                 try:
-                    installed = skills.catalog(home, db)
+                    installed = skills.for_page(skills.catalog(home, db), paths.data_dir)
                     counted = index.skills_counted(db)
                 finally:
                     db.close()
@@ -575,6 +575,9 @@ def make_handler(holder: dict, seen: dict | None = None):
                     finally:
                         db.close()
                     return self._send(200, {"ok": True, **got})
+                if self.path == "/api/favourite":
+                    skills.set_favourite(paths.data_dir, str(data.get("key", "")), bool(data.get("on")))
+                    return self._send(200, {"ok": True})
                 if self.path == "/api/pattern":
                     ok = patterns.set_status(paths, str(data.get("id", "")), str(data.get("status", "")))
                     return self._send(200 if ok else 404, {"ok": ok} if ok else {"error": "No such repeat"})

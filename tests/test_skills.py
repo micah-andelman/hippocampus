@@ -287,6 +287,69 @@ console.log(JSON.stringify(queries.map((q) => { const [found, whole] = searchSki
         self.assertEqual(json.loads(done.stdout), mine)
 
 
+class PageExtrasTest(unittest.TestCase):
+    """Favourites, look-alikes, when a skill helps, and the draft of a new one."""
+
+    def entry(self, name, text, plugin="", enabled=True):
+        return skills._entry(name, text, "plugin" if plugin else "yours", plugin, enabled)
+
+    def alike(self, *entries):
+        skills._add_alike(list(entries))
+        return {e["command"]: [a["key"].split(":")[-1] for a in e["alike"]] for e in entries}
+
+    def test_a_favourite_is_kept_and_let_go(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "data"
+            one, two = self.entry("one", "First."), self.entry("two", "Second.")
+            skills.set_favourite(folder, skills.key_of(one), True)
+            skills.set_favourite(folder, skills.key_of(one), True)
+            self.assertEqual([s["favourite"] for s in skills.for_page([one, two], folder)], [True, False])
+            skills.set_favourite(folder, skills.key_of(one), False)
+            self.assertEqual(skills.favourites(folder), [])
+            with self.assertRaises(ValueError):
+                skills.set_favourite(folder, "", True)
+            (folder / "skills.json").write_text("not json", encoding="utf-8")
+            self.assertEqual(skills.favourites(folder), [])
+
+    def test_skills_that_look_alike(self):
+        others = [self.entry("grant-budget", "Turn a list of parts and hours into a grant budget table."),
+                  self.entry("serial-log", "Read a serial log and explain the first thing that went wrong."),
+                  self.entry("lab-reply", "Draft a reply to a lab email: short, friendly, with one clear ask.")]
+        digest = self.entry("paper-digest", "Find recent papers on a topic and write a short summary of each for the Monday lab meeting.")
+        papers = self.entry("find-papers", "Search for recent papers on a topic and give a short summary of each, with its limits.", "paper-tools")
+        got = self.alike(digest, papers, *others)
+        self.assertEqual(got, {"paper-digest": ["find-papers"], "paper-tools:find-papers": ["paper-digest"],
+                               "grant-budget": [], "serial-log": [], "lab-reply": []})
+        same = self.alike(self.entry("review", "Look at the code."), self.entry("review", "Weigh a manuscript.", "paper-tools"), *others)
+        self.assertEqual(same["review"], ["review"])
+        off = self.alike(digest, self.entry("find-papers", papers["description"], "paper-tools", enabled=False), *others)
+        self.assertEqual(off["paper-digest"], [])                               # one that is turned off is not in the way
+
+    def test_when_a_skill_helps_is_in_its_own_words(self):
+        self.assertEqual(skills.helps("Plot tide data. Use when Sam asks for a graph. Works offline."), "Use when Sam asks for a graph.")
+        self.assertEqual(skills.helps("Turn parts into a table. Fast."), "Turn parts into a table.")
+        self.assertEqual(skills.helps(""), "")
+        self.assertLessEqual(len(skills.helps("word " * 200)), 171)
+
+    @unittest.skipUnless(shutil.which("node"), "needs node")
+    def test_the_draft_of_a_skill_can_be_read_back(self):
+        app = (Path(skills.__file__).parent / "app.js").read_text(encoding="utf-8")
+        code = app[app.index("const FILLER ="):app.index("const wordsOf =")] + app[app.index("function skillDraft("):app.index("async function copyText(")]
+        kind = {"name": 'Clean and plot the "logger" export!', "description": "Load a CSV,\nfix it: plot it", "examples": ["plot this\n---\nweek", "", "plot this\n---\nweek"]}
+        program = code + "\nconst p = JSON.parse(require('fs').readFileSync(0, 'utf8')); console.log(JSON.stringify([skillDraft(p), skillDraft(p, ['clean-plot-logger-export']), skillDraft({ name: '客', description: '', examples: [] })]));"
+        done = subprocess.run([shutil.which("node"), "-e", program], input=json.dumps(kind), capture_output=True, text=True, encoding="utf-8", timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        first, second, bare = json.loads(done.stdout)
+        with tempfile.TemporaryDirectory() as tmp:
+            for text, name in ((first, "clean-plot-logger-export"), (second, "clean-plot-logger-export-2"), (bare, "my-skill")):
+                write(Path(tmp) / "SKILL.md", text)
+                self.assertEqual(skills.front_matter(Path(tmp) / "SKILL.md")["name"], name)
+            write(Path(tmp) / "SKILL.md", first)
+            self.assertEqual(skills.front_matter(Path(tmp) / "SKILL.md")["description"],
+                             "Load a CSV, fix it: plot it. Use when asked to clean and plot the 'logger' export.")
+        self.assertEqual(first.count("plot this --- week"), 1)
+
+
 class PatternsTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

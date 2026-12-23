@@ -1,6 +1,7 @@
 """Every skill Claude Code can use on this machine, and the plugins the user could add.
 
-Read-only: nothing here installs, enables or changes anything. Claude Code's folder layout is not a
+Nothing here installs, enables or changes a skill; the one file it writes is the user's list of favourites, in
+Hippocampus's own data folder. Claude Code's folder layout is not a
 published standard, so every reader skips what it does not recognise instead of failing.
 
 Three places say which skills there are:
@@ -17,6 +18,8 @@ The chats also say when each one was used. `index.py` reads both from the transc
     <claude>/plugins/known_marketplaces.json                 marketplaces, whose catalogs list plugins to add
 """
 import json
+import math
+import os
 import re
 import sqlite3
 from datetime import datetime, timedelta, timezone
@@ -213,6 +216,81 @@ def _add_uses(skills: list[dict], uses: list[tuple[str, int, str]]) -> None:
         for skill in match or []:
             skill["count"] += count
             skill["last"] = max(skill["last"], last or "")
+
+
+# ---------- favourites, when a skill helps, and skills that look alike ----------
+
+def key_of(skill: dict) -> str:
+    """What a favourite is remembered by. Not the command: an account skill's can change with the chats that were read."""
+    return ":".join((skill["source"], skill.get("project", ""), skill["plugin"], skill["name"]))
+
+
+def favourites(data_dir: Path) -> list[str]:
+    kept = _json(data_dir / "skills.json")
+    kept = kept.get("favourites") if isinstance(kept, dict) else None
+    return [key for key in kept if isinstance(key, str)] if isinstance(kept, list) else []
+
+
+def set_favourite(data_dir: Path, key: str, on: bool) -> None:
+    from .config import private_dir
+    if not key or len(key) > 500:
+        raise ValueError("no such skill")
+    kept = [k for k in favourites(data_dir) if k != key] + ([key] if on else [])
+    private_dir(data_dir)
+    tmp = data_dir / "skills.tmp"
+    tmp.write_text(json.dumps({"favourites": kept}, indent=1, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, data_dir / "skills.json")
+
+
+_WHEN = re.compile(r"\b(?:use|read|call|invoke|load|trigger)\b[^.]{0,60}?\b(?:when|whenever|for|if|before|after|any time)\b", re.I)
+
+
+def helps(description: str, length: int = 170) -> str:
+    """One line on when a skill helps, in its author's own words: the sentence that says so, or else the first one."""
+    sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", description) if s.strip()]
+    line = next((s for s in sentences if _WHEN.search(s)), sentences[0] if sentences else "")
+    return line if len(line) <= length else line[:length].rsplit(" ", 1)[0].rstrip(",;:") + "…"
+
+
+ALIKE = 0.42                  # how much of their uncommon words two descriptions share before they are called alike
+MOST_ALIKE = 3
+
+
+def _add_alike(skills: list[dict]) -> None:
+    """Mark skills that may do the same job: the same name in two places, or descriptions made of the same uncommon
+    words. This compares words, not what the skills do, so the page says "may"."""
+    on = [s for s in skills if s["enabled"]]
+    words = [{_root(w) for w in _words(s["name"] + " " + s["description"])[:80] if w not in _FILLER and len(w) > 2} for s in on]
+    seen: dict[str, int] = {}
+    for bag in words:
+        for word in bag:
+            seen[word] = seen.get(word, 0) + 1
+    weight = {word: math.log((len(on) + 1) / n) for word, n in seen.items()}
+    size = [sum(weight[w] for w in bag) for bag in words]
+    for skill in skills:
+        skill["alike"] = []
+    for i, one in enumerate(on):
+        for j in range(i + 1, len(on)):
+            two = on[j]
+            same_name = one["name"].lower() == two["name"].lower()
+            shared = words[i] & words[j]
+            close = sum(weight[w] for w in shared) / math.sqrt(size[i] * size[j]) if size[i] and size[j] else 0
+            if same_name or (close >= ALIKE and len(shared) >= 4):
+                one["alike"].append((close + same_name, key_of(two), same_name))
+                two["alike"].append((close + same_name, key_of(one), same_name))
+    for skill in on:
+        skill["alike"] = [{"key": key, "same_name": same} for _, key, same in sorted(skill["alike"], reverse=True)[:MOST_ALIKE]]
+
+
+def for_page(skills: list[dict], data_dir: Path) -> list[dict]:
+    """The catalog with what only the app shows."""
+    liked = set(favourites(data_dir))
+    _add_alike(skills)
+    for skill in skills:
+        skill["key"] = key_of(skill)
+        skill["favourite"] = skill["key"] in liked
+        skill["helps"] = helps(skill["description"])
+    return skills
 
 
 def catalog(claude: Path, db=None, project: str = "") -> list[dict]:

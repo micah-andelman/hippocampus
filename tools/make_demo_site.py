@@ -98,6 +98,11 @@ SHIM = r"""/* Hosted demo: there is no Hippocampus server behind this page, so i
           newest: today, age_days: 0, stale: '', mtime: Date.now() / 1000, title_editable: true });
         return json({ ok: true, file: `${name}.md`, name, demo: true });
       }
+      if (url.pathname === '/api/favourite') {
+        const ask = JSON.parse(init.body || '{}'), s = state.skills.installed.find((x) => x.key === ask.key);
+        if (s) s.favourite = !!ask.on;
+        return json({ ok: true, demo: true });
+      }
       if (url.pathname === '/api/pattern') {
         const ask = JSON.parse(init.body || '{}'), p = state.skills.patterns.find((x) => x.id === ask.id);
         if (!p || !['open', 'skill', 'dismissed'].includes(ask.status)) return json({ error: 'No such repeat' }, 404);
@@ -135,12 +140,12 @@ SHIM = r"""/* Hosted demo: there is no Hippocampus server behind this page, so i
     }
     if (url.pathname === '/api/state') return json(state);
     if (url.pathname === '/api/skills') return json(state.skills);
+    if (url.pathname === '/api/session') { const read = state.reads[url.searchParams.get('id')]; return read ? json(read) : json({ error: 'This session is not in the demo.' }, 404); }
     if (url.pathname === '/api/history') { const m = find(url.searchParams.get('name')); return json({ versions: (m && state.history[m.name]) || [] }); }
     if (url.pathname === '/api/search') {
       const terms = (url.searchParams.get('q') || '').toLowerCase().split(/\s+/).filter(Boolean);
       const has = (text) => terms.length > 0 && terms.every((t) => text.toLowerCase().includes(t));
       const mark = (text) => terms.reduce((out, t) => out.replace(new RegExp(t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), '\x02$&\x03'), text);
-    if (url.pathname === '/api/session') { const read = state.reads[url.searchParams.get('id')]; return read ? json(read) : json({ error: 'This session is not in the demo.' }, 404); }
       const memories = state.memories.filter((m) => has(`${m.title} ${m.description} ${m.body}`)).slice(0, 10).map((m) => ({ name: m.name }));
       const sessions = state.sessions.filter((s) => has(`${s.title} ${s.text}`)).slice(0, 10).map((s) => ({ ...s, snippet: mark(s.text) }));
       return json({ memories, sessions });
@@ -196,12 +201,12 @@ def build(out: Path) -> Path:
         try:
             state = ask("/api/state")
             state["skills"] = ask("/api/skills")
+            state["reads"] = {s["id"]: ask(f"/api/session?id={s['id']}") for s in state["summaries"]}
             state["history"] = {}                          # earlier versions, for the memories that have any
             for memory in state["memories"]:
                 versions = ask(f"/api/history?name={memory['name']}")["versions"]
                 if versions:
                     state["history"][memory["name"]] = versions
-            state["reads"] = {s["id"]: ask(f"/api/session?id={s['id']}") for s in state["summaries"]}
         finally:
             server.shutdown()
             server.server_close()

@@ -345,9 +345,9 @@ td .old { color: #e39a8b; }
 .filters select.on { color: var(--paper); border-color: rgba(214, 171, 98, .55); }
 td .d.found { font-style: italic; margin-top: 4px; }
 td mark { background: rgba(214, 171, 98, .22); color: var(--paper); border-radius: 2px; padding: 0 1px; }
+.filters .tally { margin: 0 0 0 auto; padding: 0; }
 .tally { max-width: 1180px; margin: 2px auto 14px; padding-left: 12px; color: var(--fog); font-size: 13.5px; display: flex; gap: 14px; }
 thead th { position: sticky; top: -22px; z-index: 1; padding-top: 12px; background: var(--deep); box-shadow: inset 0 -1px 0 var(--edge); }
-.filters .tally { margin: 0 0 0 auto; padding: 0; }
 th[aria-sort] button::after { content: ""; display: inline-block; margin-left: 7px; border: 4px solid transparent; vertical-align: 1px; }
 th[aria-sort="ascending"] button::after { border-bottom-color: var(--copper); border-top-width: 0; }
 th[aria-sort="descending"] button::after { border-top-color: var(--copper); border-bottom-width: 0; }
@@ -448,12 +448,26 @@ th:first-child { padding-left: 12px; }
 .skills h3 { font-size: 12.5px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--fog); margin: 26px 0 8px; }
 .skills details.closed { margin-top: 22px; }
 .skills details.closed > summary { margin-bottom: 10px; }
-.skill-find { max-width: none; height: 46px; font-size: 16px; margin-bottom: 12px; }
+.skill-find { max-width: none; height: 46px; font-size: 16px; margin-bottom: 12px; background-position: 13px 50%; }
 .skills .filters { max-width: none; }
-.skills .tally { max-width: none; padding-left: 0; }
+.skills .tally { max-width: 74ch; margin-left: 0; padding-left: 0; display: block; }
+.skills .tally .link { font-size: inherit; }
 .skill-list { background: var(--surface); border: 1px solid var(--hair); border-radius: var(--r); margin: 0 0 14px; overflow: hidden; }
+/* a skill and its star side by side; what opens under them is as wide as both */
+.skill:not(.plain) { display: grid; grid-template-columns: minmax(0, 1fr) 48px; }
+.skill .more { grid-column: 1 / -1; }
+.star { display: grid; place-items: center; padding: 0; border: 0; background: none; color: var(--fog); opacity: .55; cursor: pointer; transition: opacity .15s, color .15s; }
+.star path { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; }
+.star:hover { opacity: 1; }
+.star:focus-visible { outline: none; opacity: 1; box-shadow: inset 0 0 0 2px var(--copper); border-radius: var(--r-s); }
+.star[aria-pressed="true"] { color: var(--copper); opacity: 1; }
+.star[aria-pressed="true"] path { fill: currentColor; }
+.pair-why { margin: 18px 0 8px; color: var(--fog); font-size: 13px; }
+.draft { margin-top: 16px; }
+.draft textarea { min-height: 330px; }
+.draft .where { color: var(--fog); font: 12.5px Consolas, monospace; overflow-wrap: anywhere; }
 .skill + .skill { border-top: 1px solid var(--hair); }
-.skill-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 20px; width: 100%; padding: 12px 18px; border: 0; background: none; color: inherit; font: inherit;
+.skill-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 20px; width: 100%; padding: 12px 4px 12px 18px; border: 0; background: none; color: inherit; font: inherit;
   text-align: left; cursor: pointer; transition: background .12s; }
 .skill-row:hover, .skill.open { background: rgba(255, 255, 255, .03); }
 .skill-row:focus-visible { outline: none; box-shadow: inset 2px 0 0 var(--copper); background: rgba(255, 255, 255, .05); }
@@ -527,6 +541,27 @@ body.signed-out :is(.legend, .hint, .tour, .toast) { margin-bottom: var(--notice
   .panel .close { top: 12px; }
   body.panel-open .sheet tr > :is(th, td):is(:nth-child(3), :nth-child(5)) { display: none; }
 }
+/* a smaller window: the search folds to its icon, so the bar still takes one row */
+@media (min-width: 861px) and (max-width: 1345px) {
+  .bar { gap: 10px 9px; padding-left: 20px; padding-right: 20px; }
+  .mark { margin-right: 0; }
+  .views button { padding: 0 8px; }
+  .help { padding: 0 8px; }
+  .gear { margin-left: -4px; padding: 0; }
+  .add .long { display: none; }
+  .search { flex: 0 0 36px; min-width: 0; }
+  .search input { padding: 0; cursor: pointer; background-position: center; color: transparent; }
+  .search input::placeholder { color: transparent; }
+  .search:has(input:not(:placeholder-shown)) input { border-color: var(--copper); }
+  .search::after, .search .count, .search .tip { display: none; }
+  .search:focus-within { height: 36px; }
+  .search input:focus { position: absolute; z-index: 1; right: 0; width: 320px; padding: 0 64px 0 36px; cursor: text; color: var(--paper);
+    background-color: var(--slate); background-position: 13px 10px; }
+  .search input:focus::placeholder { color: var(--fog); }
+  .search:focus-within :is(.count, .tip) { display: block; z-index: 2; }
+  .search .tip { left: auto; right: 14px; }
+}
+@media (min-width: 861px) and (max-width: 1100px) { .bar { gap: 10px 7px; padding-left: 14px; padding-right: 14px; } .views button { padding: 0 6px; } .mark .demo { margin-left: 6px; padding: 2px 6px; font-size: 10.5px; } }
 @media (min-width: 861px) and (max-width: 1180px) { body.panel-open .hint { display: none; } }
 @media (max-width: 860px) {
   .bar { gap: 6px 10px; padding: 12px 14px 14px; }
@@ -562,27 +597,6 @@ body.signed-out :is(.legend, .hint, .tour, .toast) { margin-bottom: var(--notice
   .search:focus-within { height: 40px; }
   .search input:focus { position: absolute; z-index: 1; top: 8px; left: 14px; width: calc(100% - 28px); padding: 0 64px 0 36px; cursor: text;
     background-color: var(--slate); background-position: 12px 50%; color: var(--paper); }
-/* a smaller window: the search folds to its icon, so the bar still takes one row */
-@media (min-width: 861px) and (max-width: 1345px) {
-  .bar { gap: 10px 9px; padding-left: 20px; padding-right: 20px; }
-  .mark { margin-right: 0; }
-  .views button { padding: 0 8px; }
-  .help { padding: 0 8px; }
-  .gear { margin-left: -4px; padding: 0; }
-  .add .long { display: none; }
-  .search { flex: 0 0 36px; min-width: 0; }
-  .search input { padding: 0; cursor: pointer; background-position: center; color: transparent; }
-  .search input::placeholder { color: transparent; }
-  .search:has(input:not(:placeholder-shown)) input { border-color: var(--copper); }
-  .search::after, .search .count, .search .tip { display: none; }
-  .search:focus-within { height: 36px; }
-  .search input:focus { position: absolute; z-index: 1; right: 0; width: 320px; padding: 0 64px 0 36px; cursor: text; color: var(--paper);
-    background-color: var(--slate); background-position: 13px 10px; }
-  .search input:focus::placeholder { color: var(--fog); }
-  .search:focus-within :is(.count, .tip) { display: block; z-index: 2; }
-  .search .tip { left: auto; right: 14px; }
-}
-@media (min-width: 861px) and (max-width: 1100px) { .bar { gap: 10px 7px; padding-left: 14px; padding-right: 14px; } .views button { padding: 0 6px; } .mark .demo { margin-left: 6px; padding: 2px 6px; font-size: 10.5px; } }
   .search input:focus::placeholder { color: var(--fog); }
   .search:focus-within .count { display: block; z-index: 2; top: 18px; right: 28px; }
   .add .long { display: none; }
