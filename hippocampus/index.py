@@ -7,33 +7,47 @@ import sys
 import time
 from pathlib import Path
 
-from .config import Paths, encode_project
+from .config import encode_project, Paths, private_dir
 from .store import is_plain_file, list_memories
 
-SCHEMA = "4"          # bump to rebuild every index; the index only holds what the files already say
+SCHEMA = "5"          # bump to rebuild every index; the index only holds what the files already say
 
 CHUNK = 6000          # characters per indexed row
 MAX_CHUNKS = 4        # cap for one very long message
+SCRUB_WAIT_MS = 2000  # how long a clean-up waits for other programs before leaving it to the next refresh
 SKIP_ENTRYPOINTS = {"sdk-cli"}   # headless test runs, not real conversations
-_REMINDER = re.compile(r"<system-reminder>.*?</system-reminder>", re.S)
 # cheap pre-filter so the huge non-message lines are never JSON-parsed
 _MESSAGE_MARKS = ('"type":"user"', '"type":"assistant"', '"type": "user"', '"type": "assistant"')
-_NOISE_PREFIXES = ("<local-command", "<command-name>", "<task-notification>", "Caveat:")
+_NOISE_PREFIXES = ("<local-command", "<command-name>", "<command-message>", "<task-notification>", "Caveat:")
 # Typing /hippoignore (or the plugin's /hippocampus:hippoignore) keeps the whole conversation out of the index.
 # Claude Code records a typed command as a user message that starts with this tag, so the marker stays in the
 # transcript: the rule holds for what came before the command, what comes after, and every later refresh.
-_IGNORE_COMMAND = re.compile(r"\s*<command-name>/(?:hippocampus:)?hippoignore</command-name>")
+_IGNORE_COMMAND = re.compile(r"\s*(?:<command-message>[^<]*</command-message>\s*)?<command-name>/(?:hippocampus:)?hippoignore</command-name>")
+
+
+def _without_reminders(text: str) -> str:
+    """Drop <system-reminder> blocks. A plain scan: the regular expression took minutes on unclosed tags."""
+    out, at = [], 0
+    while (start := text.find("<system-reminder>", at)) >= 0:
+        end = text.find("</system-reminder>", start)
+        if end < 0:
+            break
+        out.append(text[at:start])
+        at = end + len("</system-reminder>")
+    return "".join(out) + text[at:]
 
 
 def connect(paths: Paths) -> sqlite3.Connection:
-    paths.data_dir.mkdir(parents=True, exist_ok=True)
+    private_dir(paths.data_dir)
     db = sqlite3.connect(paths.db_file, timeout=30)
     db.execute("PRAGMA journal_mode=WAL")
     db.execute("PRAGMA synchronous=NORMAL")
+    db.execute("PRAGMA secure_delete=ON")               # removed text is overwritten, not just unlinked
     db.execute("CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT)")
     def current() -> bool:
         row = db.execute("SELECT v FROM meta WHERE k='schema'").fetchone()
         return row is not None and row[0] == SCHEMA
+    rebuilt = False
     if not current():                                   # an older layout: start again from the files
         db.execute("BEGIN IMMEDIATE")                   # wait for any other process doing the same
         if not current():
@@ -41,6 +55,8 @@ def connect(paths: Paths) -> sqlite3.Connection:
                 db.execute(f"DROP TABLE IF EXISTS {table}")
             db.execute("DELETE FROM meta")
             db.execute("INSERT INTO meta VALUES ('schema', ?)", (SCHEMA,))
+            _want_scrub(db)                             # the old layout's text must not stay in the file
+            rebuilt = True
         db.commit()
     columns = ("title, text, kind UNINDEXED, ref UNINDEXED, idx UNINDEXED, role UNINDEXED, "
                "ts UNINDEXED, project UNINDEXED, tokenize='porter unicode61'")
@@ -52,8 +68,53 @@ def connect(paths: Paths) -> sqlite3.Connection:
         CREATE TABLE IF NOT EXISTS rows(src TEXT, ref TEXT, idx INTEGER, id INTEGER);  -- src: the file
         CREATE INDEX IF NOT EXISTS rows_src ON rows(src);
         CREATE INDEX IF NOT EXISTS rows_ref ON rows(ref, idx);
+        CREATE TABLE IF NOT EXISTS left_out(id TEXT PRIMARY KEY);          -- chats the user asked to keep out
     """)
+    if rebuilt:
+        scrub(db)
     return db
+
+
+def _want_scrub(db, what: str = "all") -> None:
+    """Note, in the same transaction as a removal, that its words still have to leave the file. "notes" is the quick
+    kind, for a memory that was only edited: its table is small, so the whole file need not be written again."""
+    if what == "all" or not _scrub_due(db).startswith("all"):
+        db.execute("INSERT OR REPLACE INTO meta VALUES ('scrub', ?)", (f"{what} {time.time_ns()}",))   # each note differs
+
+
+def _scrub_due(db) -> str:
+    row = db.execute("SELECT v FROM meta WHERE k='scrub'").fetchone()
+    return row[0] if row else ""
+
+
+def scrub(db) -> bool:
+    """After something was removed: leave none of its words in the index file or beside it.
+    The full-text tables keep removed words in their own pages until they are merged. When another program is using
+    the index this gives up without an error: the note left by _want_scrub stays, and the next refresh tries again."""
+    wait = db.execute("PRAGMA busy_timeout").fetchone()[0]
+    db.execute(f"PRAGMA busy_timeout={SCRUB_WAIT_MS}")
+    try:
+        due = _scrub_due(db)
+        if due != "log":
+            quick = due.startswith("notes")
+            for table in ("notes",) if quick else ("fts", "notes"):
+                db.execute(f"INSERT INTO {table}({table}) VALUES ('optimize')")
+            db.commit()
+            if not quick:
+                db.execute("VACUUM")
+            # from here only the write-ahead log is left, unless another program removed something meanwhile
+            db.execute("UPDATE meta SET v='log' WHERE k='scrub' AND v=?", (due,))
+            db.commit()
+        if db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]:
+            return False                                # a reader still needs the log; SQLite says so, it does not raise
+        db.execute("DELETE FROM meta WHERE k='scrub' AND v='log'")
+        db.commit()
+        return not _scrub_due(db)
+    except sqlite3.OperationalError:
+        db.rollback()
+        return False
+    finally:
+        db.execute(f"PRAGMA busy_timeout={wait}")
 
 
 def table_of(ref: str) -> str:
@@ -104,11 +165,19 @@ def load_exclusions(paths: Paths) -> dict:
 
 
 def save_exclusions(paths: Paths, exclusions: dict) -> None:
-    paths.data_dir.mkdir(parents=True, exist_ok=True)
+    private_dir(paths.data_dir)
     clean = {key: sorted(set(exclusions.get(key, []))) for key in ("projects", "sessions")}
     draft = paths.exclude_file.with_name(paths.exclude_file.name + ".new")
     draft.write_text(json.dumps(clean, indent=2) + "\n", encoding="utf-8")
     os.replace(draft, paths.exclude_file)            # all or nothing: never a half-written list
+
+
+def project_match(text: str) -> str:
+    """What an excluded project is matched by: its text as Claude Code encodes paths, without the slashes and dots
+    around it. A letter Claude Code cannot keep (é, 客) stays as a dash, so the match never shrinks to the rest."""
+    text = re.sub(r"^[^A-Za-z0-9\u0080-\U0010ffff]+|[^A-Za-z0-9\u0080-\U0010ffff]+$", "", text)
+    wanted = encode_project(text).lower()
+    return wanted if wanted.strip("-") else ""
 
 
 def is_excluded(path: Path, exclusions: dict) -> bool:
@@ -116,7 +185,39 @@ def is_excluded(path: Path, exclusions: dict) -> bool:
     if path.stem in exclusions["sessions"]:
         return True
     folder = path.parent.name.lower()                   # the project path, as Claude Code encodes it
-    return any(encode_project(text).lower() in folder for text in exclusions["projects"])
+    return any(text and text in folder for text in map(project_match, exclusions["projects"]))
+
+
+def _leave_out(db, session_id: str) -> None:
+    """Remember, in the same transaction, that the user asked to keep this chat out."""
+    if not db.execute("SELECT 1 FROM left_out WHERE id=?", (session_id,)).fetchone():
+        db.execute("INSERT INTO left_out VALUES (?)", (session_id,))
+
+
+def _left_out(db, exclusions: dict) -> set[str]:
+    return {sid for (sid,) in db.execute("SELECT id FROM left_out")} | set(exclusions["sessions"])
+
+
+def left_out_ids(paths: Paths) -> set[str]:
+    """Every chat the user asked to keep out, for a program that has not opened the index."""
+    exclusions = load_exclusions(paths)
+    if not paths.db_file.is_file():
+        return set(exclusions["sessions"])
+    db = sqlite3.connect(paths.db_file, timeout=5)
+    try:
+        return _left_out(db, exclusions)
+    except sqlite3.Error:                               # busy, or from an older version: the next refresh cleans up
+        return set(exclusions["sessions"])
+    finally:
+        db.close()
+
+
+def _forget_nightly(paths: Paths, session_ids: set[str]) -> None:
+    """Take chats that were left out on purpose out of the nightly read's files too."""
+    if session_ids:
+        from . import digest, patterns                  # they import this module
+        digest.forget(paths, session_ids)
+        patterns.forget(paths, session_ids)
 
 
 def apply_exclusions(paths: Paths, db) -> int:
@@ -126,8 +227,13 @@ def apply_exclusions(paths: Paths, db) -> int:
     for (path,) in db.execute("SELECT path FROM files WHERE ref NOT LIKE 'memory:%'").fetchall():
         if is_excluded(Path(path), exclusions):
             _forget(db, path)
+            _want_scrub(db)
+            _leave_out(db, Path(path).stem)
             removed += 1
     db.commit()
+    _forget_nightly(paths, _left_out(db, exclusions))
+    if removed:
+        scrub(db)
     return removed
 
 
@@ -135,6 +241,10 @@ def _changed(db, path: Path) -> bool:
     stat = path.stat()
     row = db.execute("SELECT mtime, size FROM files WHERE path=?", (str(path),)).fetchone()
     return row is None or row[0] != stat.st_mtime or row[1] != stat.st_size
+
+
+def _known(db, path: Path) -> bool:
+    return db.execute("SELECT 1 FROM rows WHERE src=? LIMIT 1", (str(path),)).fetchone() is not None
 
 
 def _forget(db, path: str) -> None:
@@ -161,6 +271,8 @@ def refresh_memories(paths: Paths, db) -> int:
         seen.add(str(path))
         if not _changed(db, path):
             continue
+        if _known(db, path):                        # its old words have to leave the file as well
+            _want_scrub(db, "notes")
         _forget(db, str(path))
         ref = f"memory:{vault}:{path.stem}"
         _drop(db, str(path), "notes")
@@ -172,6 +284,7 @@ def refresh_memories(paths: Paths, db) -> int:
     for (path,) in known:
         if path not in seen and Path(path).parent == paths.memory_dir:
             _forget(db, path)
+            _want_scrub(db)
             changed += 1
     db.commit()
     return changed
@@ -180,7 +293,7 @@ def refresh_memories(paths: Paths, db) -> int:
 # ---------- session transcripts ----------
 
 def _clean(text: str) -> str:
-    text = _REMINDER.sub("", text).strip()
+    text = _without_reminders(text).strip()
     if text.startswith(_NOISE_PREFIXES):
         return ""
     return text
@@ -241,8 +354,9 @@ def read_session(path: Path) -> dict:
     title, project, skip, messages = "", "", False, []
     with open(path, encoding="utf-8", errors="replace") as handle:
         for line in _lines(handle):
-            if len(messages) >= MAX_SESSION_MESSAGES:
-                break
+            full = len(messages) >= MAX_SESSION_MESSAGES
+            if full and "hippoignore" not in line:       # keep no more, but look for the command to the end
+                continue
             head = line[:4000]
             is_msg = any(mark in line for mark in _MESSAGE_MARKS)
             if not is_msg and "ai-title" not in head:
@@ -260,6 +374,8 @@ def read_session(path: Path) -> dict:
             if _asks_to_be_left_out(record):
                 skip = True
                 break
+            if full:
+                continue
             if kind not in ("user", "assistant") or record.get("isMeta") or record.get("isSidechain"):
                 continue
             if record.get("entrypoint") in SKIP_ENTRYPOINTS:
@@ -272,21 +388,25 @@ def read_session(path: Path) -> dict:
     return {"title": title, "project": project, "skip": skip, "messages": messages}
 
 
-def _index_session(db, path: Path) -> int:
+def _index_session(db, path: Path) -> tuple[int, bool]:
+    """Index one transcript. Returns the rows added, and whether the chat asked to be left out."""
     session = read_session(path)
     ref = path.stem
     rows = 0
     # Removing first is also the first write of this transaction, so it waits for any other process that
     # is indexing the same file and then sees what that process wrote: two indexers never leave duplicates.
     _drop(db, str(path), "fts")
-    if not session["skip"]:
+    if session["skip"]:
+        _leave_out(db, ref)
+    else:
+        db.execute("DELETE FROM left_out WHERE id=?", (ref,))       # its project is no longer excluded
         for idx, (role, ts, text) in enumerate(session["messages"]):
             for n in range(0, min(len(text), CHUNK * MAX_CHUNKS), CHUNK):
                 _add(db, str(path), ref, idx, (session["title"], text[n:n + CHUNK], "session", ref, idx, role, ts,
                                     session["project"] or path.parent.name))
                 rows += 1
     _remember(db, path, ref)
-    return rows
+    return rows, session["skip"]
 
 
 def imported_dir(paths: Paths) -> Path:
@@ -294,9 +414,14 @@ def imported_dir(paths: Paths) -> Path:
     return paths.data_dir / "imported"
 
 
+def own_session_files(paths: Paths) -> list[Path]:
+    """Claude Code's own transcripts. The nightly read uses only these: imported conversations are never sent."""
+    return sorted(paths.projects_dir.glob("*/*.jsonl")) if paths.projects_dir.is_dir() else []
+
+
 def session_files(paths: Paths) -> list[Path]:
     """Every transcript: Claude Code's own, then imported conversations."""
-    files = sorted(paths.projects_dir.glob("*/*.jsonl")) if paths.projects_dir.is_dir() else []
+    files = own_session_files(paths)
     extra = imported_dir(paths)
     if extra.is_dir() and not extra.is_symlink():
         files += sorted(p for p in extra.glob("*/*.jsonl") if is_plain_file(p))
@@ -311,11 +436,19 @@ def refresh_sessions(paths: Paths, db, progress=None) -> dict:
     for path in files:
         try:
             if is_excluded(path, exclusions):
+                _leave_out(db, path.stem)
+                if _known(db, path):
+                    _want_scrub(db)
                 _forget(db, str(path))
+                db.commit()
                 continue
             if not _changed(db, path):
                 continue
-            rows += _index_session(db, path)
+            had = _known(db, path)
+            added, skipped = _index_session(db, path)
+            if had and skipped:                       # a chat that has just asked to be left out
+                _want_scrub(db)
+            rows += added
             db.commit()                      # one transcript per transaction: other sessions are never kept waiting long
             done += 1
             if progress and done % 20 == 0:
@@ -337,8 +470,13 @@ def refresh_sessions(paths: Paths, db, progress=None) -> dict:
     for (path,) in db.execute("SELECT path FROM files WHERE ref NOT LIKE 'memory:%'").fetchall():
         if path not in current and path.startswith(here):
             _forget(db, path)
+            _want_scrub(db)
     db.execute("INSERT OR REPLACE INTO meta VALUES ('sessions_refreshed', ?)", (str(time.time()),))
     db.commit()
+    # from the list in the index, so a refresh that was stopped half way is finished by the next one
+    _forget_nightly(paths, _left_out(db, exclusions))
+    if _scrub_due(db):                       # from this refresh, or one that found the index in use
+        scrub(db)
     return {"files_seen": len(files), "files_indexed": done, "rows_added": rows}
 
 

@@ -1,13 +1,22 @@
 """The local app: brain, timeline, list and insights views, the approval inbox and the health report.
 
 Binds to 127.0.0.1 only. Changes need a custom header, which a page on another
-site cannot send, so nothing outside this page can approve or reject.
+site cannot send, so nothing outside this page can approve or reject. Every /api/ call but ping also needs a cookie
+that only the window Hippocampus opened gets, so another account on this computer cannot use it either.
 """
+import base64
+import contextlib
+import hashlib
+import hmac
+import http.client
 import json
+import math
 import os
 import re
 import secrets
 import shutil
+import socket
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -20,8 +29,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import cloud, digest, imports, index, patterns, review, search, skills, store
-from .config import Paths, claude_dir, discover_memory_dirs
+from . import cloud, digest, imports, index, patterns, programs, review, search, skills, store
+from .config import Paths, claude_dir, discover_memory_dirs, private_dir, shared_memory_dir
 
 STATIC = {
     "/": ("page.html", "text/html"),
@@ -32,6 +41,21 @@ STATIC = {
     "/favicon.ico": ("icon.ico", "image/x-icon"),
 }
 HERE = Path(__file__).parent
+
+
+def _import_map_hash() -> str:
+    """The page's one inline script, by hash, so the browser runs it and no other."""
+    page = (HERE / "page.html").read_text(encoding="utf-8")
+    script = page.split('<script type="importmap">', 1)[1].split("</script>", 1)[0]
+    return base64.b64encode(hashlib.sha256(script.encode("utf-8")).digest()).decode("ascii")
+
+
+# no other site can put the app in a frame, and nothing can load or run from anywhere but this server
+SAFE_HEADERS = (
+    ("Content-Security-Policy",
+     f"default-src 'self'; script-src 'self' 'sha256-{_import_map_hash()}'; style-src 'self' 'unsafe-inline'; "
+     "img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"),
+    ("X-Frame-Options", "DENY"), ("X-Content-Type-Options", "nosniff"), ("Referrer-Policy", "no-referrer"))
 # the bundled three.js files: only what is actually in the folder can be asked for
 STATIC.update({f"/vendor/{p.relative_to(HERE / 'vendor').as_posix()}": (str(p.relative_to(HERE)), "text/javascript")
                for p in sorted((HERE / "vendor").rglob("*.js"))
@@ -122,11 +146,120 @@ def plain_error(exc: Exception) -> str:
     return str(exc) or "That did not work"
 
 
+# ---------- the app's private key ----------
+
+LOCKED = ("Open Hippocampus from its icon, by typing /openhippo in Claude Code, or by running hippocampus ui "
+          "in a terminal.")
+
+
+class Keys:
+    """New random values each time the server starts. `session` is what the window's cookie holds; an opening key gets a
+    window that cookie, once; `proof` is shared with a second launch through app-key.json and is never sent."""
+
+    def __init__(self):
+        self.session, self.proof = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+        self._opening: dict[str, float] = {}
+
+    def opening(self, seconds: float = 300) -> str:
+        key = secrets.token_urlsafe(32)
+        self._opening[key] = time.time() + seconds
+        return key
+
+    def use(self, key: str) -> bool:
+        """Swap an opening key for a new session. Every earlier session ends, so whoever had one is shut out."""
+        if self._opening.pop(key, 0) <= time.time():
+            return False
+        self.session = secrets.token_urlsafe(32)
+        return True
+
+
+def cookie_name(port: int) -> str:
+    """Browsers share cookies between ports, so two copies of the app (the demo, say) each need a name of their own."""
+    return f"hippocampus-{port}"
+
+
+def _other_account(client: int, port: int) -> bool:
+    """Linux only: True when a different ordinary account made the connection from port `client` to the app. An opening
+    key can be seen for a moment in the list of running programs; this makes it useless to anyone else who reads it."""
+    if not sys.platform.startswith("linux"):
+        return False
+    for table in ("/proc/net/tcp", "/proc/net/tcp6"):
+        try:
+            rows = Path(table).read_text(encoding="ascii", errors="replace").splitlines()[1:]
+        except OSError:
+            continue
+        for row in rows:
+            part = row.split()
+            if (len(part) > 7 and part[1].endswith(f":{client:04X}") and part[2].endswith(f":{port:04X}")
+                    and int(part[7]) not in (0, os.getuid())):
+                return True
+    return False
+
+
+def _sign(proof: str, *parts) -> str:
+    text = json.dumps([str(part) for part in parts])        # ASCII, and no two lists of parts look the same
+    return hmac.new(proof.encode(), text.encode(), "sha256").hexdigest()
+
+
+def _same(a, b: str) -> bool:
+    return secrets.compare_digest(str(a).encode("utf-8", "replace"), b.encode("utf-8"))
+
+
+def _proofs(data_dir: Path) -> dict:
+    """What app-key.json holds: one proof for each port the app is running on."""
+    try:
+        data = json.loads((data_dir / "app-key.json").read_text(encoding="utf-8"))
+        return {k: v for k, v in data.items() if isinstance(v, str)} if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _write_proofs(data_dir: Path, proofs: dict) -> None:
+    file = data_dir / "app-key.json"
+    if not proofs:
+        file.unlink(missing_ok=True)
+        return
+    private_dir(data_dir)
+    draft = file.with_name(f"{file.name}.{secrets.token_hex(4)}")
+    with os.fdopen(os.open(draft, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as out:
+        json.dump(proofs, out)
+    os.replace(draft, file)
+
+
+def _drop_proof(data_dir: Path, port: int, proof: str) -> None:
+    proofs = _proofs(data_dir)
+    if proofs.get(str(port)) == proof:                     # not one that a newer server has put there
+        del proofs[str(port)]
+        _write_proofs(data_dir, proofs)
+
+
+def _key_from_running(port: int, data_dir: Path) -> str | None:
+    """A new opening key from the app already running on `port`, or None when the program there is not it. Each side
+    shows it knows the proof without sending it, so a program that only sits on the port learns nothing it can use."""
+    proof = _proofs(data_dir).get(str(port))
+    if not proof:
+        return None
+    nonce = secrets.token_urlsafe(32)
+    ask = urllib.request.Request(f"http://127.0.0.1:{port}/open", method="POST",
+                                 data=json.dumps({"nonce": nonce, "proof": _sign(proof, "ask", port, nonce)}).encode(),
+                                 headers={"Content-Type": "application/json", "X-Hippocampus": "1"})
+    try:
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(ask, timeout=5) as res:
+            reply = json.loads(res.read(4096))
+        key = str(reply["key"])
+        return key if _same(reply["proof"], _sign(proof, "reply", port, nonce, key)) else None
+    except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException):
+        return None
+
+
 def make_handler(holder: dict, seen: dict | None = None):
     """`holder["paths"]` is the folder being viewed; the page can switch it to another discovered folder."""
     seen = seen if seen is not None else {}
+    keys: Keys = holder.setdefault("keys", Keys())
 
     class Handler(BaseHTTPRequestHandler):
+        timeout = 30                      # seconds without a byte, so an unfinished request does not hold a thread for ever
+
         def parse_request(self):
             seen["at"] = time.time()
             return super().parse_request()
@@ -134,13 +267,15 @@ def make_handler(holder: dict, seen: dict | None = None):
         def log_message(self, *args):   # keep the terminal quiet
             pass
 
-        def _send(self, status: int, body, content_type="application/json"):
+        def _send(self, status: int, body, content_type="application/json", extra=()):
             data = body if isinstance(body, bytes) else json.dumps(body, ensure_ascii=False).encode("utf-8")
             self.send_response(status)
             text = content_type.startswith("text/") or content_type == "application/json"
             self.send_header("Content-Type", f"{content_type}; charset=utf-8" if text else content_type)
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", "no-store")
+            for name, value in (*SAFE_HEADERS, *extra):
+                self.send_header(name, value)
             self.end_headers()
             self.wfile.write(data)
 
@@ -158,6 +293,48 @@ def make_handler(holder: dict, seen: dict | None = None):
                 return False
             return True
 
+        def _has_cookie(self) -> bool:
+            """True for the window Hippocampus opened."""
+            pairs = (part.strip().partition("=") for part in (self.headers.get("Cookie") or "").split(";"))
+            mine = cookie_name(self.server.server_address[1])
+            return any([name == mine and _same(value, keys.session) for name, _, value in pairs])
+
+        def _locked(self):
+            # plain text, not JSON: a page left open from an earlier start then says the app has to be opened again
+            return self._send(403, LOCKED.encode("utf-8"), "text/plain")
+
+        def _open_page(self, query: str):
+            """The page itself, for a window with the cookie. An opening key in the address is swapped for the cookie."""
+            asked = parse_qs(query).get("key", [""])[0]
+            port = self.server.server_address[1]
+            fits = bool(asked) and not _other_account(self.client_address[1], port) and keys.use(asked)
+            if not fits and not self._has_cookie():
+                page = ('<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Open Hippocampus</title>'
+                        '<meta name="viewport" content="width=device-width, initial-scale=1">'
+                        '<link rel="icon" href="/favicon.ico"><link rel="stylesheet" href="/style.css"></head>'
+                        f'<body class="locked"><main><h1>Hippocampus</h1><p>{LOCKED}</p></main></body></html>')
+                return self._send(403, page.encode("utf-8"), "text/html")
+            if not asked:
+                name, kind = STATIC["/"]
+                return self._send(200, (HERE / name).read_bytes(), kind)
+            rest = "&".join(part for part in query.split("&") if part.partition("=")[0] != "key")
+            cookie = [("Set-Cookie", f"{cookie_name(port)}={keys.session}; HttpOnly; SameSite=Strict; Path=/")] if fits else []
+            return self._send(303, b"", "text/plain", [("Location", "/" + (f"?{rest}" if rest else "")), *cookie])
+
+        def _open_again(self):
+            """A second launch asks for its own opening key, and shows that it can read this user's app-key.json."""
+            port = self.server.server_address[1]
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+                ask = json.loads(self.rfile.read(length)) if 0 < length <= 2000 else {}
+                nonce, proof = str(ask["nonce"]), ask["proof"]
+            except (ValueError, KeyError, TypeError):
+                return self._locked()
+            if not _same(proof, _sign(keys.proof, "ask", port, nonce)):
+                return self._locked()
+            key = keys.opening()
+            return self._send(200, {"key": key, "proof": _sign(keys.proof, "reply", port, nonce, key)})
+
         def _folders(self, paths: Paths) -> list[Path]:
             found = discover_memory_dirs(paths.projects_dir)
             if not any(f.resolve() == paths.memory_dir.resolve() for f in found):
@@ -168,6 +345,10 @@ def make_handler(holder: dict, seen: dict | None = None):
             url = urlparse(self.path)
             if not self._local(page=url.path in STATIC):
                 return self._send(403, {"error": "local only"})
+            if url.path == "/":
+                return self._open_page(url.query)
+            if url.path.startswith("/api/") and url.path != "/api/ping" and not self._has_cookie():
+                return self._locked()
             paths: Paths = holder["paths"]
             if url.path in STATIC:
                 name, kind = STATIC[url.path]
@@ -231,6 +412,10 @@ def make_handler(holder: dict, seen: dict | None = None):
         def do_POST(self):
             if not self._local() or self.headers.get("X-Hippocampus") != "1":
                 return self._send(403, {"error": "forbidden"})
+            if self.path == "/open":
+                return self._open_again()
+            if not self._has_cookie():
+                return self._locked()
             paths: Paths = holder["paths"]
             demo = bool(holder.get("demo"))
 
@@ -271,12 +456,15 @@ def make_handler(holder: dict, seen: dict | None = None):
                     folder, file_name, mtime, _ = pending
                     if folder != str(paths.memory_dir):
                         raise ValueError("the memory folder changed since you confirmed; press Delete again")
+                    name = (store.find_memory(paths, file_name) or {}).get("name", "")
                     done = store.delete(paths, file_name, mtime)
-                    db = index.connect(paths)
+                    review.forget_note(paths, name)
                     try:
-                        index.refresh_memories(paths, db)          # drop it from search too
-                    finally:
-                        db.close()
+                        with contextlib.closing(index.connect(paths)) as db:
+                            index.refresh_memories(paths, db)      # drop it from search too
+                            index.scrub(db)                        # and from the index file itself
+                    except sqlite3.Error:                          # the index is in use, but the note is already
+                        pass                                       # deleted: the next refresh drops it
                     changed()
                     return self._send(200, {"ok": True, **done})
                 if self.path == "/api/reject":
@@ -323,6 +511,9 @@ def make_handler(holder: dict, seen: dict | None = None):
                 if self.path == "/api/sync":
                     if demo:
                         raise ValueError("the demo has no cloud copy to sync with")
+                    shared = shared_memory_dir(data=paths.data_dir)
+                    if shared and shared.resolve() != paths.memory_dir.resolve():
+                        raise ValueError("the cloud copy holds your shared memory folder; pick that one at the top, then sync")
                     code, lines = cloud.sync(paths)
                     return self._send(200, {"ok": code == 0, "lines": lines})
                 if self.path == "/api/import":
@@ -356,16 +547,21 @@ def make_handler(holder: dict, seen: dict | None = None):
 
 class Server(ThreadingHTTPServer):
     request_queue_size = 64               # the page asks for a dozen files at once; the usual queue of 5 can turn some away
+    # on Windows this setting would let a second program listen on the same port
+    allow_reuse_address = os.name != "nt"
 
 
 def make_server(paths: Paths, port: int = 8377, seen: dict | None = None, demo: bool = False) -> ThreadingHTTPServer:
-    return Server(("127.0.0.1", port), make_handler({"paths": paths, "demo": demo}, seen))
+    keys = Keys()
+    server = Server(("127.0.0.1", port), make_handler({"paths": paths, "demo": demo, "keys": keys}, seen))
+    server.keys = keys
+    return server
 
 
 def _app_browser() -> str | None:
     """A browser that can show one page as its own window (Chrome, Edge, Chromium or Brave), if one is installed."""
-    found = [shutil.which(name) for name in ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser",
-                                             "microsoft-edge", "brave-browser", "chrome", "msedge")]
+    found = [programs.find(name) for name in ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser",
+                                              "microsoft-edge", "brave-browser", "chrome", "msedge")]
     if sys.platform == "win32":
         roots = [os.environ.get(v) for v in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA")]
         found += [str(Path(root) / tail) for root in roots if root for tail in (
@@ -498,6 +694,17 @@ def trim_profile(profile: Path) -> int:
     return cleared
 
 
+def _signed_out_window() -> bool:
+    """Windows only: is a window open whose key is no longer good? The page puts it in its title (app.js, setSignedOut)."""
+    if sys.platform != "win32":
+        return False
+    import ctypes
+    from ctypes import wintypes
+    find = ctypes.windll.user32.FindWindowW
+    find.restype = wintypes.HWND
+    return bool(find("Chrome_WidgetWin_1", "Hippocampus (signed out)"))
+
+
 def focus_window() -> bool:
     """Windows only: if the app's window is already open (minimized too), bring it to the front. True if it was."""
     if sys.platform != "win32":
@@ -539,7 +746,7 @@ def _identify_when_open() -> None:
         pass
 
 
-def show(url: str, data_dir: Path, tab: bool = False) -> None:
+def show(url: str, data_dir: Path, tab: bool = False, new: bool = False) -> None:
     """Open the app: in a window of its own that fills the screen, with no title bar, tabs or address bar; or in a
     browser tab.
 
@@ -547,22 +754,29 @@ def show(url: str, data_dir: Path, tab: bool = False) -> None:
     asks for fit_window, which hides the title bar and leaves the taskbar showing; elsewhere it opens maximized.
     The window keeps its own small browser profile in the data folder, so it opens the same way every time and
     carries none of your extensions. Without a browser that can do this, it opens as a tab.
+
+    `url` carries the opening key. `new` means the server has just started: a window still open from before does not
+    have its cookie, so a new one opens. The same goes for a window that was signed out: its title says so, and
+    focus_window does not take it for a working one. They share a browser profile, so the older window works again too.
     """
     exe = None if tab else _app_browser()
-    if exe and focus_window():
-        return
     if exe:
-        trim_profile(data_dir / "window")
-        prepare_profile(data_dir / "window")
+        there = focus_window()
+        if there and not new:
+            return
+        if not there and not _signed_out_window():          # never tidy the profile of a browser that is using it
+            trim_profile(data_dir / "window")
+            prepare_profile(data_dir / "window")
         try:
             # on Windows it must not start maximized: a maximized window cannot be placed (see fit_window)
             size = _opening_place(data_dir) if sys.platform == "win32" else ["--start-maximized"]
-            subprocess.Popen([exe, f"--app={url}?app", f"--user-data-dir={data_dir / 'window'}", *size,
+            subprocess.Popen([exe, f"--app={url}{'&' if '?' in url else '?'}app", f"--user-data-dir={data_dir / 'window'}", *size,
                               "--no-first-run", "--no-default-browser-check", "--disable-session-crashed-bubble",
                               "--disable-component-update", "--disable-background-networking",
                               "--disable-features=OptimizationGuideModelDownloading,OptimizationHints,Translate",
                               "--hide-crash-restore-bubble"],
-                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             cwd=programs.safe_dir())
             if sys.platform == "win32":
                 # not a daemon: when the app was already running, this process ends as soon as the window is
                 # asked for, and a daemon thread would die before the window exists to be identified
@@ -578,19 +792,36 @@ def run(paths: Paths, port: int = 8377, open_browser: bool = True, auto_exit: bo
     """Serve the app. With auto_exit, stop once the page has been closed for a few minutes."""
     url = f"http://127.0.0.1:{port}/"
     seen = {"at": time.time()}
+    taken = (f"Port {port} is in use by another program, or by a Hippocampus showing other data (the demo, say) or an "
+             f"older version. Close it, or choose another port: hippocampus {'demo' if demo else 'ui'} --port {port + 1}")
     try:                                  # already running? then just show it
-        with urllib.request.urlopen(url + "api/ping", timeout=0.6):
-            if open_browser:
-                show(url, paths.data_dir, tab)
-            print(f"Hippocampus is already running at {url}")
-            return
+        socket.create_connection(("127.0.0.1", port), timeout=0.6).close()
+        listening = True
     except OSError:
-        pass
-    server = make_server(paths, port, seen, demo)
-    print(f"Hippocampus: {url}  (Ctrl+C to stop)")
+        listening = False
+    if listening:
+        key = _key_from_running(port, paths.data_dir)
+        if key is None:                   # it may have started this moment, before it wrote its file
+            time.sleep(0.5)
+            key = _key_from_running(port, paths.data_dir)
+        if key is None:
+            raise SystemExit(taken)
+        address = f"{url}?key={key}"
+        if open_browser:
+            show(address, paths.data_dir, tab)
+        print(f"Hippocampus is already running at {url if open_browser else address}")
+        return
+    try:
+        server = make_server(paths, port, seen, demo)
+    except OSError as exc:
+        raise SystemExit(taken) from exc
+    keys = server.keys
+    # with no window to open, the address printed here is the way in; it works once
+    address = url if open_browser else f"{url}?key={keys.opening(math.inf)}"
+    print(f"Hippocampus: {address}  (Ctrl+C to stop)")
     print(f"Memory folder: {paths.memory_dir}")
     if open_browser:
-        threading.Timer(0.4, lambda: show(url, paths.data_dir, tab)).start()
+        threading.Timer(0.4, lambda: show(f"{url}?key={keys.opening()}", paths.data_dir, tab, new=True)).start()
     if auto_exit:
         def watch():
             while time.time() - seen["at"] < idle_seconds:
@@ -598,8 +829,10 @@ def run(paths: Paths, port: int = 8377, open_browser: bool = True, auto_exit: bo
             server.shutdown()
         threading.Thread(target=watch, daemon=True).start()
     try:
+        _write_proofs(paths.data_dir, {**_proofs(paths.data_dir), str(port): keys.proof})
         server.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
         server.server_close()
+        _drop_proof(paths.data_dir, port, keys.proof)

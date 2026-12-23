@@ -2,8 +2,8 @@
 
 claude.ai can export your data (Settings, Privacy, Export data): a zip with a `conversations.json` in it.
 `hippocampus import <that zip>` rewrites each conversation as a transcript in the data folder, in the same
-shape as Claude Code's own, so search, the timeline and repeat requests all see it. Nothing is uploaded:
-the conversations stay on this computer, and only the conversations file is read from the export.
+shape as Claude Code's own, so search sees it. Nothing is uploaded: the conversations stay on this
+computer, the nightly read leaves them alone, and only the conversations file is read from the export.
 
 Importing a newer export again updates what changed and adds what is new.
 """
@@ -18,7 +18,7 @@ from .config import Paths
 
 SOURCE = "claude-ai"
 LABEL = "claude.ai"                  # shown as the project of every imported conversation
-MAX_EXPORT_BYTES = 2_000_000_000
+MAX_EXPORT_BYTES = 200_000_000       # unpacked; a small zip can hold a file that would fill the memory
 
 
 class ImportError_(ValueError):

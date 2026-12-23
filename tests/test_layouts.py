@@ -416,15 +416,16 @@ class HardeningTests(Base):
         server = make_server(self.paths, 0)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         base = f"http://127.0.0.1:{server.server_address[1]}"
+        cookie = {"Cookie": f"hippocampus-{server.server_address[1]}={server.keys.session}"}               # so only the other headers can refuse it
         try:
             for headers in ({"Sec-Fetch-Site": "cross-site"}, {"Origin": "https://evil.example"},
                             {"Host": "evil.example"}):
                 with self.assertRaises(urllib.error.HTTPError) as caught:
-                    urllib.request.urlopen(urllib.request.Request(base + "/api/state", headers=headers))
+                    urllib.request.urlopen(urllib.request.Request(base + "/api/state", headers={**cookie, **headers}))
                 self.assertEqual(caught.exception.code, 403)
-            page = urllib.request.Request(base + "/", headers={"Sec-Fetch-Site": "cross-site"})
+            page = urllib.request.Request(base + "/", headers={**cookie, "Sec-Fetch-Site": "cross-site"})
             self.assertEqual(urllib.request.urlopen(page).status, 200)      # a link to the app still opens it
-            ok = urllib.request.Request(base + "/api/state", headers={"Sec-Fetch-Site": "same-origin", "Origin": base})
+            ok = urllib.request.Request(base + "/api/state", headers={**cookie, "Sec-Fetch-Site": "same-origin", "Origin": base})
             self.assertEqual(urllib.request.urlopen(ok).status, 200)
         finally:
             server.shutdown()

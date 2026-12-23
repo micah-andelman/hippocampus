@@ -1,12 +1,13 @@
 """Command line: hippocampus <setup|doctor|ui|demo|serve|index|search|review|inbox|where|exclude|include|forget|patterns|skills|sync|import|nightly|share-summaries>"""
 import argparse
 import os
+import re
 import sys
 import tempfile
 from pathlib import Path
 
-from . import __version__, index, review, search, store
-from .config import discover_memory_dirs, load_paths
+from . import __version__, index, programs, review, search, store
+from .config import discover_memory_dirs, load_paths, shared_memory_dir
 
 
 
@@ -20,7 +21,32 @@ def print_consolidate(got: dict) -> list[str]:
           f"dead MEMORY.md lines removed: {len(fixed['unlisted'])}; broken links undone: {len(fixed['unlinked'])}.")
     return got["failures"]
 
+
+def _project_text(project: str) -> str:
+    """What to match a project by: "." means this project, not every path with a dot in it."""
+    project = project.strip()
+    return str(Path(project).expanduser().resolve()) if project.startswith((".", "~")) else project
+
+
+def _cannot_match(project: str) -> bool:
+    """True for text that Claude Code's folder names cannot tell apart from other projects: a whole drive, or a bare
+    name that starts or ends in a letter those names do not keep (客, é), where only the rest would be compared."""
+    ends = re.sub(r"^[^\w]+|[^\w]+$", "", project.replace("_", " "))
+    lost = bool(ends) and not (ends[0].isascii() and ends[-1].isascii()) and not Path(project).is_absolute()
+    return lost or not index.project_match(project) or bool(re.fullmatch(r"[A-Za-z]:[\\/]*", project))
+
+
+def _cloud_copy(paths, what: str) -> str:
+    """Remote mode: what a change on this computer means for the copy already uploaded. "" when it is off."""
+    from . import cloud
+    if not cloud.configured(paths):
+        return ""
+    return f" The cloud copy still has {what} until the next upload" + (
+        ", which starts now." if cloud.request_push(paths) else ". Run `hippocampus sync` to upload.")
+
+
 def main(argv=None) -> int:
+    programs.no_current_folder()
     for stream in (sys.stdout, sys.stderr):          # Windows consoles default to a legacy encoding
         if stream is not None and hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")
@@ -158,10 +184,16 @@ def _run(args, paths) -> int:
         if args.command == "forget":
             exclusions["sessions"].append(args.session_id.strip())
         elif args.command == "exclude":
-            exclusions["projects"].append(args.project.strip())
+            project = _project_text(args.project)
+            if _cannot_match(project):
+                print(f"'{args.project}' cannot be matched to one project. Give its full path, or a part of the path that "
+                      "starts and ends with a plain letter or digit.")
+                return 1
+            exclusions["projects"].append(project)
         else:
             before = len(exclusions["projects"])
-            exclusions["projects"] = [p for p in exclusions["projects"] if p.lower() != args.project.strip().lower()]
+            given = {args.project.strip().lower(), _project_text(args.project).lower()}
+            exclusions["projects"] = [p for p in exclusions["projects"] if p.lower() not in given]
             if len(exclusions["projects"]) == before:
                 print(f"'{args.project}' was not excluded. Excluded: " + (", ".join(exclusions["projects"]) or "none"))
                 return 1
@@ -172,7 +204,13 @@ def _run(args, paths) -> int:
         if args.command == "include":
             print(f"'{args.project}' is no longer excluded. Run `hippocampus index` to add its sessions back.")
         else:
-            print(f"Done. {removed} session(s) removed from the index. The transcript files themselves are untouched.")
+            if not removed:
+                print("Saved, but nothing in the index matched it. Check the spelling with `hippocampus exclude`.")
+            else:
+                print(f"Done. {removed} session(s) removed from the index. The transcript files themselves are untouched.")
+            from . import digest
+            if digest.sharing(paths):
+                print((_cloud_copy(paths, "any session summaries that were uploaded")).strip())
     elif args.command == "patterns":
         from . import patterns
         if args.action == "scan":
@@ -230,7 +268,9 @@ def _run(args, paths) -> int:
         print(f"Repeat requests: sorted {result['sessions']} session(s), {result['new_kinds']} new kind(s), "
               f"{result['suggested']} suggested as skills.")
         failures += result["failures"]
-        read = digest.run(paths, runner=runner, limit=args.limit)
+        # one folder for every project when the user chose one; otherwise each project's memories go to its own
+        shared = shared_memory_dir(args.memory_dir, paths.data_dir) is not None
+        read = digest.run(paths, runner=runner, limit=args.limit, shared=shared)
         where = "queued in the inbox" if store.inbox_on(paths) else "saved (in the inbox if no section fitted)"
         print(f"Summaries: read {read['sessions']} session(s). Memories from what you said, {where}: "
               f"{', '.join(read['drafts']) or 'none'}.")
@@ -253,10 +293,11 @@ def _run(args, paths) -> int:
             print(f"  left for next time: {failure}", file=sys.stderr)
     elif args.command == "share-summaries":
         from . import digest
+        had = digest.sharing(paths)
         if args.switch:
             digest.set_sharing(paths, args.switch == "on")
         print("Session summaries are uploaded with your notes at each sync." if digest.sharing(paths)
-              else "Session summaries stay on this computer.")
+              else "Session summaries are not uploaded." + (_cloud_copy(paths, "the ones already uploaded") if had else ""))
     elif args.command == "skills":
         from . import skills
         from .config import claude_dir

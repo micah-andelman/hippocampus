@@ -11,13 +11,12 @@ The state lives in <data_dir>/patterns.json.
 import json
 import os
 import re
-import shutil
 import subprocess
 import time
 from pathlib import Path
 
-from . import index
-from .config import Paths
+from . import index, programs
+from .config import Paths, private_dir
 
 NOTICE = 3
 SUGGEST = 5
@@ -81,11 +80,29 @@ def load(paths: Paths) -> dict:
     return state
 
 
+def _without(state: dict, gone: set[str]) -> bool:
+    """Take what was typed in these chats out of `state`. True when there was any."""
+    changed = False
+    for pattern in state["patterns"]:
+        kept = [s for s in pattern.get("sessions", []) if s["id"] not in gone]
+        if len(kept) != len(pattern.get("sessions", [])):
+            pattern["sessions"], changed = kept, True
+    return changed
+
+
 def save(paths: Paths, state: dict) -> None:
-    paths.data_dir.mkdir(parents=True, exist_ok=True)
+    _without(state, index.left_out_ids(paths))         # left out while a run was reading it
+    private_dir(paths.data_dir)
     tmp = state_file(paths).with_suffix(".tmp")
     tmp.write_text(json.dumps(state, indent=1, ensure_ascii=False), encoding="utf-8")
     os.replace(tmp, state_file(paths))
+
+
+def forget(paths: Paths, session_ids) -> None:
+    """Drop what was typed in chats that were left out on purpose. They stay "seen", so they are not sorted again."""
+    state = load(paths)
+    if _without(state, set(session_ids)):
+        save(paths, state)
 
 
 def count(pattern: dict) -> int:
@@ -150,7 +167,7 @@ def pending(paths: Paths, state: dict, now: float | None = None) -> list[Path]:
     now = time.time() if now is None else now
     exclusions = index.load_exclusions(paths)
     out = []
-    for path in sorted(index.session_files(paths), key=lambda p: p.stat().st_mtime):
+    for path in sorted(index.own_session_files(paths), key=lambda p: p.stat().st_mtime):
         try:
             if path.stem in state["seen"] or index.is_excluded(path, exclusions):
                 continue
@@ -164,13 +181,14 @@ def pending(paths: Paths, state: dict, now: float | None = None) -> list[Path]:
 
 def claude_runner(prompt: str, model: str = "sonnet", timeout: int = 600) -> str:
     """Ask the user's own Claude Code, headless: no tools, no MCP servers, and the run is not saved."""
-    exe = shutil.which("claude")
+    exe = programs.find("claude")
     if not exe:
         raise ScanError("the `claude` command was not found")
     result = subprocess.run(
         [exe, "-p", "--model", model, "--tools", "", "--strict-mcp-config", "--no-session-persistence",
          "--output-format", "text"],
-        input=prompt, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
+        input=prompt, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout,
+        cwd=programs.safe_dir())                       # not the current folder, whose project settings would apply
     if result.returncode != 0:
         raise ScanError(f"claude exited {result.returncode}: {(result.stderr or result.stdout)[:300]}")
     return result.stdout

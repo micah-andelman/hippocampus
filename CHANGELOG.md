@@ -2,6 +2,36 @@
 
 ## Unreleased
 
+## 0.3.8
+
+**Everyone should upgrade, then run `hippocampus setup` again.** Upgrading alone does not change the command that Claude Code and the other apps already have on file. Then close the app, close every Claude Code session and quit the Claude desktop app. This matters: a session that was already open keeps running the old version, and it puts text you left out back into the index.
+
+- **`/hippoignore` did not keep chats out.** Chats marked with `/hippoignore` before this version were still being indexed, and `hippocampus nightly` could read them and make memories from them. If Claude Code still has the chat's transcript, it now leaves the index, the session summaries and the repeat requests by itself after you upgrade, also when the clean-up is interrupted or a nightly read is running. If the transcript is already gone, name the chat with `hippocampus forget <session id>`. Memories already made from them stay: look through your notes and delete any you do not want.
+- **Security: a problem with pip, pipx and uv installs is fixed.** The fix takes effect when you run `hippocampus setup` again, and `hippocampus doctor` reports a connection that still needs it.
+- **Security: other programs are started safely.** Hippocampus looks up `claude`, `npx` and the browser outside the open project, and does not start them in it.
+- **Security: the app answers only the window it opened.** Before, another account on the same computer could use the app while it was open. Open it from its icon, with `/openhippo` or with `hippocampus ui`; typing its address into a browser no longer works. If another program is using the port, `hippocampus ui` says so. Opening the app again ends the session before it.
+- **Security: another website can no longer show the app inside its own page.**
+- **Forgotten text is really gone.** After `forget`, `exclude`, `/hippoignore` or Delete, the words were no longer found but were still inside the index file. They are now cleared from it, and from the nightly read's results. If another program has the index open, this finishes at a later refresh. The same now happens when a memory is edited and when Claude Code deletes an old transcript, and deleting a memory also removes what the nightly read said about it.
+- **The nightly read keeps projects apart.** When each project has its own memory folder, a memory now goes to the project its session ran in; before, all of them went to the most recently changed folder. With one shared folder nothing changes.
+- **Imported claude.ai chats are no longer sent to Claude** by the nightly read.
+- **History and Delete keep projects apart.** Two projects with a note of the same name shared their old versions. For projects with their own memory folder, History starts fresh; the older copies stay in `~/.hippocampus/replaced`.
+- **Remote mode uploads less.** Notes you exclude or that are held back no longer appear in the uploaded health report. With a memory folder for each project, only one folder is uploaded, and an excluded project never is. The secret check also looks for "password is ...", links with a password in them and US Social Security numbers. `share-summaries off`, `forget` and `exclude` say what the cloud copy still holds, and `remote/README.md` says how to erase it.
+- **`exclude` matches what you meant.** `exclude work/` works with the slash, `exclude .` means this project and not every project, and `include .` undoes it. `exclude` and `forget` say so when nothing matched. A whole drive, or a name that starts or ends in a letter outside a-z, is refused, because it would have matched other projects. `/hippoignore` is now found in chats of more than 20,000 messages.
+- On macOS and Linux, the data folder and `~/Hippocampus/memory` can now be opened only by your account, and backups of settings files keep the original's permissions.
+- A message full of unclosed tags no longer stalls indexing.
+- A window that lost its key (the app was restarted, or opened again elsewhere) now says so in one line that stays, and keeps what you typed. Clicking the icon then opens a working window.
+- Health counts unlisted notes, missing files, broken links and near-copies when the nightly read does not run, because then nothing fixes them for you.
+- When a memory was changed somewhere else while you edited it, the app shows both versions, so neither text is lost.
+- Opening a memory with the keyboard moves the focus into the panel, and closing it goes back to where you were.
+- The app fits a phone screen better, and small labels are easier to read.
+- `hippocampus import` refuses an export that unpacks to more than 200 MB.
+- The paste-into-Claude install prompt is shorter, runs everything from your home folder, and says what it will change and waits for your yes before it starts.
+- `uvx hippocampus-memory` works: the package has a command with its own name.
+- The plugin has the same version number as the package again.
+- The security page and README are corrected: what search covers, what is sent to Claude and when, what the secret check misses, and what is not protected.
+
+The index is rebuilt once, the first time this version runs.
+
 ## 0.3.7
 
 - **One note per topic, without asking.** New `hippocampus consolidate`, also run by `hippocampus nightly` when the inbox is off: notes that look like one subject (names that lead with the same word, or near-copies) are sent to your own Claude, which says which are really one topic (one exam, one project, one course: plans, scores and progress logs together; general rules about how to work with you stay separate) and writes the merged note. Hippocampus merges them with the same code as the app's "Merge them": replaced notes go to holding, not deleted, links follow, and History can undo it. Where notes on one topic say different things, the most recent statement is kept (the later date in the text, else the note saved last), and nothing waits for you: if it is wrong, you fix the note. An unchanged group is asked about once. The same step lists notes missing from `MEMORY.md`, removes lines for files that are gone and undoes links to notes that do not exist. A nightly draft that only looks like an existing subject is now saved (with the inbox off) and folded in by this step, instead of waiting for you.

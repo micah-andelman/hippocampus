@@ -4,7 +4,9 @@ The renders come from the demo (fictional data), drawn at 3200x1280 and 2560x128
 Needs Pillow, and the Bahnschrift and Sitka fonts that ship with Windows.
 The title is set in Sitka, like the name in the app; TITLE_AXES is its weight and optical size.
 
-    python tools/make_banner.py banner-raw.png social-raw.png
+    python tools/make_banner.py banner-raw.png social-raw.png [out-folder]
+
+Without the folder it writes over the pictures in docs/brand.
 """
 import sys
 from pathlib import Path
@@ -23,7 +25,7 @@ def face(name, size, axes=None):
     return font
 
 
-def make(raw, name, size, left, title_size):
+def make(raw, name, size, left, title_size, out=OUT):
     image = Image.open(raw).convert("RGB")
     draw = ImageDraw.Draw(image)
     scale = image.width / size[0]
@@ -37,12 +39,15 @@ def make(raw, name, size, left, title_size):
     draw.text((x - px(3), middle - px(title_size * 0.80)), "Hippocampus", font=title, fill=PAPER)
     draw.text((x, middle + px(title_size * 0.36)), "See, search and review", font=line, fill=PAPER)
     draw.text((x, middle + px(title_size * 0.76)), "what Claude Code remembers.", font=line, fill=PAPER)
-    draw.text((x, middle + px(title_size * 1.42)), "Runs on your computer. Nothing leaves it.", font=small, fill=FOG)
-    OUT.mkdir(parents=True, exist_ok=True)
-    image.resize(size, Image.LANCZOS).save(OUT / name, quality=90, optimize=True)
-    print(OUT / name)
+    draw.text((x, middle + px(title_size * 1.42)), "Runs on your computer. Nothing is sent by default.", font=small, fill=FOG)
+    out.mkdir(parents=True, exist_ok=True)
+    image.resize(size, Image.LANCZOS).save(out / name, quality=90, optimize=True)
+    print(out / name)
 
 
 if __name__ == "__main__":
-    make(sys.argv[1], "banner.jpg", (1600, 640), 96, 96)
-    make(sys.argv[2], "social.jpg", (1280, 640), 72, 84)
+    if len(sys.argv) not in (3, 4):
+        raise SystemExit(__doc__)
+    where = Path(sys.argv[3]).resolve() if len(sys.argv) == 4 else OUT
+    make(sys.argv[1], "banner.jpg", (1600, 640), 96, 96, where)
+    make(sys.argv[2], "social.jpg", (1280, 640), 72, 84, where)

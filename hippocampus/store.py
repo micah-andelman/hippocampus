@@ -10,7 +10,7 @@ import shutil
 from datetime import date, datetime
 from pathlib import Path
 
-from .config import Paths
+from .config import Paths, private_dir
 
 TYPES = ("user", "feedback", "project", "reference")
 _LINK = re.compile(r"\[\[([^\]|#]+)")
@@ -145,7 +145,7 @@ def set_inbox(paths: Paths, on: bool) -> None:
     except (OSError, ValueError):
         settings = {}
     settings["inbox"] = bool(on)
-    paths.data_dir.mkdir(parents=True, exist_ok=True)
+    private_dir(paths.data_dir)
     paths.settings_file.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
 
 
@@ -408,7 +408,7 @@ def edit(paths: Paths, name: str, description: str | None, body: str, title: str
     if not is_plain_file(target):
         raise ValueError(f"'{target.name}' is a link; refusing to write through it")
     if mtime is not None and abs(target.stat().st_mtime - float(mtime)) > 0.001:
-        raise ValueError("this memory changed on disk since you opened it; reload to see the new version")
+        raise ValueError("this memory changed on disk since you opened it, so nothing was saved. Copy your text, then open the memory again to see the new version")
     text_only = description is None
     if not text_only:
         description = str(description).replace('"', "'").replace("\r", "").replace("\n", " ").strip()[:MAX_LINE_CHARS]
@@ -565,7 +565,7 @@ def merge(paths: Paths, keep: str, drop: str, body: str, description: str,
         if not is_plain_file(mem["path"]):
             raise ValueError(f"'{mem['file']}' is a link; refusing to write through it")
         if mtime is not None and abs(mem["path"].stat().st_mtime - float(mtime)) > 0.001:
-            raise ValueError(f"{mem['file']} changed on disk since you opened it; reload and merge again")
+            raise ValueError(f"{mem['file']} changed on disk since you opened it, so nothing was merged. Copy your text, then open the page again and merge")
     old_names = {b["name"].lower(), b["path"].stem.lower()}
     body = _relink(body.replace("\r\n", "\n"), old_names, None)       # a link from the note to itself is just words
     target = edit(paths, a["file"], description, body)

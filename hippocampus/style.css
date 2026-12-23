@@ -20,6 +20,7 @@
   --ring: 0 0 0 3px rgba(214, 171, 98, .22);      /* keyboard and typing focus */
   --r: 12px;                                      /* blocks */
   --r-s: 8px;                                     /* controls */
+  --notice-h: 0px;                                /* the signed-out line at the foot, when it shows */
   --bar-h: 79px;                                  /* the top bar's height; app.js keeps it true when the bar wraps */
 }
 
@@ -66,13 +67,14 @@ button { font: inherit; color: inherit; }
 .views button:focus-visible { outline-offset: 0; border-radius: 999px; }
 .views .n { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; display: inline-grid; place-items: center;
   font-size: 11.5px; font-weight: 600; color: #1d1509; background: var(--copper); font-variant-numeric: tabular-nums; }
-.search { flex: 1 1 220px; min-width: 200px; max-width: 320px; margin-left: auto; position: relative; display: block; }
+.search { flex: 1 1 190px; min-width: 190px; max-width: 320px; margin-left: auto; position: relative; display: block; }
 .search input {
   width: 100%; height: 36px; padding: 0 64px 0 36px; font: inherit; color: var(--paper); border: 1px solid var(--hair); border-radius: 999px;
   background: rgba(19, 18, 17, .72) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%2399948b' stroke-width='1.6' stroke-linecap='round'%3E%3Ccircle cx='7' cy='7' r='4.5'/%3E%3Cpath d='m10.5 10.5 3 3'/%3E%3C/svg%3E") 13px 10px no-repeat;
   transition: border-color .15s, box-shadow .15s;
 }
 .search input::placeholder { color: var(--fog); text-overflow: ellipsis; }
+.search input:placeholder-shown { padding-right: 30px; }      /* only the key hint is there; the count comes later */
 .search input:hover { border-color: var(--edge); }
 .search input:focus { outline: none; border-color: var(--copper); box-shadow: var(--ring); }
 .search input::-webkit-search-cancel-button { display: none; }
@@ -91,6 +93,7 @@ button { font: inherit; color: inherit; }
 .folder select option { background: var(--night); color: var(--paper); }
 .add { display: inline-flex; align-items: center; height: 36px; padding: 0 15px; border: 0; border-radius: 999px; cursor: pointer;
   background: var(--copper); color: #1d1509; font: inherit; font-weight: 600; white-space: nowrap; transition: filter .15s, transform .08s; }
+.add .long { white-space: pre; }                    /* keeps the space in front of the word */
 .add:hover { filter: brightness(1.09); }
 .add:active { transform: scale(.98); }
 .help { height: 34px; padding: 0 12px; border: 0; border-radius: 999px; background: none; cursor: pointer; color: var(--fog); font-weight: 500;
@@ -111,10 +114,10 @@ button { font: inherit; color: inherit; }
 }
 .legend button:hover, .legend button[aria-pressed="true"] { color: var(--paper); }
 .legend .dot { width: 7px; height: 7px; border-radius: 50%; }
-.legend .where { display: inline; margin-left: 8px; font: italic 12.5px var(--read); opacity: .75; }
-.legend .num { font-size: 12.5px; font-variant-numeric: tabular-nums; opacity: .7; }
+.legend .where { display: inline; margin-left: 8px; font: italic 12.5px var(--read); opacity: .95; }
+.legend .num { font-size: 12.5px; font-variant-numeric: tabular-nums; opacity: .95; }
 .legend.filtering button[aria-pressed="false"] { opacity: .35; }
-.hint { position: fixed; right: 26px; bottom: 18px; z-index: 3; margin: 0; color: var(--fog); font-size: 12.5px; opacity: .6; transition: right .25s; }
+.hint { position: fixed; right: 26px; bottom: 18px; z-index: 3; margin: 0; color: var(--fog); font-size: 12.5px; opacity: .9; transition: right .25s; }
 body.panel-open .hint { right: calc(var(--panel-w) + 26px); }
 
 /* ---------- controls: one button, in a few weights ---------- */
@@ -173,6 +176,10 @@ details > summary:hover, details[open] > summary { color: var(--paper); }
   --pad-x: 32px; --pad-b: 34px;
   padding: 58px var(--pad-x) var(--pad-b); overflow-y: auto; animation: slide-in .22s ease-out;
 }
+/* the line down its edge, not a ring: the buttons pinned at the foot would cover part of a ring */
+.panel:focus-visible { outline: none; border-radius: 0; box-shadow: -2px 0 0 var(--copper), -28px 0 60px rgba(0, 0, 0, .35); }
+.clash { margin-top: 22px; outline: none; }
+.clash .warn { margin-top: 0; }
 @keyframes slide-in { from { opacity: 0; transform: translateX(12px); } }
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
 .panel .close { position: absolute; top: 16px; right: 20px; display: grid; place-items: center; width: 32px; height: 32px; padding: 0;
@@ -289,6 +296,8 @@ body.panel-open .sheet, body.panel-open .bar { right: var(--panel-w); }
   background: rgba(0, 0, 0, .25); border: 1px solid var(--edge); border-radius: var(--r-s); resize: vertical; }
 .card .row { display: flex; gap: 8px; align-items: center; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--hair); flex-wrap: wrap; }
 .card .row .meta { margin: 0 0 0 auto; }
+.card .file-under { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.card .file-under .meta { margin: 0; white-space: nowrap; }
 .card .row select { height: 34px; padding: 0 10px; }
 .card details { margin-top: 6px; }
 .preview { border-top: 1px solid var(--hair); padding-top: 16px; }
@@ -313,13 +322,14 @@ td.num { font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--f
 td .old { color: #e39a8b; }
 .filters { max-width: 1180px; margin: 0 auto 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; }
 .sheet.beside-legend .filters, .sheet.beside-legend .tally { margin-left: 0; }
-.filters .kinds { display: flex; flex-wrap: wrap; gap: 2px; padding: 3px; border: 1px solid var(--hair); border-radius: 999px; margin-right: auto; }
+.filters .kinds { display: flex; flex-wrap: wrap; gap: 2px; padding: 3px; border: 1px solid var(--hair); border-radius: 999px; }
+.filters .menus { display: flex; flex: 1 1 100%; flex-wrap: wrap; gap: 10px 18px; }
 .filters .kinds button { display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 12px; border: 0; border-radius: 999px; background: none;
   color: var(--fog); font: inherit; font-size: 13.5px; cursor: pointer; transition: color .15s, background .15s; }
 .filters .kinds button:hover { color: var(--paper); }
 .filters .kinds button[aria-pressed="true"] { color: var(--paper); background: var(--lift-2); }
 .filters .kinds button:focus-visible { outline: none; box-shadow: var(--ring); }
-.filters .kinds .num { font-size: 12px; font-variant-numeric: tabular-nums; opacity: .7; }
+.filters .kinds .num { font-size: 12px; font-variant-numeric: tabular-nums; opacity: .95; }
 .filters label { display: inline-flex; align-items: center; gap: 8px; color: var(--fog); font-size: 13px; }
 .filters select { height: 34px; padding: 0 10px; font-size: 13.5px; max-width: 230px; color: var(--fog); cursor: pointer; }
 .filters select.on { color: var(--paper); border-color: rgba(214, 171, 98, .55); }
@@ -424,11 +434,21 @@ th:first-child { padding-left: 12px; }
   background: rgba(24, 23, 21, .98); border: 1px solid var(--edge); border-radius: var(--r); box-shadow: 0 18px 50px rgba(0, 0, 0, .5);
   padding: 22px 24px 18px; animation: rise .22s ease-out; }
 .tour h2 { font: 600 22px/1.2 var(--head); font-stretch: normal; margin: 0 0 6px; }
-.tour p { margin: 0 0 18px; color: #d0cbc0; }
+.tour p { overflow-wrap: anywhere; margin: 0 0 18px; color: #d0cbc0; }
 .tour .row { display: flex; align-items: center; gap: 8px; justify-content: flex-end; }
 .tour .step { margin-right: auto; color: var(--fog); font-size: 13.5px; font-variant-numeric: tabular-nums; }
 body[data-tour="tools"] .search input, body[data-tour="tools"] .views.side { box-shadow: 0 0 0 2px var(--copper); }
 
+/* the window's key is no longer good: one line at the foot that stays, with everything else kept above it */
+.signed-out-note { position: fixed; inset: auto 0 0 0; z-index: 10; margin: 0; padding: 12px 24px; text-align: center; font-weight: 500;
+  color: var(--paper); background: #3a211b; border-top: 1px solid var(--alarm); }
+body.signed-out :is(.panel, .sheet) { bottom: var(--notice-h); }
+body.signed-out :is(.legend, .hint, .tour, .toast) { margin-bottom: var(--notice-h); }
+/* the page a window without a key gets instead of the app */
+.locked { display: grid; place-items: center; padding: 24px; }
+.locked main { max-width: 460px; }
+.locked h1 { font: 600 32px/1.12 var(--head); font-stretch: normal; margin: 0 0 12px; }
+.locked p { margin: 0; color: #d0cbc0; font-size: 16px; line-height: 1.55; }
 .toast { position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%); z-index: 9; display: flex; align-items: center; gap: 10px;
   background: #262421; color: var(--paper); border: 1px solid var(--edge); box-shadow: 0 12px 34px rgba(0, 0, 0, .5);
   padding: 10px 16px; border-radius: 10px; font-weight: 500; opacity: 0; pointer-events: none; max-width: min(80vw, 620px);
@@ -439,6 +459,7 @@ body[data-tour="tools"] .search input, body[data-tour="tools"] .views.side { box
 .toast.bad::before { background: var(--alarm); }
 [hidden] { display: none !important; }
 
+@media (max-width: 1500px) { .views button { padding: 0 11px; } }
 /* a window too narrow for the bar and the panel side by side: the bar keeps its width and the panel opens under it */
 @media (min-width: 861px) and (max-width: 1180px) {
   body.panel-open .bar { right: 0; }
@@ -448,7 +469,7 @@ body[data-tour="tools"] .search input, body[data-tour="tools"] .views.side { box
   body.panel-open .sheet :is(th, td):is(:nth-child(3), :nth-child(5)) { display: none; }
 }
 @media (max-width: 860px) {
-  .bar { gap: 8px 10px; padding: 12px 14px 18px; }
+  .bar { gap: 6px 10px; padding: 12px 14px 14px; }
   .search { order: 5; flex-basis: 100%; max-width: none; min-width: 0; }
   .folder { order: 6; }
   .sheet { padding: 14px 14px 80px; }
@@ -469,7 +490,19 @@ body[data-tour="tools"] .search input, body[data-tour="tools"] .views.side { box
   .add { order: 1; }
   .quit { order: 2; }
   .views { order: 3; overflow-x: auto; max-width: 100%; scrollbar-width: none; }
-  .views button { padding: 0 10px; }
+  .views { padding: 2px; }
+  .views button { height: 38px; padding: 0 10px; }
+  .views button, .filters .kinds button { flex: none; }
+  .help { height: 40px; }
+  .add .long { display: none; }
+  .mark:has(a.demo) #demo { display: none; }               /* the hosted demo: its link stays, the tour's first card says it is a demo */
+  .filters .kinds { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; scrollbar-width: none; }
+  .filters .kinds button { height: 36px; }
+  .filters .menus { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .filters .menus label { display: grid; gap: 4px; min-width: 0; }
+  .filters .menus select { width: 100%; max-width: none; min-width: 0; height: 40px; }
+  .card .file-under { flex: 1 1 100%; margin-left: 0; }
+  .card .file-under select { flex: 1; min-width: 0; height: 40px; }
   .legend { max-width: 70vw; }
   .legend .where { display: none; }
   .sheet :is(th, td):is(:nth-child(3), :nth-child(5)) { display: none; }      /* the list keeps what fits: memory, section, date */
@@ -479,6 +512,7 @@ body[data-tour="tools"] .search input, body[data-tour="tools"] .views.side { box
 }
 @media (max-width: 520px) {
   :root { --panel-w: 100vw; }
+  .panel:focus-visible { box-shadow: inset 0 2px 0 var(--copper); }      /* as wide as the screen: the line goes along the top */
   .panel { --pad-x: 20px; --pad-b: 24px; padding-top: 62px; background: rgb(20, 19, 17); border-left: 0; }
   .actions.pinned { flex-wrap: wrap; }
   .actions.pinned .spacer { display: none; }
@@ -514,12 +548,13 @@ body[data-tour="tools"] .search input, body[data-tour="tools"] .views.side { box
 .insights svg .tick.now { fill: var(--copper); }
 .insights svg .note { fill: var(--paper); font: italic 14px var(--read); }
 .insights svg .leader { stroke: var(--fog); stroke-width: 1; }
-.insights .matrix { display: grid; gap: 0 18px; align-items: center; }
+.insights .matrix { display: grid; gap: 0 18px; grid-template-columns: minmax(110px, 190px) repeat(var(--kinds), minmax(0, 1fr)) 44px; }
 .insights .matrix > * { padding: 11px 0; border-top: 1px solid var(--rule); min-height: 44px; }
-.insights .matrix .head { color: var(--fog); font-size: 13px; border-top: 0; min-height: 0; padding: 0 0 8px; }
-.insights .matrix .row-name { font: italic 15px var(--read); }
+.insights .matrix .head { overflow: hidden; text-overflow: ellipsis; color: var(--fog); font-size: 13px; border-top: 0; min-height: 0; padding: 0 0 8px; }
+.insights .matrix :is(.row-name, .sum) { display: flex; align-items: center; }
+.insights .matrix .row-name { overflow-wrap: anywhere; font: italic 15px var(--read); }
 .insights .matrix .cell { display: flex; flex-wrap: wrap; gap: 6px; align-content: center; }
-.insights .matrix .sum { text-align: right; font: 600 22px/1 var(--head); font-variant-numeric: lining-nums; }
+.insights .matrix .sum { justify-content: flex-end; font: 600 22px/1 var(--head); font-variant-numeric: lining-nums; }
 .insights .unit { width: 13px; height: 13px; padding: 0; border: 0; border-radius: 50%; cursor: pointer; transition: transform .12s; }
 .insights .unit:hover, .insights .unit:focus-visible { transform: scale(1.5); outline: 1px solid var(--paper); outline-offset: 2px; }
 .insights svg .dot { cursor: pointer; stroke: var(--deep); stroke-width: 1.5; outline: none; transition: opacity .15s; }
@@ -541,6 +576,10 @@ body[data-tour="tools"] .search input, body[data-tour="tools"] .views.side { box
 .insights li .track span { display: block; height: 100%; }
 @keyframes arc-in { to { stroke-dashoffset: 0; } }
 @keyframes band-in { from { transform: scaleX(0); } }
-@media (max-width: 760px) { .insights .opening { grid-template-columns: 1fr; } .insights .hero { grid-template-columns: 1fr 1fr; } .insights .pair { grid-template-columns: 1fr; } }
+@media (max-width: 760px) { .insights .opening { grid-template-columns: 1fr; } .insights .hero { grid-template-columns: 1fr 1fr; } .insights .pair { grid-template-columns: 1fr; }
+  .insights .matrix { gap: 0 8px; grid-template-columns: minmax(76px, 24%) repeat(var(--kinds), minmax(0, 1fr)) 24px; }
+  .insights .matrix .head { font-size: 11.5px; }
+  .insights .matrix .cell { gap: 5px; }
+  .insights .matrix .sum { font-size: 17px; } }
 @media (prefers-reduced-motion: reduce) { .insights .arcs .arc { animation: none; stroke-dashoffset: 0; } .insights .band span { animation: none; } }
 

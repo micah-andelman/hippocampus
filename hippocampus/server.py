@@ -115,13 +115,14 @@ TOOLS = [
 
 def open_app(popen=subprocess.Popen) -> str:
     """Start the app (or bring its window forward) as a process of its own, so it outlives this call."""
+    from .programs import safe_dir
     from .setup import PORT, app_command
     quiet = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
     if sys.platform == "win32":
         quiet["creationflags"] = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
     else:
         quiet["start_new_session"] = True
-    popen(app_command(), **quiet)
+    popen(app_command(), cwd=safe_dir(), **quiet)            # not the open project's folder
     return f"Hippocampus is opening in a window of its own (http://127.0.0.1:{PORT}/)."
 
 
@@ -203,7 +204,7 @@ class Tools:
             cloud.request_push(self.paths)               # remote mode only: the cloud apps see it in seconds
             return f"Saved {path.name} and its line in MEMORY.md."
         if name == "memory_review":
-            return review.format_review(review.review(self.paths))
+            return STORED + review.format_review(review.review(self.paths))
         if name == "open_app":
             try:
                 return open_app()

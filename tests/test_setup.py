@@ -30,7 +30,7 @@ class FakeClaude:
                 return types.SimpleNamespace(returncode=1, stdout='No MCP server named "hippocampus".', stderr="")
             return types.SimpleNamespace(returncode=0, stderr="", stdout=(
                 "hippocampus:\n  Scope: User config\n  Type: stdio\n  Command: python\n"
-                f"  Args: -X utf8 {self.connected} serve\n"))
+                f"  Args: -E -X utf8 {self.connected} serve\n"))
         if args[:2] == ["mcp", "add"]:
             self.connected = " ".join(args[args.index("--") + 1:])
         if args[:2] == ["mcp", "remove"]:
@@ -50,7 +50,7 @@ class SetupBase(Base):
             mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(self.home),
                                          "CODEX_HOME": str(Path(self.tmp.name) / "codex-home"),
                                          "HIPPOCAMPUS_DESKTOP_CONFIG": str(Path(self.tmp.name) / "desktop" / "claude_desktop_config.json")}),
-            mock.patch.object(setup.shutil, "which", lambda name: f"/fake/bin/{name}"),
+            mock.patch.object(setup.programs, "find", lambda name: f"/fake/bin/{name}"),
             mock.patch.object(setup, "_port_state", lambda port=0: "free"),
             mock.patch.object(setup, "_server_answers", lambda: True),
         ]
@@ -89,7 +89,7 @@ class SetupTests(SetupBase):
         self.assertIn("Already connected", self.text())
 
     def test_setup_without_claude_code_still_builds_the_index(self):
-        with mock.patch.object(setup.shutil, "which", lambda name: None), \
+        with mock.patch.object(setup.programs, "find", lambda name: None), \
                 mock.patch.object(setup, "make_launcher", lambda: None):
             self.assertEqual(setup.setup(self.paths, yes=True, out=self.lines.append), 0)
         self.assertIn("was not found", self.text())
@@ -132,7 +132,7 @@ class SetupTests(SetupBase):
         spaced.parent.mkdir()
         spaced.write_text("", encoding="utf-8")
         fake = FakeClaude(str(spaced))
-        self.assertEqual(setup.registered_parts(fake), ["python", "-X", "utf8", str(spaced), "serve"])
+        self.assertEqual(setup.registered_parts(fake), ["python", "-E", "-X", "utf8", str(spaced), "serve"])
 
     def test_launcher_never_replaces_a_file_that_is_not_ours(self):
         desk = Path(self.tmp.name) / "desk2"
@@ -293,7 +293,7 @@ class ChatGPTTests(SetupBase):
         setup.codex_config().parent.mkdir(parents=True)
         asker = setup.Asker(reader=lambda prompt: self.fail(f"asked: {prompt}"))
         asker.auto = False
-        with mock.patch.object(setup.shutil, "which", lambda name: None), \
+        with mock.patch.object(setup.programs, "find", lambda name: None), \
                 mock.patch.object(setup, "make_launcher", lambda: None), \
                 mock.patch.object(setup.Asker, "confirm", lambda self, q, default=True: False):
             setup.setup(self.paths, out=self.lines.append, asker=asker)
@@ -367,7 +367,7 @@ class DesktopTests(SetupBase):
         asker = setup.Asker(reader=lambda prompt: asked.append(prompt) or ("2" if "1)" in prompt else "n"))
         asker.auto = False
         with mock.patch.object(setup, "make_launcher", lambda: None), \
-                mock.patch.object(setup.shutil, "which", lambda name: None if name == "codex" else f"/fake/bin/{name}"):
+                mock.patch.object(setup.programs, "find", lambda name: None if name == "codex" else f"/fake/bin/{name}"):
             setup.setup(self.paths, out=self.lines.append, asker=asker, runner=FakeClaude())
         menu = [p for p in asked if "1)" in p]
         self.assertEqual(len(menu), 1)
@@ -382,7 +382,7 @@ class DesktopTests(SetupBase):
         self.config()
         home = Path(self.tmp.name) / "plain" / "memory"
         no_claude = lambda name: None if name in ("claude", "codex") else f"/fake/bin/{name}"
-        with mock.patch.object(setup.shutil, "which", no_claude), \
+        with mock.patch.object(setup.programs, "find", no_claude), \
                 mock.patch.object(setup, "standalone_memory_dir", lambda: home), \
                 mock.patch.dict(os.environ, {"HIPPOCAMPUS_DATA_DIR": str(self.paths.data_dir)}):
             os.environ.pop("HIPPOCAMPUS_MEMORY_DIR", None)

@@ -24,113 +24,25 @@ at all. Hippocampus is an app and a set of tools for Claude that fix that.
 **[Try it in your browser](https://hippocampus.meandelman.com/)** on made-up demo data (a fictional grad student, read-only), before installing anything.
 
 - Shows every memory three ways: a brain, a timeline and a plain list, with an Insights page that adds them up. Edit any memory, or write a new one, right in the app.
-- Gives Claude a search over your memories and every past session, so "we decided this three weeks ago" is findable.
-- Lets Claude save what it learns straight into the folder, with MEMORY.md kept in step. Type `/hippoignore` and a chat is left out entirely.
+- Gives Claude a search over your memories and the past sessions Claude Code still keeps (30 days by default), so "we decided this three weeks ago" is findable.
+- Lets Claude save what it learns straight into the folder, with MEMORY.md kept in step. Type `/hippoignore` and a chat is left out of the search index, and Claude is asked to save nothing from it.
 - Reports memories that look out of date, overlap, or are never loaded.
-- Needs Python and nothing else: no other packages to install, no account, no network. The one library the app draws with, three.js, ships inside it.
+- Needs Python and nothing else: no other packages to install and no account, and nothing is sent by default. The one library the app draws with, three.js, ships inside it.
+
+![The brain view](docs/brain.jpg)
+
+## What it reads, writes and sends
+
+| | What | When |
+|---|---|---|
+| **Reads** | Claude Code's memory folder, the chat transcripts it keeps on your computer and your list of skills | To show and search them |
+| **Writes** | Memories and `MEMORY.md`, in that same folder | When Claude saves something, or you add, edit, approve or delete in the app |
+| **Writes** | A search index, settings and old versions, in `~/.hippocampus` | As you use it |
+| **Writes** | Its tools and commands in the settings of the Claude and ChatGPT apps you connect, and a launcher | When you run `hippocampus setup` |
+| **Sends** | Nothing by itself. What Claude finds with the search tools becomes part of that chat, like anything else you show it | When Claude searches |
+| **Sends, if you choose** | Prompts and notes to your own Claude (`nightly`, `consolidate`, `patterns scan`), or your notes to your own Cloudflare account (remote mode) | Only when you run or set up that option |
 
 ## Quick start
-
-**The easy way: let Claude install it.** Open Claude Code (or the Code tab of the Claude desktop app) and paste this:
-
-```
-Install Hippocampus on this computer for me, start to finish, or bring it up
-to date if it is already here. It is the hippocampus-memory package on PyPI
-(source: github.com/micah-andelman/hippocampus). Run every command yourself
-and never ask me to type in a terminal. Ask me only where this says to.
-
-LOOK FIRST. Before changing anything, find out and tell me in a few lines:
-- which system this is (macOS, Windows or Linux);
-- whether Hippocampus is already installed, how, and which version: try
-  "hippocampus --version" and "python3 -m hippocampus --version" (on Windows
-  "python -m hippocampus --version"), and look in "uv tool list" and
-  "pipx list". Compare with the newest version on PyPI;
-- whether its app is running now (does http://127.0.0.1:8377/api/ping answer);
-- which Python there is ("python3 --version", "python --version", on Windows
-  "py -3 --version"). It must be 3.10 or newer; the python3 that comes with
-  macOS is often 3.9, which is too old;
-- which of uv, pipx, Homebrew and winget are here (uv may be at ~/.local/bin/uv);
-- which Claude apps I have: the "claude" command, and the Claude desktop app.
-
-INSTALL OR UPGRADE. One copy only.
-- Already installed: upgrade it the way it was installed ("uv tool upgrade
-  hippocampus-memory", "pipx upgrade hippocampus-memory", or "python3 -m pip
-  install --user --upgrade hippocampus-memory"). Never add a second copy
-  another way. If its app was running, close it first (see IF SOMETHING GOES
-  WRONG).
-- Not installed, and uv is here or there is no Python 3.10 or newer: use uv,
-  which needs no password and brings its own Python. If uv is missing, ask me
-  once, "Hippocampus needs Python. OK to install it with uv?". When I say
-  yes: "brew install uv" if I have Homebrew, else
-  "curl -LsSf https://astral.sh/uv/install.sh | sh" on macOS or Linux, or
-  "winget install --id=astral-sh.uv -e" on Windows. A new uv is at
-  ~/.local/bin/uv until a new terminal opens, so call it by that path. Then
-  "uv tool install hippocampus-memory".
-- Not installed, Python 3.10 or newer, no uv: "pipx install
-  hippocampus-memory" if pipx is here, else "python3 -m pip install --user
-  hippocampus-memory".
-
-CHECK WHAT RUNS. Find the command that runs the new copy and call it HIPPO:
-"hippocampus", or its full path (in the folder "uv tool dir --bin" prints, or
-~/.local/bin), or "python3 -m hippocampus". "HIPPO --version" must print the
-newest version on PyPI.
-
-SET UP. Run "HIPPO setup --yes", then "HIPPO doctor". Read what both print.
-Fix what doctor reports and run it again; after two tries, stop and tell me
-what is left.
-
-OPEN IT. On a Mac, "open ~/Applications/Hippocampus.app". Otherwise start
-"HIPPO ui --auto-exit" in the background. With no screen to open it on, give
-me the address instead.
-
-IF SOMETHING GOES WRONG
-- "command not found" after installing: use the full path, or
-  "python3 -m hippocampus".
-- The version printed is old: an earlier copy is in front. Tell me where both
-  are, use the new one by its full path, and offer to remove the old one.
-- pip says "externally-managed-environment": use the uv way instead.
-- Windows says an Application Control policy blocked a file: install with
-  "python -m pip install --user hippocampus-memory" and use
-  "python -m hippocampus" as HIPPO.
-- I say no to uv, or the download is refused: tell me to install Python from
-  python.org, wait until I say it is done, then carry on.
-- No internet, or PyPI cannot be reached: stop and say so.
-- The app was running before an upgrade: it is still the old version. Close
-  its window, wait until http://127.0.0.1:8377/api/ping stops answering (up
-  to three minutes) or stop that process, then open it again.
-- Setup says the "claude" command was not found, yet you are Claude Code:
-  find your own claude program and run the "claude mcp add" line doctor
-  prints, with its full path.
-- Doctor says a tool is connected to a different copy: run "HIPPO setup
-  --yes" again with the new HIPPO.
-- Doctor says another server is already named hippocampus: leave it alone and
-  tell me.
-- Anything else: show me the exact error and what you tried. Do not guess.
-
-FINISH with a short summary, in this order:
-1. what you installed or upgraded, and the version;
-2. where the app is now (setup prints it) and that /openhippo opens it from
-   Claude Code;
-3. if setup said my memory is empty, the request it printed for me to paste
-   into a Claude chat, word for word, in a box I can copy;
-4. last, if setup connected the Claude desktop app: that I should now quit it
-   completely (Cmd+Q on a Mac; from the tray too on Windows) and reopen it.
-   Say this last, because quitting may end this session.
-```
-
-That one paste is the whole install. Claude finds Python (and offers to install
-it if you have none), installs the package, connects the tools to Claude Code
-and the Claude desktop app, indexes your past sessions and opens the app. It
-asks before each command it runs; say yes. Afterwards Hippocampus is on your
-desktop (on a Mac, in Applications with a link on the desktop), `/openhippo`
-opens it from Claude Code, and in the Claude desktop app you can just ask
-Claude to open Hippocampus.
-
-**Mostly use Claude's chat app, not Claude Code?** What the chat app remembers
-about you is kept by Claude, not in a folder on your computer, so Hippocampus
-starts empty. Setup ends with a short request to paste into a chat; Claude then
-saves what it knows about you into Hippocampus, one memory per topic. The empty
-app shows the same request with a Copy button.
 
 **By hand.** You need Python 3.10 or newer. Claude Code is needed for the search tools, not for the app.
 
@@ -142,11 +54,117 @@ hippocampus setup
 No pipx yet? `python -m pip install --user pipx`, then `python -m pipx ensurepath`
 and open a new terminal. Plain `pip install hippocampus-memory` works too.
 
+**The easy way: let Claude install it.** Open Claude Code (or the Code tab of the Claude desktop app) and paste this:
+
+<details>
+<summary><b>Show the text to paste</b></summary>
+
+```
+Install Hippocampus on this computer for me, or bring it up to date if it is
+already here. It is the hippocampus-memory package on PyPI (source:
+github.com/micah-andelman/hippocampus). Run the commands yourself; never ask
+me to type in a terminal.
+
+RULES
+- Start every command with "cd ~; ", so it runs in my home folder. The project
+  that is open may hold files that would run in place of the real programs,
+  and your shell may go back to it between commands.
+- No sudo, no administrator window, no changes to permission or security
+  settings, and do not delete my files. If a step needs one of these, stop and
+  tell me.
+- Keep one copy. Never add a second one another way.
+
+1. LOOK. Change nothing yet. Find out:
+- which system this is (macOS, Windows or Linux);
+- whether Hippocampus is already here, how it was installed and which version:
+  "uv tool list", "pipx list" and "python3 -m pip show hippocampus-memory" (on
+  Windows, write "python" for "python3" here and below). The newest version is
+  at https://pypi.org/pypi/hippocampus-memory/json;
+- whether its app is running: does http://127.0.0.1:8377/api/ping answer?
+- which of uv (it may be at ~/.local/bin/uv), pipx, Homebrew and winget I have;
+- the Python version. It must be 3.10 or newer; the one that comes with macOS
+  is often too old.
+
+2. ASK ME ONCE. In a few lines, say what you found, the exact install command
+you will run, and that setup will then add: its search tools to Claude Code
+and the Claude desktop app (whichever I have), the /openhippo and /hippoignore
+commands, a search index of my past sessions in ~/.hippocampus, and an app
+icon. Wait for my yes.
+
+3. INSTALL. Use the first line that fits:
+- Already here: if the app is running, ask me to close its window and wait
+  until the address above stops answering (up to three minutes). Then upgrade
+  it the way it was installed: "uv tool upgrade hippocampus-memory", "pipx
+  upgrade hippocampus-memory", or "python3 -m pip install --user --upgrade
+  hippocampus-memory".
+- uv is here: "uv tool install hippocampus-memory".
+- Python is new enough: "pipx install hippocampus-memory", or without pipx
+  "python3 -m pip install --user hippocampus-memory".
+- Otherwise install uv, which needs no password and brings its own Python, then
+  use the uv line: "brew install uv" if I have Homebrew, else "winget install
+  --id=astral-sh.uv -e" on Windows, or "curl -LsSf
+  https://astral.sh/uv/install.sh | sh" on macOS and Linux.
+
+4. CHECK. Find the full path of the new "hippocampus" program: in the folder
+"uv tool dir --bin" prints, in ~/.local/bin, or, after pip, in the list from
+"python3 -m pip show -f hippocampus-memory". Below, HIPPO means that full path.
+"HIPPO --version" must print the newest version.
+
+5. SET UP. Run "HIPPO setup --yes", then "HIPPO doctor". Fix what doctor
+reports the way it says and run it again. After two tries, stop and tell me
+what is left.
+
+6. OPEN IT. On a Mac, "open ~/Applications/Hippocampus.app". Otherwise start
+"HIPPO ui --auto-exit" in the background. With no screen, start "HIPPO ui
+--no-open" in the background and give me the address it prints.
+
+IF SOMETHING GOES WRONG
+- The version is old: another copy is in front. Tell me where both are.
+- pip says "externally-managed-environment": use uv.
+- Windows says an Application Control policy blocked a file: install with pip
+  if you have not, then let HIPPO mean: python -E -X utf8 "<launch.py>", with
+  the full path of hippocampus\launch.py from "python -m pip show -f
+  hippocampus-memory".
+- Setup cannot find the "claude" command, yet you are Claude Code: run the
+  "claude mcp add" line doctor prints, with your own program's full path.
+- Doctor says another program is already named hippocampus: leave it alone and
+  tell me.
+- Anything else, or no internet: show me the exact error. Do not guess and do
+  not work around it.
+
+FINISH with a short summary:
+1. what you installed or upgraded, and the version;
+2. where the app is, and that /openhippo opens it from Claude Code;
+3. if setup said my memory is empty, the request it printed for me to paste
+   into a Claude chat, word for word, in a box I can copy;
+4. last, because it may end this session: that I should close every Claude Code
+   session and start a new one, and quit the Claude desktop app completely
+   (Cmd+Q on a Mac, from the tray on Windows) and open it again. Until then the
+   old version keeps running.
+```
+
+</details>
+
+That one paste is the whole install. Claude finds Python (and offers to install
+it if you have none), tells you what it will change and waits for your yes. Then
+it installs the package, connects the tools to Claude Code
+and the Claude desktop app, indexes your past sessions and opens the app. Claude
+Code may also ask before single commands. Afterwards Hippocampus is on your
+desktop (on a Mac, in Applications with a link on the desktop), `/openhippo`
+opens it from Claude Code, and in the Claude desktop app you can just ask
+Claude to open Hippocampus.
+
+**Mostly use Claude's chat app, not Claude Code?** What the chat app remembers
+about you is kept by Claude, not in a folder on your computer, so Hippocampus
+starts empty. Setup ends with a short request to paste into a chat; Claude then
+saves what it knows about you into Hippocampus, one memory per topic. The empty
+app shows the same request with a Copy button.
+
 Setup takes about a minute. It finds your memory folder, connects the tools to
 Claude Code, indexes your past sessions and offers a desktop launcher, and it
 says what each step will change before it does it. The tools also work in the
-Claude desktop app and in ChatGPT's desktop app and Codex: setup connects
-whichever of these you have, and asks only when there is more than one
+Claude desktop app and in ChatGPT's desktop app and Codex. When you have more
+than one of these, setup asks which to connect, and suggests only the Claude ones
 (`hippocampus setup --for claude,desktop,chatgpt` picks directly). New to the terminal?
 [`docs/install.md`](docs/install.md) walks through every step.
 
@@ -187,7 +205,7 @@ Talk to Claude as usual. It now has these, and decides when to use them:
 | "what did we decide about the housing?" | Claude searches your memories and past sessions |
 | "remember that I…" | Claude saves it as a memory straight away |
 | "capture this session" | Claude looks back over the session and saves what is worth keeping |
-| `/hippoignore` | this chat is left out of the search index, and Claude saves nothing from it to memory |
+| `/hippoignore` | this chat is left out of the search index, and Claude is asked to save nothing from it to memory |
 | "check my memory health" | Claude reads the health report and offers fixes |
 
 The terminal is for setup and looking after it:
@@ -213,8 +231,6 @@ more readily.
 
 The first time you open the app, a short tour walks you through each view.
 The **Tour** button at the top right brings it back.
-
-![The brain view](docs/brain.jpg)
 
 **Brain.** Each section of your `MEMORY.md` gets a lobe. The coloured discs are
 your memories; the cloud of points around them is a real brain surface, there
@@ -274,28 +290,29 @@ you checked it today. The settings live at the bottom: the approval step,
 importing your claude.ai conversations, and (in remote mode) the cloud copy's
 state and whether session summaries are shared with it.
 
+![The health report](docs/health.jpg)
+
 **Earlier versions.** Every edit or replacement keeps the old version. Open a
 memory and press **History** to see what changed and put one back.
-
-![The health report](docs/health.jpg)
 
 Keys: `1` to `5` switch between Brain, Timeline, List, Insights and Sessions, `/` jumps to search, `Esc` closes the panel.
 Press Enter in the search box to search past sessions too.
 
 ## Your data
 
-Everything stays on your computer. The program is the same for everyone;
+Everything stays on your computer unless you use one of the options below. The program is the same for everyone;
 `~/.hippocampus` is yours: the search index, your list of what to leave out
 of it, and two holding folders for rejected and replaced memories. The index
 can be deleted freely, because it is rebuilt from files Claude Code already
 keeps; the list and the holding folders are only there.
 
-- Nothing is sent anywhere. The only network traffic is the page talking to the app on your own machine.
-- **Optional, off unless you run it: `hippocampus nightly`.** The nightly read does four things with your own `claude` command, run headless with no tools and without saving a session, so the text goes where your Claude Code chats already go and counts toward your plan's usage. It sorts finished sessions into repeat requests (from the prompts you typed, up to 8 per session); writes a one or two sentence summary of each session from the last 14 days (from your prompts and the opening of Claude's last reply); notes memories for things you said that a later session would need, which must quote your own words and are saved like any other memory (into the Inbox if you turned it on); and checks pairs of notes on the same subject for ones that disagree. Results stay in `~/.hippocampus`. Schedule it yourself if you want it nightly; Hippocampus never runs it on its own. `hippocampus patterns scan` still runs the first part alone.
-- **Your claude.ai conversations, if you import them.** claude.ai (which Claude Duet shares) can export your data: Settings, Privacy, Export data. `hippocampus import <the zip>` (or the box in Health) reads only the conversations from it and indexes them on this computer, so search finds what was said there too. Nothing is uploaded. Import a newer export any time to add what is new.
-- **Optional, off unless you set it up: remote mode for Claude Duet and claude.ai.** Those two run in the cloud, so they can't reach the app on your computer. If you want them to share your memories, [remote mode](remote/README.md) copies your memory notes (never session transcripts) to a server on your own Cloudflare account. A note that looks as if it holds a password, key or token is held back and listed in Health. Session summaries go up only if you turn that on. Skip it and nothing above changes.
-- The index holds the text of your past sessions, like the transcripts Claude Code already stores. Type `/hippoignore` in a chat to keep that chat out, or use `hippocampus exclude` to keep a whole project out.
-- Hippocampus deletes a memory file only when you ask it to: open the memory, press Delete, check what will go, then confirm. That removes the file, its line in `MEMORY.md` and its old copies in holding, for good. Rejected and replaced ones are otherwise moved, not removed. Claude's tools cannot delete.
+- What Claude finds with the search tools becomes part of that chat and goes to the model, like anything else you show it. By itself Hippocampus sends nothing: the only network traffic is the page talking to the app on your own machine.
+- **Optional, off unless you run it: `hippocampus nightly`.** The nightly read does four things with your own `claude` command, run headless with no tools and without saving a session, so the text goes where your Claude Code chats already go and counts toward your plan's usage. It sorts finished sessions into repeat requests (from the start of the prompts you typed, up to 8 per session, in every session it has not sorted yet, however old); writes a one or two sentence summary of each session from the last 14 days (from your prompts and the opening of Claude's last reply); notes memories for things you said that a later session would need, each with a quote whose first 50 characters are checked against what you typed, and saved like any other memory (in the folder of the project the session ran in, or into the Inbox if you turned it on); and checks pairs of notes on the same subject for ones that disagree. Results stay in `~/.hippocampus`. Schedule it yourself if you want it nightly; Hippocampus never runs it on its own. `hippocampus patterns scan` still runs the first part alone.
+- **Optional: `hippocampus consolidate`.** It sends the full text of notes that look like one topic to your own `claude` command, in the same way, and merges the ones Claude says belong together. The replaced notes go to holding. `nightly` runs it too, unless the inbox is on.
+- **Your claude.ai conversations, if you import them.** claude.ai (which Claude Duet shares) can export your data: Settings, Privacy, Export data. `hippocampus import <the zip>` (or the box in Health) reads only the conversations from it and indexes them on this computer, so search finds what was said there too. The import uploads nothing, and the nightly read skips these chats. Import a newer export any time to add what is new.
+- **Optional, off unless you set it up: remote mode for Claude Duet and claude.ai.** Those two run in the cloud, so they can't reach the app on your computer. If you want them to share your memories, [remote mode](remote/README.md) copies the notes of one memory folder, its `MEMORY.md` and its health report (never session transcripts) to a server on your own Cloudflare account. A note that matches a short list of patterns for passwords, keys and tokens is held back and listed in Health. The list misses many kinds of secret and does not cover `MEMORY.md`, session summaries or the health report, so keep secrets out of your notes. Session summaries go up only if you turn that on. Skip it and nothing above changes.
+- The index holds the text of the past sessions Claude Code still keeps. Claude Code deletes transcripts after 30 days by default (its `cleanupPeriodDays` setting), and at the next refresh their text leaves the index too. A summary the nightly read wrote stays. Type `/hippoignore` in a chat to keep that chat out, or use `hippocampus exclude` to keep a whole project out.
+- Hippocampus deletes a memory file only when you ask it to: open the memory, press Delete, check what will go, then confirm. That removes the file, its line in `MEMORY.md` and its old copies in holding, for good (in remote mode, from the cloud copy at the next upload). Rejected and replaced ones are otherwise moved, not removed. Claude's tools cannot delete.
 
 [`SECURITY.md`](SECURITY.md) covers what is stored, who can read it, and how
 text from old sessions is kept from acting as instructions.

@@ -7,6 +7,7 @@ server would answer for the made-up person in `hippocampus/demo.py`. A small scr
 page's requests from that file, so nothing runs behind it. Edits stay in the visitor's tab and a reload undoes them. Only the demo data goes in:
 this never reads a real memory folder.
 """
+import html
 import json
 import shutil
 import sys
@@ -20,10 +21,24 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from hippocampus import demo  # noqa: E402
-from hippocampus.web import make_server  # noqa: E402
+from hippocampus.web import cookie_name, make_server  # noqa: E402
 
 APP = ROOT / "hippocampus"
-FILES = ["app.js", "brain3d.js", "brain.bin", "style.css"]
+FILES = ["brain3d.js", "brain.bin", "style.css"]
+
+REPO = "https://github.com/micah-andelman/hippocampus"
+SITE = "https://hippocampus.meandelman.com"
+TITLE = "Hippocampus: see what Claude Code remembers about you"
+ABOUT = ("See, search and review what Claude Code remembers about you. Runs on your own computer. "
+         "Try it on a made-up person's memories.")
+WELCOME = ("Sam is a made-up grad student. Claude Code keeps notes like these about you. "
+           "This app lets you read, fix and search them.")
+TAGS = "".join(f'<meta {kind}="{name}" content="{html.escape(value)}">\n' for kind, name, value in (
+    ("name", "robots", "noindex"), ("name", "description", ABOUT), ("property", "og:title", TITLE),
+    ("property", "og:description", ABOUT), ("property", "og:url", SITE + "/"),
+    ("property", "og:image", SITE + "/social.jpg"), ("name", "twitter:card", "summary_large_image")))
+LABEL = '<span class="demo" id="demo" hidden>demo data</span>'
+LINK = f'<a class="demo" href="{REPO}" target="_blank" rel="noopener" title="Get Hippocampus on GitHub">Get it</a>'
 
 HEADERS = """/*
   X-Content-Type-Options: nosniff
@@ -116,7 +131,7 @@ SHIM = r"""/* Hosted demo: there is no Hippocampus server behind this page, so i
         state.history[m.name] = [now, ...kept.filter((v) => v !== old)];
         return json({ ok: true, file: m.file, demo: true });
       }
-      return json({ error: 'This is a read-only demo. Install Hippocampus to approve and reject memories.' }, 403);
+      return json({ error: 'This is a read-only demo. Install Hippocampus to change memories.' }, 400);
     }
     if (url.pathname === '/api/state') return json(state);
     if (url.pathname === '/api/skills') return json(state.skills);
@@ -135,21 +150,51 @@ SHIM = r"""/* Hosted demo: there is no Hippocampus server behind this page, so i
 """
 
 
+def _put(text: str, file: str, changes: list[tuple[str, str]]) -> str:
+    """Make each change where its text is found. It must be there exactly once, or the demo would silently miss it."""
+    for old, new in changes:
+        if text.count(old) != 1:
+            raise SystemExit(f"{file} has changed shape: the demo's additions did not go in (looked for {old!r})")
+        text = text.replace(old, new)
+    return text
+
+
+def demo_page(page: str) -> str:
+    """page.html with the demo's script, the tags a shared link is previewed from, and a way to get the app."""
+    return _put(page, "page.html", [
+        ("</head>", TAGS + "</head>"),
+        ('<script src="/app.js"></script>', '<script src="/demo-shim.js"></script>\n<script src="/app.js"></script>'),
+        (LABEL, LABEL + LINK)])
+
+
+def demo_app(app: str) -> str:
+    """app.js with two additions to the welcome tour: who Sam is on the first card, the link on the last."""
+    text = "    el('p', { textContent: stop ? stop.text :"
+    row = "    el('div', { className: 'row' },\n      stop ? el('span', { className: 'step'"
+    link = f"el('a', {{ className: 'web', href: {json.dumps(REPO)}, target: '_blank', rel: 'noopener', textContent: 'Get Hippocampus' }})"
+    return _put(app, "app.js", [
+        (text, f"    ...(stop ? [] : [el('p', {{ textContent: {json.dumps(WELCOME)} }})]),\n{text}"),
+        (row, f"    ...(step === TOUR.length ? [el('p', {{ className: 'prose' }}, {link})] : []),\n{row}")])
+
+
 def build(out: Path) -> Path:
     out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="hippocampus-demo-", ignore_cleanup_errors=True) as tmp:
         paths = demo.build(Path(tmp))
         server = make_server(paths, 0, demo=True)
         threading.Thread(target=server.serve_forever, daemon=True).start()
+
+        def ask(path: str) -> dict:                        # with the cookie that the app's own window would have
+            request = urllib.request.Request(f"http://127.0.0.1:{server.server_address[1]}{path}",
+                                             headers={"Cookie": f"{cookie_name(server.server_address[1])}={server.keys.session}"})
+            with urllib.request.urlopen(request) as res:
+                return json.loads(res.read())
         try:
-            with urllib.request.urlopen(f"http://127.0.0.1:{server.server_address[1]}/api/state") as res:
-                state = json.loads(res.read())
-            with urllib.request.urlopen(f"http://127.0.0.1:{server.server_address[1]}/api/skills") as res:
-                state["skills"] = json.loads(res.read())
+            state = ask("/api/state")
+            state["skills"] = ask("/api/skills")
             state["history"] = {}                          # earlier versions, for the memories that have any
             for memory in state["memories"]:
-                with urllib.request.urlopen(f"http://127.0.0.1:{server.server_address[1]}/api/history?name={memory['name']}") as res:
-                    versions = json.loads(res.read())["versions"]
+                versions = ask(f"/api/history?name={memory['name']}")["versions"]
                 if versions:
                     state["history"][memory["name"]] = versions
         finally:
@@ -163,11 +208,10 @@ def build(out: Path) -> Path:
     (out / "state.json").write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8", newline="\n")
 
     page = (APP / "page.html").read_text(encoding="utf-8")
-    page = page.replace("</head>", '<meta name="robots" content="noindex">\n</head>')
-    page = page.replace('<script src="/app.js"></script>', '<script src="/demo-shim.js"></script>\n<script src="/app.js"></script>')
-    if "demo-shim.js" not in page or "noindex" not in page:
-        raise SystemExit("page.html has changed shape: the demo's two additions did not go in")
-    (out / "index.html").write_text(page, encoding="utf-8", newline="\n")
+    (out / "index.html").write_text(demo_page(page), encoding="utf-8", newline="\n")
+    app = (APP / "app.js").read_text(encoding="utf-8")
+    (out / "app.js").write_text(demo_app(app), encoding="utf-8", newline="\n")
+    shutil.copyfile(ROOT / "docs" / "brand" / "social.jpg", out / "social.jpg")      # the picture in a shared link
     (out / "demo-shim.js").write_text(SHIM, encoding="utf-8", newline="\n")
     (out / "_headers").write_text(HEADERS, encoding="utf-8", newline="\n")
     for name in FILES:

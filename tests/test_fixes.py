@@ -90,7 +90,8 @@ class PageSendsFileNamesTest(Base):
         try:
             req = urllib.request.Request(f"http://127.0.0.1:{server.server_address[1]}/api/delete-check",
                                          data=json.dumps({"name": "zeta.md"}).encode(), method="POST",
-                                         headers={"Content-Type": "application/json", "X-Hippocampus": "1"})
+                                         headers={"Content-Type": "application/json", "X-Hippocampus": "1",
+                                                  "Cookie": f"hippocampus-{server.server_address[1]}={server.keys.session}"})
             with urllib.request.urlopen(req) as res:
                 self.assertEqual(json.loads(res.read())["file"], "zeta.md")
         finally:
@@ -210,7 +211,8 @@ def serve(paths):
     def post(path, body):
         req = urllib.request.Request(f"http://127.0.0.1:{server.server_address[1]}{path}",
                                      data=json.dumps(body).encode(), method="POST",
-                                     headers={"Content-Type": "application/json", "X-Hippocampus": "1"})
+                                     headers={"Content-Type": "application/json", "X-Hippocampus": "1",
+                                              "Cookie": f"hippocampus-{server.server_address[1]}={server.keys.session}"})
         try:
             with urllib.request.urlopen(req) as res:
                 return res.status, json.loads(res.read())
@@ -410,7 +412,8 @@ class HealthCountsOnlyDecisionsTest(Base):
         self.write("kiln-class-times", "evening pottery class schedule")
 
     def test_a_shared_subject_is_one_optional_row_not_a_pair_each(self):
-        from hippocampus import review
+        from hippocampus import digest, review
+        digest.save(self.paths, {**digest.load(self.paths), "last_run": 1.0})
         report = review.review(self.paths)
         self.assertFalse([o for o in report["possible_overlaps"] if o["a"].startswith("kiln")])
         kiln = [g for g in report["subjects"] if g["subject"] == "kiln"]

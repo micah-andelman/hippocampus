@@ -365,6 +365,7 @@ class WebTests(Base):
         super().setUp()
         self.server = make_server(self.paths, 0)
         self.base = f"http://127.0.0.1:{self.server.server_address[1]}"
+        self.cookie = {"Cookie": f"hippocampus-{self.server.server_address[1]}={self.server.keys.session}"}       # as the app's own window sends it
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 
     def tearDown(self):
@@ -372,9 +373,12 @@ class WebTests(Base):
         self.server.server_close()
         super().tearDown()
 
+    def get(self, path):
+        return urllib.request.urlopen(urllib.request.Request(self.base + path, headers=self.cookie))
+
     def post(self, path, body, headers):
         req = urllib.request.Request(self.base + path, data=json.dumps(body).encode(), method="POST",
-                                     headers={"Content-Type": "application/json", **headers})
+                                     headers={"Content-Type": "application/json", **self.cookie, **headers})
         try:
             with urllib.request.urlopen(req) as res:
                 return res.status, json.loads(res.read())
@@ -396,12 +400,12 @@ class WebTests(Base):
         self.assertFalse((self.paths.memory_dir / "comms-style.md").exists())
         status, _ = self.post("/api/delete", {"token": plan["token"]}, hdr)
         self.assertEqual(status, 400)                                   # a token works once
-        with urllib.request.urlopen(self.base + "/api/search?q=blunt") as res:
+        with self.get("/api/search?q=blunt") as res:
             self.assertEqual(json.loads(res.read())["memories"], [])    # gone from search too
 
     def test_state_and_approve_flow(self):
         store.propose(self.paths, "likes-tea", "drinks tea", "user", "He drinks tea.")
-        with urllib.request.urlopen(self.base + "/api/state") as res:
+        with self.get("/api/state") as res:
             state = json.loads(res.read())
         self.assertEqual([i["name"] for i in state["inbox"]], ["likes-tea"])
         self.assertEqual(state["sections"], ["Who Sam is", "Projects"])
@@ -412,28 +416,28 @@ class WebTests(Base):
         self.assertTrue((self.paths.memory_dir / "likes-tea.md").exists())
 
     def test_page_and_search(self):
-        with urllib.request.urlopen(self.base + "/") as res:
+        with self.get("/") as res:
             self.assertIn(b"<title>Hippocampus</title>", res.read())
-        with urllib.request.urlopen(self.base + "/api/search?q=copper") as res:
+        with self.get("/api/search?q=copper") as res:
             sessions = json.loads(res.read())["sessions"]
         self.assertTrue(sessions)
         self.assertIn("\x02copper\x03", sessions[0]["snippet"])    # the page's own marks, not the terminal's brackets
 
     def test_bundled_scripts(self):
         """Every script the page asks for comes from the app itself, and nothing else in the folder is served."""
-        with urllib.request.urlopen(self.base + "/") as res:
+        with self.get("/") as res:
             page = res.read().decode("utf-8")
         self.assertNotIn("https://", page)                       # no CDN: the page loads nothing from the internet
         wanted = ["/app.js", "/brain3d.js", "/brain.bin", "/style.css", "/favicon.ico", "/vendor/three.module.js", "/vendor/three.core.js",
                   "/vendor/addons/postprocessing/EffectComposer.js", "/vendor/addons/postprocessing/UnrealBloomPass.js",
                   "/vendor/addons/shaders/CopyShader.js"]
         for path in wanted:
-            with urllib.request.urlopen(self.base + path) as res:
+            with self.get(path) as res:
                 self.assertEqual(res.status, 200, path)
                 self.assertTrue(res.read(), path)
         for path in ["/vendor/LICENSE-three.txt", "/vendor/../web.py", "/web.py", "/vendor/", "/vendor/nothing.js"]:
             with self.assertRaises(urllib.error.HTTPError, msg=path) as caught:
-                urllib.request.urlopen(self.base + path)
+                self.get(path)
             self.assertEqual(caught.exception.code, 404, path)
 
 

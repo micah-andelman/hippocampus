@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hippocampus-memory"
-version = "0.3.7"
+version = "0.3.8"
 description = "See, search and review what Claude Code remembers about you."
 readme = "docs/pypi.md"
 license = { text = "MIT" }
@@ -31,6 +31,7 @@ Changelog = "https://github.com/micah-andelman/hippocampus/blob/main/CHANGELOG.m
 
 [project.scripts]
 hippocampus = "hippocampus.__main__:main"
+hippocampus-memory = "hippocampus.__main__:main"
 
 [tool.setuptools]
 packages = ["hippocampus"]

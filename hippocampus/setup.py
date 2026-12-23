@@ -14,14 +14,15 @@ import time
 import urllib.request
 from pathlib import Path
 
-from . import __version__, index, review, store
-from .config import (Paths, claude_dir, discover_memory_dirs, own_memory_dir, set_own_memory_dir,
+from . import __version__, index, programs, review, store
+from .config import (Paths, claude_dir, discover_memory_dirs, own_memory_dir, private_dir, set_own_memory_dir,
                      setting_memory_dir, standalone_memory_dir)
 from .store import is_plain_file
 
 PORT = 8377
 RULE = "Before saying you don't know something about me or my earlier work, search with memory_search."
 REPO = Path(__file__).resolve().parent.parent
+OLD_FORM = "started the way versions before 0.3.8 did, which can run code from the project that is open"
 
 
 # ---------- how this copy is started ----------
@@ -29,10 +30,11 @@ REPO = Path(__file__).resolve().parent.parent
 def server_command() -> list[str]:
     """The command Claude Code should run to start the tools, for however Hippocampus was installed."""
     if (REPO / "run.py").is_file() and (REPO / "pyproject.toml").is_file():     # running from a clone
-        return [sys.executable, "-X", "utf8", str(REPO / "run.py"), "serve"]
+        return [sys.executable, "-E", "-X", "utf8", str(REPO / "run.py"), "serve"]
     # Python itself, not the `hippocampus` launcher that pip writes: it works when the scripts folder is
     # not on PATH, and Windows application control can block that launcher while allowing Python.
-    return [sys.executable, "-X", "utf8", "-m", "hippocampus", "serve"]
+    # -E: ignore PYTHONPATH, which could name the open project's folder.
+    return [sys.executable, "-E", "-X", "utf8", str(Path(__file__).resolve().with_name("launch.py")), "serve"]
 
 
 def app_command() -> list[str]:
@@ -51,11 +53,12 @@ def windowless(command: list[str]) -> list[str]:
 
 def claude(*args: str, runner=subprocess.run) -> tuple[int, str]:
     """Run the `claude` command. Returns (exit code, output); (127, '') when it is not installed."""
-    exe = shutil.which("claude")
+    exe = programs.find("claude")
     if not exe:
         return 127, ""
     try:
-        done = runner([exe, *args], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
+        done = runner([exe, *args], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
+                      cwd=programs.safe_dir())
         return done.returncode, (done.stdout or "") + (done.stderr or "")
     except (OSError, subprocess.SubprocessError) as exc:
         return 1, str(exc)
@@ -101,19 +104,40 @@ def registered_parts(runner=subprocess.run) -> list[str]:
 def is_ours(current: str) -> bool:
     """True when a registered command is a Hippocampus server (this copy or another), not something else
     that happens to use the name."""
+    if str(REPO / "run.py").replace("\\", "/").lower() in current.replace("\\", "/").lower():
+        return True                                        # this clone, whatever its folder is called
     words = current.replace("\\", "/").replace('"', "").lower().split()
     return bool(words) and words[-1] == "serve" and any("hippocampus" in word for word in words[:-1])
 
 
+def is_old_form(current: str) -> bool:
+    """True for a registration made before 0.3.8, which could run code from whatever project was open."""
+    words = current.replace("\\", "/").replace('"', "").split()
+    python = any(word.rsplit("/", 1)[-1].lower().startswith("python") for word in words)
+    return is_ours(current) and python and ("-m" in words or not {"-E", "-I"} & set(words))
+
+
 def is_this_copy(current: str) -> bool:
     wanted = server_command()
-    key = wanted[-2].replace("\\", "/").lower()            # run.py of this clone, or the module name
-    return is_ours(current) and key in current.replace("\\", "/").lower()
+    key = wanted[-2].replace("\\", "/").lower()            # run.py of this clone, or launch.py of this install
+    return is_ours(current) and not is_old_form(current) and key in current.replace("\\", "/").lower()
 
 
 def show_command(parts: list[str]) -> str:
     """A command line that is safe to paste into this system's shell."""
     return subprocess.list2cmdline(parts) if sys.platform == "win32" else shlex.join(parts)
+
+
+def private_backup(config: Path) -> Path:
+    """Copy a settings file beside itself before changing it. It can hold other tools' keys, so the copy keeps the
+    file's own permissions, and an earlier backup is never overwritten."""
+    base, n = config.name + ".bak-hippocampus", 1
+    backup = config.with_name(base)
+    while backup.exists() or backup.is_symlink():
+        n += 1
+        backup = config.with_name(f"{base}-{n}")
+    shutil.copy2(config, backup)
+    return backup
 
 
 # ---------- ChatGPT: Codex keeps its tool servers in ~/.codex/config.toml ----------
@@ -123,7 +147,7 @@ def codex_config() -> Path:
 
 
 def codex_present() -> bool:
-    return bool(shutil.which("codex")) or codex_config().parent.is_dir()
+    return bool(programs.find("codex")) or codex_config().parent.is_dir()
 
 
 def _codex_block(lines: list[str]) -> tuple[int, int] | None:
@@ -173,8 +197,7 @@ def codex_connect(config: Path | None = None) -> Path | None:
     lines = []
     if config.is_file():
         text = config.read_text(encoding="utf-8")
-        backup = config.with_name(config.name + ".bak-hippocampus")
-        backup.write_text(text, encoding="utf-8")
+        backup = private_backup(config)
         lines = text.splitlines()
     where = _codex_block(lines)
     if where:
@@ -239,8 +262,7 @@ def desktop_connect(config: Path | None = None) -> Path | None:
         data = json.loads(text) if text.strip() else {}
         if not isinstance(data, dict):
             raise ValueError(f"{config} is not a settings object; leaving it alone")
-        backup = config.with_name(config.name + ".bak-hippocampus")
-        backup.write_text(text, encoding="utf-8")
+        backup = private_backup(config)
     command = server_command()
     servers = data.get("mcpServers") if isinstance(data.get("mcpServers"), dict) else {}
     servers["hippocampus"] = {"command": command[0], "args": command[1:]}
@@ -270,7 +292,7 @@ def parse_targets(text: str) -> set[str]:
 
 
 def installed_targets() -> list[str]:
-    return [t for t, there in (("claude", bool(shutil.which("claude"))), ("desktop", desktop_config() is not None),
+    return [t for t, there in (("claude", bool(programs.find("claude"))), ("desktop", desktop_config() is not None),
                                ("chatgpt", codex_present())) if there]
 
 
@@ -326,8 +348,8 @@ def make_launcher(command: list[str] | None = None, desktop: Path | None = None)
                       "$s.Description='Hippocampus: see what Claude Code remembers';$s.Save()")
             env = {**os.environ, "HIPPO_LNK": str(target), "HIPPO_EXE": str(exe), "HIPPO_ARGS": arguments,
                    "HIPPO_ICON": str(icon) if icon.is_file() else ""}
-            subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
-                           env=env, check=True, capture_output=True, timeout=60)
+            subprocess.run([programs.powershell(), "-NoProfile", "-NonInteractive", "-Command", script],
+                           env=env, check=True, capture_output=True, timeout=60, cwd=programs.safe_dir())
             if fresh:                                               # never one that was there before: it may be pinned
                 from . import winshell
                 winshell.mark_new_shortcut(target)
@@ -428,9 +450,10 @@ def _text_is_ours(path: Path) -> bool:
 def _shortcut_is_ours(path: Path) -> bool:
     try:
         done = subprocess.run(
-            ["powershell", "-NoProfile", "-NonInteractive", "-Command",
+            [programs.powershell(), "-NoProfile", "-NonInteractive", "-Command",
              "$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:HIPPO_LNK);$s.TargetPath+' '+$s.Arguments"],
-            env={**os.environ, "HIPPO_LNK": str(path)}, capture_output=True, text=True, timeout=60)
+            env={**os.environ, "HIPPO_LNK": str(path)}, capture_output=True, text=True, timeout=60,
+            cwd=programs.safe_dir())
         return "hippocampus" in done.stdout.lower()
     except (OSError, subprocess.SubprocessError):
         return False
@@ -446,8 +469,9 @@ def _free_name(folder: Path, stem: str, suffix: str, ours) -> Path:
 
 
 def _windows_desktop() -> Path:
-    done = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command",
-                           "[Environment]::GetFolderPath('Desktop')"], capture_output=True, text=True, timeout=60)
+    done = subprocess.run([programs.powershell(), "-NoProfile", "-NonInteractive", "-Command",
+                           "[Environment]::GetFolderPath('Desktop')"], capture_output=True, text=True, timeout=60,
+                          cwd=programs.safe_dir())
     found = done.stdout.strip()
     return Path(found) if found else Path.home() / "Desktop"
 
@@ -526,13 +550,15 @@ def setup(paths: Paths, yes: bool = False, out=print, asker: Asker | None = None
     folders = discover_memory_dirs(paths.projects_dir)
     count = len(store.list_memories(paths))
     if setting_memory_dir() or own_memory_dir(paths.data_dir) or chosen:
-        if chosen and not setting_memory_dir() and not shutil.which("claude"):
+        if paths.memory_dir == standalone_memory_dir() and paths.memory_dir.is_dir():
+            private_dir(paths.memory_dir)                          # an earlier version left it readable by all
+        if chosen and not setting_memory_dir() and not programs.find("claude"):
             set_own_memory_dir(paths.memory_dir, paths.data_dir)   # so the tools find it without the flag
         out(f"   One shared folder for every project: {paths.memory_dir} ({count} memories).")
-    elif not folders and not shutil.which("claude"):
+    elif not folders and not programs.find("claude"):
         # No Claude Code, so nothing will make a memory folder for these notes: make a plain one and remember it
         folder = standalone_memory_dir()
-        folder.mkdir(parents=True, exist_ok=True)
+        private_dir(folder)
         if not (folder / "MEMORY.md").exists():
             (folder / "MEMORY.md").write_text("# Memory index\n", encoding="utf-8")
         set_own_memory_dir(folder, paths.data_dir)
@@ -557,7 +583,7 @@ def setup(paths: Paths, yes: bool = False, out=print, asker: Asker | None = None
     wanted = server_command()
     if "claude" in want:
         current = registered(runner)
-        if not shutil.which("claude"):
+        if not programs.find("claude"):
             out("   The `claude` command was not found, so this step is skipped. Install Claude Code, then run")
             out("   `hippocampus setup` again. The app itself works without it.")
         elif current and is_this_copy(current):
@@ -565,7 +591,9 @@ def setup(paths: Paths, yes: bool = False, out=print, asker: Asker | None = None
         elif current and not is_ours(current):
             out("   Claude Code already has a different server named `hippocampus`. It is left alone.")
             out("   To use this one instead: claude mcp remove --scope user hippocampus, then run setup again.")
-        elif ask.confirm("   Claude Code is connected to another copy of Hippocampus. Point it at this one?" if current else
+        elif ask.confirm("   Claude Code starts Hippocampus the way an earlier version did, which is not safe. Update it?"
+                         if current and is_old_form(current) else
+                         "   Claude Code is connected to another copy of Hippocampus. Point it at this one?" if current else
                          "   Add the tools for every project (claude mcp add --scope user hippocampus)?"):
             before = registered_parts(runner) if current else []
             if current:
@@ -615,7 +643,7 @@ def setup(paths: Paths, yes: bool = False, out=print, asker: Asker | None = None
 
     # The slash commands live in Claude Code's own folder. The desktop app's Code tab uses that folder too, with no
     # `claude` command on the PATH, so this does not wait for the command.
-    if shutil.which("claude") or claude_dir().is_dir():
+    if programs.find("claude") or claude_dir().is_dir():
         target = claude_dir() / "skills" / "hippoignore" / "SKILL.md"
         state = install_ignore_command()
         out({"added": f"   Added the /hippoignore command ({target}). Type it in a chat to keep that chat out of",
@@ -650,7 +678,7 @@ def setup(paths: Paths, yes: bool = False, out=print, asker: Asker | None = None
         made = make_launcher()
         out((f"   Created {made}, with a link on your desktop. Spotlight finds it as Hippocampus." if sys.platform == "darwin"
              else f"   Created {made}") if made else "   Could not create it. Start the app with: hippocampus ui")
-    if "claude" in want and shutil.which("claude") and ask.confirm(
+    if "claude" in want and programs.find("claude") and ask.confirm(
             "   Add one line to your CLAUDE.md telling Claude to search before saying it does not know?", default=False):
         out(f"   Added to {claude_dir() / 'CLAUDE.md'}" if add_rule() else "   It was already there.")
 
@@ -658,7 +686,7 @@ def setup(paths: Paths, yes: bool = False, out=print, asker: Asker | None = None
     if made:
         out("   - double-click Hippocampus " + ("in Applications or on your desktop" if sys.platform == "darwin"
             else "on your desktop" if sys.platform == "win32" else "in your app menu"))
-    if shutil.which("claude") or claude_dir().is_dir():
+    if programs.find("claude") or claude_dir().is_dir():
         out("   - type /openhippo in Claude Code (in a new session)")
     if "desktop" in want and desktop_config() is not None:
         out('   - ask Claude in the desktop app to "open Hippocampus" (quit and reopen the app first)')
@@ -691,7 +719,8 @@ def _server_answers() -> bool:
     hello = ('{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18",'
              '"capabilities":{},"clientInfo":{"name":"doctor","version":"1"}}}\n')
     try:
-        done = subprocess.run(server_command(), input=hello.encode(), capture_output=True, timeout=60)
+        done = subprocess.run(server_command(), input=hello.encode(), capture_output=True, timeout=60,
+                              cwd=programs.safe_dir())
         return b'"serverInfo"' in done.stdout and b"hippocampus" in done.stdout
     except (OSError, subprocess.SubprocessError):
         return False
@@ -733,11 +762,11 @@ def checks(paths: Paths, runner=subprocess.run) -> list[tuple[str, str, str, str
     elif count:
         add("ok", "MEMORY.md", f"{load['lines']} lines, well inside what Claude Code loads")
 
-    if not shutil.which("claude"):
+    if not programs.find("claude"):
         add("warn", "Claude Code", "the `claude` command was not found",
             "Install Claude Code. The app works without it; the search tools need it.")
     else:
-        add("ok", "Claude Code", shutil.which("claude"))
+        add("ok", "Claude Code", programs.find("claude"))
         current = registered(runner)
         by_hand = "claude mcp add --scope user hippocampus -- " + show_command(server_command())
         if not current:
@@ -752,6 +781,8 @@ def checks(paths: Paths, runner=subprocess.run) -> list[tuple[str, str, str, str
             elif missing:
                 add("fail", "Search tools", "connected to a copy that no longer exists",
                     f"Run `hippocampus setup` to reconnect, or: {by_hand}")
+            elif is_old_form(current):
+                add("fail", "Search tools", OLD_FORM, "Run `hippocampus setup`, then restart Claude Code.")
             elif not is_this_copy(current):
                 add("warn", "Search tools", "connected to a different copy of Hippocampus than the one you just ran",
                     "Fine if that is what you want. To switch to this copy, run `hippocampus setup`.")
@@ -767,6 +798,8 @@ def checks(paths: Paths, runner=subprocess.run) -> list[tuple[str, str, str, str
             continue                                     # not connected there: nothing to report
         if not is_ours(current):
             add("warn", label, f"has a server named `hippocampus` that is not this program ({where})")
+        elif is_old_form(current):
+            add("fail", label, OLD_FORM, f"Run `hippocampus setup --for {flag}`, then restart the app.")
         elif not is_this_copy(current):
             add("warn", label, "connected to a different copy of Hippocampus",
                 f"Run `hippocampus setup --for {flag}` to point it at this one.")

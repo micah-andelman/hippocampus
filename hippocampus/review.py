@@ -6,8 +6,8 @@ import re
 import time
 from datetime import date, datetime
 
-from .config import Paths
-from .store import indexed_files, list_inbox, list_memories, read_index
+from .config import Paths, private_dir
+from .store import inbox_on, indexed_files, list_inbox, list_memories, read_index
 from .search import tokens
 from . import topics
 
@@ -107,7 +107,7 @@ def load_disagreements(paths: Paths) -> dict:
 
 
 def save_disagreements(paths: Paths, state: dict) -> None:
-    paths.data_dir.mkdir(parents=True, exist_ok=True)
+    private_dir(paths.data_dir)
     draft = _disagreements_file(paths).with_name("contradictions.json.new")
     draft.write_text(json.dumps(state, indent=1, ensure_ascii=False), encoding="utf-8")
     os.replace(draft, _disagreements_file(paths))
@@ -142,7 +142,7 @@ def kept_apart(paths: Paths) -> set[str]:
 
 def keep_apart(paths: Paths, a: str, b: str) -> None:
     pairs = kept_apart(paths) | {overlap_key(a, b)}
-    paths.data_dir.mkdir(parents=True, exist_ok=True)
+    private_dir(paths.data_dir)
     draft = _apart_file(paths).with_name("kept-apart.json.new")
     draft.write_text(json.dumps(sorted(pairs), ensure_ascii=False), encoding="utf-8")
     os.replace(draft, _apart_file(paths))
@@ -162,10 +162,23 @@ def disagreements(paths: Paths, memories: list[dict]) -> list[dict]:
     return out
 
 
-def review(paths: Paths, today: date | None = None) -> dict:
+def forget_note(paths: Paths, name: str) -> None:
+    """A deleted note must not live on in a sentence about what it disagreed with."""
+    state = load_disagreements(paths)
+    gone = [f for f in state["found"] if name in (f.get("a"), f.get("b"))]
+    if gone:
+        state["found"] = [f for f in state["found"] if f not in gone]
+        for f in gone:
+            state["asked"].pop(str(f.get("key")), None)
+        save_disagreements(paths, state)
+
+
+def review(paths: Paths, today: date | None = None, leave_out: set[str] = frozenset()) -> dict:
+    """The health report. `leave_out` holds file names (lower case, no .md) of notes it must not mention at all."""
     today = today or date.today()
-    memories = list_memories(paths)
-    names = {m["name"] for m in memories} | {m["path"].stem for m in memories}
+    everything = list_memories(paths)
+    memories = [m for m in everything if m["path"].stem.lower() not in leave_out]
+    names = {m["name"] for m in everything} | {m["path"].stem for m in everything}
     indexed = indexed_files(paths)
 
     stale = []
@@ -220,13 +233,17 @@ def review(paths: Paths, today: date | None = None) -> dict:
         "possible_overlaps": overlaps,
         "disagreements": disagreements(paths, memories),
         "not_in_index": sorted(m["file"] for m in memories if m["file"] not in indexed),
-        "index_points_to_missing": sorted(f for f in indexed if not (paths.memory_dir / f).exists()),
+        "index_points_to_missing": sorted(f for f in indexed if not (paths.memory_dir / f).exists()
+                                          and f.removesuffix(".md").lower() not in leave_out),
         "broken_links": sorted({f"{m['name']} -> [[{link}]]" for m in memories for link in m["links"]
-                                if link not in names}),
+                                if link not in names and link.lower() not in leave_out}),
         "missing_description": sorted(m["file"] for m in memories if not m["description"]),
         "subjects": subjects,
     }
     report["stale_asks"] = stale_asks
+    # the nightly read tidies up by itself only when it runs at all, and not while the inbox asks about every change
+    from .digest import load as nightly_state
+    report["tidied"] = bool(nightly_state(paths).get("last_run")) and not inbox_on(paths)
     report["needs_you"] = needs_you(report)
     return report
 
@@ -235,8 +252,10 @@ def needs_you(report: dict) -> int:
     """How many things need the user. Only notes that contradict each other, plus what the nightly tidy-up cannot
     fix by itself (a note with no description, MEMORY.md too long). Near-copies and notes on one subject are merged
     by `hippocampus consolidate`, MEMORY.md lines and broken links are fixed by it, and out-of-date notes are a
-    question for when there is time: none of those are counted."""
-    return (len(report.get("disagreements", [])) + len(report["missing_description"])
+    question for when there is time: none of those are counted. Without the nightly read nothing gets fixed by itself,
+    so then all but the out-of-date notes are."""
+    by_hand = [] if report.get("tidied") else ("possible_overlaps", "not_in_index", "index_points_to_missing", "broken_links")
+    return (sum(len(report[kind]) for kind in by_hand) + len(report.get("disagreements", [])) + len(report["missing_description"])
             + (1 if (report.get("index_load") or {}).get("state", "ok") != "ok" else 0))
 
 
@@ -258,7 +277,7 @@ def _subjects_left(apart: set[str]) -> dict[str, int]:
 def keep_subject(paths: Paths, subject: str, size: int) -> None:
     """Stop listing a subject until it gains another note."""
     pairs = kept_apart(paths) | {subject_key(subject, size)}
-    paths.data_dir.mkdir(parents=True, exist_ok=True)
+    private_dir(paths.data_dir)
     draft = _apart_file(paths).with_name("kept-apart.json.new")
     draft.write_text(json.dumps(sorted(pairs), ensure_ascii=False), encoding="utf-8")
     os.replace(draft, _apart_file(paths))
@@ -323,14 +342,18 @@ def format_review(report: dict) -> str:
     section("NOTES THAT DISAGREE (ask the user which is right, then fix the other):",
             [f"{d['a']} <-> {d['b']}: {d['what']}" for d in report.get("disagreements", [])])
     section("POSSIBLY STALE (not urgent; ask only if the user wants to go through old notes):", stale_rows)
-    section("NEAR-COPIES (the nightly tidy-up merges these by itself; do not raise them):",
+    tidied = report.get("tidied")
+    section("NEAR-COPIES (the nightly tidy-up merges these by itself; do not raise them):" if tidied
+            else "NEAR-COPIES (offer to merge them):",
             [f"{o['a']} <-> {o['b']} ({o.get('why') or 'similarity ' + str(o['similarity'])})"
              for o in report["possible_overlaps"]])
-    section("NOT LISTED IN MEMORY.md (the nightly tidy-up lists these):", report["not_in_index"])
-    section("MEMORY.md POINTS TO MISSING FILES (the nightly tidy-up removes these lines):", report["index_points_to_missing"])
-    section("BROKEN [[LINKS]] (the nightly tidy-up undoes these):", report["broken_links"])
+    section("NOT LISTED IN MEMORY.md" + (" (the nightly tidy-up lists these):" if tidied else ":"), report["not_in_index"])
+    section("MEMORY.md POINTS TO MISSING FILES" + (" (the nightly tidy-up removes these lines):" if tidied else ":"),
+            report["index_points_to_missing"])
+    section("BROKEN [[LINKS]]" + (" (the nightly tidy-up undoes these):" if tidied else ":"), report["broken_links"])
     section("NO DESCRIPTION:", report["missing_description"])
-    section("SUBJECTS SPREAD OVER SEVERAL NOTES (the nightly tidy-up merges those that are one topic; do not raise):",
+    section("SUBJECTS SPREAD OVER SEVERAL NOTES " + ("(the nightly tidy-up merges those that are one topic; do not raise):"
+                                                     if tidied else "(not urgent; not a fault in itself):"),
             [f"{g['subject']}: {len(g['notes'])} notes, closest pair {g['closest']['a']} + {g['closest']['b']}"
              for g in report.get("subjects", [])])
     if len(lines) == 1:

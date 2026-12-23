@@ -31,7 +31,7 @@
     <span class="sr">Memory folder</span>
     <select id="folder" title="Memory folder"></select>
   </label>
-  <button class="add" id="new-memory" title="Write a new memory yourself (N)">+ New memory</button>
+  <button class="add" id="new-memory" title="Write a new memory yourself (N)">+ New<span class="long"> memory</span></button>
   <nav class="views side" aria-label="Upkeep">
     <button role="tab" data-view="skills" aria-selected="false" id="tab-skills">Skills</button>
     <button role="tab" data-view="inbox" aria-selected="false" id="tab-inbox">Inbox</button>
@@ -48,7 +48,7 @@
 
 <main class="sheet" id="sheet" hidden></main>
 
-<aside class="panel" id="panel" hidden aria-label="Memory details">
+<aside class="panel" id="panel" hidden tabindex="-1" aria-label="Memory details">
   <button class="close" id="panel-close" aria-label="Close details" title="Close (Esc)">
     <svg viewBox="0 0 14 14" width="13" height="13" aria-hidden="true"><path d="M2 2l10 10M12 2L2 12" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round"/></svg>
   </button>
@@ -57,6 +57,7 @@
 
 <section class="tour" id="tour" hidden role="dialog" aria-labelledby="tour-title"></section>
 
+<p class="signed-out-note" id="signed-out" role="alert" hidden></p>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script src="/app.js"></script>
 <script type="module" src="/brain3d.js"></script>

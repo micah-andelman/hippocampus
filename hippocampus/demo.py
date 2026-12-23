@@ -7,7 +7,7 @@ import time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-from .config import Paths
+from .config import Paths, private_dir
 from .store import render
 
 SECTIONS = ["Who Sam is", "How to work with Sam", "Tools and setup", "Learning", "Projects", "Balcony hackathon"]
@@ -216,8 +216,9 @@ def build(root: Path) -> Paths:
         sessions = [{"id": f"demo-{number}-{k}", "ts": (datetime.now(timezone.utc) - timedelta(days=3 * k + number)).strftime("%Y-%m-%dT%H:%M:%SZ"),
                      "example": example} for k, example in enumerate((DEMO_EXAMPLES.get(name) or [description]) * times)][:times]
         kinds.append({"id": f"p{number + 1}", "name": name, "description": description, "status": status, "sessions": sessions})
-    paths.data_dir.mkdir(parents=True, exist_ok=True)
-    (paths.data_dir / "patterns.json").write_text(json.dumps({"patterns": kinds, "seen": {}, "last_scan": time.time()}),
+    private_dir(paths.data_dir)
+    sorted_ids = {s["id"]: time.time() for kind in kinds for s in kind["sessions"]}        # the sessions the repeats were found in
+    (paths.data_dir / "patterns.json").write_text(json.dumps({"patterns": kinds, "seen": sorted_ids, "last_scan": time.time()}),
                                                   encoding="utf-8")
     # what the nightly read would have left: a line on each session, two notes that disagree, an earlier version
     summaries = ["Compared housings for the logger without a 3D printer and settled on PVC pipe with a cable gland.",

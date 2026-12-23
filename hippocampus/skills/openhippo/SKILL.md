@@ -10,6 +10,6 @@ If the Hippocampus tool `open_app` is available, call it. Otherwise run this com
 {command}
 ```
 
-If that command is not found, try `hippocampus ui --auto-exit`, then `python3 -m hippocampus ui --auto-exit`.
+If that command is not found, try `hippocampus ui --auto-exit`.
 
 If the app is already open, this brings its window to the front. Reply with one short line, such as: "Hippocampus is open."

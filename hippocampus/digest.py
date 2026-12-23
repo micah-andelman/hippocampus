@@ -17,11 +17,12 @@ import json
 import os
 import subprocess
 import time
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from . import index, patterns, review, store, topics
-from .config import Paths
+from .config import Paths, private_dir, session_memory_dir
 
 BATCH = 10                     # sessions per Claude call
 RECENT_DAYS = 14               # sessions older than this are not read (the first run would otherwise read years)
@@ -100,7 +101,7 @@ def sharing(paths: Paths) -> bool:
 def set_sharing(paths: Paths, on: bool) -> None:
     settings = _settings(paths)
     settings["share_summaries"] = bool(on)
-    paths.data_dir.mkdir(parents=True, exist_ok=True)
+    private_dir(paths.data_dir)
     paths.settings_file.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
 
 
@@ -121,10 +122,21 @@ def load(paths: Paths) -> dict:
 
 
 def save(paths: Paths, state: dict) -> None:
-    paths.data_dir.mkdir(parents=True, exist_ok=True)
+    for sid in index.left_out_ids(paths) & set(state["sessions"]):       # left out while a run was reading it
+        del state["sessions"][sid]
+    private_dir(paths.data_dir)
     tmp = state_file(paths).with_suffix(".tmp")
     tmp.write_text(json.dumps(state, indent=1, ensure_ascii=False), encoding="utf-8")
     os.replace(tmp, state_file(paths))
+
+
+def forget(paths: Paths, session_ids) -> None:
+    """Drop the summaries of chats that were left out on purpose. They stay "seen", so they are not read again."""
+    state, gone = load(paths), set(session_ids)
+    kept = {sid: s for sid, s in state["sessions"].items() if sid not in gone}
+    if len(kept) != len(state["sessions"]):
+        state["sessions"] = kept
+        save(paths, state)
 
 
 def _project_name(project: str) -> str:
@@ -162,7 +174,7 @@ def _material(path: Path) -> dict | None:
     if not prompts:
         return None
     return {"id": path.stem, "ts": started, "title": session["title"], "project": _project_name(session["project"]),
-            "prompts": prompts, "reply": last_reply[:REPLY_CHARS]}
+            "path": path, "cwd": session["project"], "prompts": prompts, "reply": last_reply[:REPLY_CHARS]}
 
 
 def pending(paths: Paths, state: dict, now: float | None = None) -> list[Path]:
@@ -170,7 +182,7 @@ def pending(paths: Paths, state: dict, now: float | None = None) -> list[Path]:
     now = time.time() if now is None else now
     exclusions = index.load_exclusions(paths)
     out = []
-    for path in sorted(index.session_files(paths), key=lambda p: p.stat().st_mtime):
+    for path in sorted(index.own_session_files(paths), key=lambda p: p.stat().st_mtime):
         try:
             age = now - path.stat().st_mtime
             if path.stem in state["seen"] or index.is_excluded(path, exclusions):
@@ -190,8 +202,15 @@ def _said(quote: str, prompts: list[str]) -> bool:
 
 
 def _was_rejected(paths: Paths, slug: str) -> bool:
-    folder = paths.rejected_dir
-    return folder.is_dir() and any(p.name.startswith(slug + ".") for p in folder.iterdir())
+    folders = {paths.rejected_dir, paths.data_dir / "rejected"}      # the second: before each project had its own
+    return any(p.name.startswith(slug + ".") for folder in folders if folder.is_dir() for p in folder.iterdir())
+
+
+def _now_left_out(path: Path) -> bool:
+    try:
+        return index.read_session(path)["skip"]
+    except OSError:
+        return False
 
 
 def _read_batch(paths: Paths, state: dict, batch: list[dict], runner, room: int) -> list[str]:
@@ -201,6 +220,8 @@ def _read_batch(paths: Paths, state: dict, batch: list[dict], runner, room: int)
     sessions = json.dumps([{"key": k, "title": v["title"], "person_said": v["prompts"], "last_reply_began": v["reply"]}
                            for k, v in keys.items()], ensure_ascii=False, indent=0)
     data = patterns._parse(runner(INSTRUCTIONS.format(notes=notes, sessions=sessions)))
+    gone = index.left_out_ids(paths)                       # the user may have left a chat out while Claude was reading
+    keys = {k: v for k, v in keys.items() if v["id"] not in gone and not _now_left_out(v["path"])}
     summaries = data.get("sessions") if isinstance(data.get("sessions"), dict) else {}
     for key, item in keys.items():
         text = summaries.get(key)
@@ -278,19 +299,23 @@ def _section_for(paths: Paths, mem_type: str) -> str:
     return max(counts, key=counts.get) if counts else ""
 
 
-def run(paths: Paths, runner=patterns.claude_runner, limit: int | None = None, progress=None) -> dict:
-    """Read every finished, unread session. Saves after each batch, so a failure loses at most one batch."""
+def run(paths: Paths, runner=patterns.claude_runner, limit: int | None = None, progress=None, shared: bool = True) -> dict:
+    """Read every finished, unread session. Saves after each batch, so a failure loses at most one batch.
+
+    With `shared`, memories go into `paths.memory_dir`, the one folder every project uses. Without it each project has
+    its own: a memory goes to the folder of the project its session ran in, and no batch mixes two projects."""
     state = load(paths)
     todo = pending(paths, state)
     if limit is not None:
         todo = todo[:limit]
-    batch, done, drafts, failures = [], 0, [], []
+    batches: dict[Path, list[dict]] = {}
+    done, drafts, failures = 0, [], []
 
-    def flush():
+    def flush(folder: Path, batch: list[dict]):
         nonlocal done
         if batch:
             try:
-                drafts.extend(_read_batch(paths, state, batch, runner, MAX_DRAFTS - len(drafts)))
+                drafts.extend(_read_batch(replace(paths, memory_dir=folder), state, batch, runner, MAX_DRAFTS - len(drafts)))
             except (patterns.ScanError, subprocess.TimeoutExpired) as exc:   # left unread; the next run retries
                 failures.append(str(exc)[:200])
                 batch.clear()
@@ -308,10 +333,14 @@ def run(paths: Paths, runner=patterns.claude_runner, limit: int | None = None, p
         if not item:
             state["seen"][path.stem] = time.time()       # nothing typed worth reading
             continue
+        folder = paths.memory_dir if shared else session_memory_dir(paths.projects_dir, path, item["cwd"])
+        batch = batches.setdefault(folder, [])
         batch.append(item)
         if len(batch) >= BATCH:
-            flush()
-    flush()
+            flush(folder, batch)
+    for folder, batch in batches.items():
+        if batch:
+            flush(folder, batch)
     state["last_run"] = time.time()
     save(paths, state)
     return {"sessions": done, "drafts": drafts, "failures": failures}

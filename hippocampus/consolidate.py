@@ -14,7 +14,7 @@ import json
 import os
 import time
 
-from .config import Paths
+from .config import Paths, private_dir
 from . import patterns, review, store
 
 MAX_GROUPS = 6                 # topic groups sent to Claude per run
@@ -64,7 +64,7 @@ def _load(paths: Paths) -> dict:
 
 
 def _save(paths: Paths, state: dict) -> None:
-    paths.data_dir.mkdir(parents=True, exist_ok=True)
+    private_dir(paths.data_dir)
     draft = _state_file(paths).with_name("consolidate.json.new")
     draft.write_text(json.dumps(state, indent=1, ensure_ascii=False), encoding="utf-8")
     os.replace(draft, _state_file(paths))

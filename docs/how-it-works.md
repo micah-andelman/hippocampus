@@ -38,8 +38,9 @@ Hippocampus picks the folder in this order:
 1. `--memory-dir` on the command line
 2. the `HIPPOCAMPUS_MEMORY_DIR` environment variable
 3. `autoMemoryDirectory` in Claude Code's settings
-4. for the tools Claude calls: the folder of the project the session runs in
-5. for the app and the command line: the most recently changed folder
+4. the folder chosen in Hippocampus's own settings (setup writes one when Claude Code is not installed)
+5. for the tools Claude calls: the folder of the project the session runs in
+6. for the app and the command line: the most recently changed folder
 
 A project with no memories yet shows none. It never borrows another project's.
 `hippocampus where` shows which folder is in use and lists the others.
@@ -47,13 +48,14 @@ A project with no memories yet shows none. It never borrows another project's.
 ## The index
 
 `~/.hippocampus/index.db` is one SQLite file with full-text search over every
-memory and the messages of every past session. Tool calls, tool results and
+memory and the messages of the past sessions Claude Code still keeps (30 days by
+default; its `cleanupPeriodDays` setting changes that). Tool calls, tool results and
 system notes are left out; what you and Claude said is kept, up to limits that
 only unusual sessions reach (the first 24,000 characters of a message, 20,000
 messages a session, and a transcript line of 4 MB).
 
 - It is rebuilt from your files, so moving it aside loses nothing.
-- It follows your files: when a transcript is deleted, the next refresh removes it from the index too.
+- It follows your files: when a transcript is deleted, the next refresh removes its text from the index file too. A summary or repeat request the nightly read made from it stays.
 - It refreshes itself: memories before every search, sessions every ten minutes while Claude is using the tools. `hippocampus index` does it on demand.
 - Several Claude sessions can use it at once.
 - Search matches words, with stemming (so "soldering" finds "soldered"), best matches first. It does not match meaning, which is why Claude is told to try a few phrasings.
@@ -84,7 +86,7 @@ judges they will help, or when you ask.
 `memory_save` writes the memory file and adds its line to `MEMORY.md` under the
 section Claude names. Saving under an existing name replaces that memory and
 keeps the old version in `~/.hippocampus/replaced`. Typing `/hippoignore` in a
-chat tells Claude to save nothing from it.
+chat tells Claude to save nothing from it; that is a request to Claude, not a lock.
 
 With `hippocampus inbox on`, `memory_save` instead writes a file into `_inbox`
 inside the memory folder. It is not a memory yet and Claude Code does not load
@@ -100,24 +102,33 @@ them should become a memory without you: a save with no section to go under
 a memory you also changed on your computer. A suggestion that would replace a memory shows
 what would change, line by line.
 
-Every replaced version stays in `~/.hippocampus/replaced`. Open a memory in the
+Every replaced version stays in `~/.hippocampus/replaced`, in a folder for each
+project that has its own memory folder. (Versions before 0.3.8 did not keep
+projects apart; for those projects History no longer lists what they kept.) Open a memory in the
 app and press **History** to compare them and put one back; the version it
 replaces is kept too.
 
 ## The nightly read (optional)
 
-`hippocampus nightly` is the one command that asks a model anything. It runs
-your own `claude` command headless, with no tools and no saved session, and:
+Three commands ask a model anything: `hippocampus nightly`, and two parts of it
+that you can run alone, `hippocampus patterns scan` (step 1) and
+`hippocampus consolidate` (merging notes on one topic). They run your own `claude` command headless, with no tools and no saved session. `nightly`:
 
 1. sorts finished sessions into kinds of task, so a request made in 3 sessions
    shows as a repeat and at 5 is suggested as a skill;
 2. writes a line or two on what each recent session did (the Sessions tab, and
    under session hits in search);
 3. notes memories from things you said that a later session would need. Each
-   must quote your own words and is saved like any other memory: straight in,
-   ending with the quote and the date, or to the inbox if you turned it on (one
-   you reject there is not offered again);
-4. reads pairs of notes on the same subject and lists any that disagree.
+   must begin its quote with words you typed and is saved like any other memory:
+   straight in, ending with the quote and the date, or to the inbox if you turned
+   it on (one you reject there is not offered again). It goes to the memory folder of
+   the project the session ran in, or to your one shared folder;
+4. merges notes that are one topic, unless the inbox is on (`consolidate`);
+5. reads pairs of notes on the same subject and lists any that disagree.
+
+Step 1 reads every session it has not sorted yet; steps 2 and 3 read the last 14
+days. When each project has its own memory folder, steps 4 and 5 look at the most
+recently changed one. Imported claude.ai conversations are not read.
 
 Nothing runs it for you. Schedule it (cron, Task Scheduler, launchd) if you
 want it every night.
@@ -127,7 +138,7 @@ want it every night.
 `hippocampus import <export.zip>` reads the conversations from a claude.ai data
 export (Settings, Privacy, Export data) and writes them under
 `~/.hippocampus/imported`, where they are indexed like any session. Importing a
-newer export adds what is new. Nothing is uploaded.
+newer export adds what is new. The import uploads nothing.
 
 ## The health report
 

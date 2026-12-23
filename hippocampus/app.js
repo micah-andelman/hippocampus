@@ -50,13 +50,32 @@ function rng(seed) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
+/* Every request to the app's server goes through here. A 403 means this window's key is no longer good (the server was
+   restarted, or the app was opened again somewhere else): say so once, and keep saying it, with the text on the page kept. */
+const SIGNED_OUT = 'This window was signed out. Copy any unsaved text, then open Hippocampus from its icon.';
+let signedOut = false;
+function setSignedOut(on) {
+  if (on === signedOut) return;
+  signedOut = on;
+  $('signed-out').textContent = on ? SIGNED_OUT : ''; $('signed-out').hidden = !on;
+  document.body.classList.toggle('signed-out', on);
+  document.documentElement.style.setProperty('--notice-h', on ? $('signed-out').offsetHeight + 'px' : '0px');
+  document.title = on ? 'Hippocampus (signed out)' : 'Hippocampus';      // so the icon opens a new window, not this one (web.py, show)
+}
+async function ask(path, init) {
+  const res = await fetch(path, init);
+  if (res.status === 403) { setSignedOut(true); throw new Error(SIGNED_OUT); }
+  if (res.ok) setSignedOut(false);                         // opened again from the icon: a window of the same browser works again
+  return res;
+}
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 function toast(text, bad = false) {
+  if (signedOut && text === SIGNED_OUT) return;              // it is already on the page, and stays there
   const t = $('toast');
   t.textContent = text;
   t.className = 'toast on' + (bad ? ' bad' : '');
   clearTimeout(toast.timer);
-  toast.timer = setTimeout(() => { t.className = 'toast'; }, 3200);
+  toast.timer = setTimeout(() => { t.className = 'toast'; }, Math.max(3200, text.length * 55));   // a long one stays long enough to read
 }
 function sectionIndex(name) { return data.sections.indexOf(name); }
 function colorOf(section) { const i = sectionIndex(section); return i < 0 ? UNFILED : COLORS[i % COLORS.length]; }
@@ -360,8 +379,9 @@ function layoutTimeline() {
 function fitTimeline(roomW) {
   const base = Math.min(roomW / 3.5, (H - 170) / 2.15), margin = (timeline ? timeline.nameW : 0) + 44;
   const unit = Math.min(base, (roomW - margin - 34) / (TIMELINE_X1 - TIMELINE_X0));
-  if (unit < base * 0.75) return { unit: base, cx: roomW / 2, above: true };
-  return { unit, cx: Math.max(roomW / 2, margin - TIMELINE_X0 * unit), above: false };
+  // names above need more room between lanes; a narrow window is usually tall enough to give it
+  if (unit < base * 0.75) return { unit: base, cx: roomW / 2, above: true, lift: clamp((H - bar.offsetHeight - 170) / (1.62 * base), 1, 1.8) };
+  return { unit, cx: Math.max(roomW / 2, margin - TIMELINE_X0 * unit), above: false, lift: 1 };
 }
 
 /* ---------- build everything from the server's state ---------- */
@@ -440,7 +460,7 @@ function applyFilters() {
 /* ---------- canvas ---------- */
 const canvas = $('stage'), ctx = canvas.getContext('2d');
 let W = 0, H = 0, dpr = 1;
-const cam = { rotY: Math.PI, rotX: 0.1, tRotY: Math.PI, tRotX: 0.1, zoom: 1, tZoom: 1, stretch: 1, tStretch: 1, panX: 0, panY: 0, tPanX: 0, tPanY: 0, unit: 300, cx: 0 };
+const cam = { rotY: Math.PI, rotX: 0.1, tRotY: Math.PI, tRotX: 0.1, zoom: 1, tZoom: 1, stretch: 1, tStretch: 1, panX: 0, panY: 0, tPanX: 0, tPanY: 0, unit: 300, cx: 0, lift: 1 };   // lift: the timeline's lanes set further apart
 let userTurned = false, dustAlpha = 1, stageAlpha = 1, axisAlpha = 0, born = performance.now(), swayFrom = born;   // born: when the entrance began; swayFrom: the clock of the slow sway
 let spin = 0, lastTouch = 0, ripple = null, legendHover = null;
 let coreOpen = false, coreHover = false, coreBoost = 0, issueCount = 0;
@@ -494,7 +514,7 @@ function project(x, y, z) {
   const x1 = x * cy + z * sy, z1 = -x * sy + z * cy;
   const y1 = y * cx - z1 * sx, z2 = y * sx + z1 * cx;
   const s = FOCAL / (FOCAL + z2), k = s * cam.unit * cam.zoom;
-  return [cam.cx + cam.panX + x1 * k * cam.stretch, H / 2 + 22 + cam.panY - y1 * k, s, z2];     // stretch: the timeline widened
+  return [cam.cx + cam.panX + x1 * k * cam.stretch, H / 2 + 22 + cam.panY - y1 * k * cam.lift, s, z2];     // stretch: the timeline widened
 }
 function panelWidth() { return $('panel').hidden || W < 860 ? 0 : $('panel').offsetWidth; }
 
@@ -522,7 +542,7 @@ function frame(now) {
   const empty = !nodes.length, wide = W >= 1000;
   cam.unit += (unit - cam.unit) * ease; cam.cx += ((fit ? fit.cx : roomW * (empty && wide ? 0.72 : 0.5)) - cam.cx) * ease;
   cam.rotY += (cam.tRotY - cam.rotY) * ease; cam.rotX += (cam.tRotX - cam.rotX) * ease;
-  cam.stretch += (cam.tStretch - cam.stretch) * ease;
+  cam.stretch += (cam.tStretch - cam.stretch) * ease; cam.lift += ((fit ? fit.lift : 1) - cam.lift) * ease;
   cam.zoom += (cam.tZoom - cam.zoom) * ease; cam.panX += (cam.tPanX - cam.panX) * ease; cam.panY += (cam.tPanY - cam.panY) * ease;
   const spots = [view === 'brain' && !drag ? hoverSpot : null, view === 'brain' && selected ? selected.targets.brain : null];
   spots.forEach((spot, i) => {
@@ -759,6 +779,15 @@ function drawPointer(now) {
   ctx.restore();
 }
 
+/* Set above its lane, a name stands clear of the dots under it: this is how far up the highest of them reaches. */
+function dotsRise(lane, x0, x1, y) {
+  let top = 0;
+  for (const node of nodes) {
+    if ((sectionIndex(node.m.section) < 0 ? 'Not in the index' : node.m.section) !== lane.name) continue;
+    if (node.sx + node.r + 6 > x0 && node.sx - node.r - 6 < x1) top = Math.max(top, y - node.sy + node.r + (node.m.stale ? 6 : 1));
+  }
+  return top;
+}
 function drawAxis() {
   if (!timeline.lanes.length) return;                      // nothing to draw in an empty folder
   const t = timeline, left = project(t.X0, 0, 0)[0], right = project(t.X1, 0, 0)[0];
@@ -806,7 +835,11 @@ function drawLaneNames() {
   for (const lane of timeline.lanes) {
     const y = project(0, lane.y, 0)[1];
     ctx.globalAlpha = axisAlpha * 0.95; ctx.fillStyle = lane.color;
-    if (above) { ctx.strokeText(lane.name, Math.max(12, frameL - 14), y - 15); ctx.fillText(lane.name, Math.max(12, frameL - 14), y - 15); }
+    if (above) {
+      const x = Math.max(12, frameL - 14), gap = timeline.lanes.length > 1 ? Math.abs(project(0, timeline.lanes[0].y, 0)[1] - project(0, timeline.lanes[1].y, 0)[1]) : 60;
+      const at = y - clamp(dotsRise(lane, x, x + ctx.measureText(lane.name).width, y) + 9, 15, Math.max(15, gap - 8));
+      ctx.strokeText(lane.name, x, at); ctx.fillText(lane.name, x, at);
+    }
     else ctx.fillText(lane.name, frameL - 30, y);
   }
   ctx.textAlign = 'left'; ctx.globalAlpha = 1;
@@ -947,15 +980,24 @@ function prose(body) {
 }
 
 /* ---------- detail panel ---------- */
+let returnTo = null, redrawing = false;                   // where the keyboard was when the panel opened
 function openPanel(...content) {
+  const at = document.activeElement, inside = $('panel').contains(at), typing = /INPUT|TEXTAREA|SELECT/.test(at.tagName);
+  if (!inside && !typing && at !== document.body) returnTo = { el: at, file: at.dataset && at.dataset.file };
+  else if ($('panel').hidden) returnTo = null;
   delete $('panel-body').dataset.note;                    // select() marks it again when the panel shows a memory
   $('panel-body').replaceChildren(...content.filter((c) => c !== null && c !== undefined));
   $('panel').hidden = false; $('panel').scrollTop = 0;
   document.body.classList.add('panel-open');
+  // the keyboard follows into the panel; not out of a box being typed in, and not when the page only redraws what was open
+  if (redrawing ? inside : inside || !typing) $('panel').focus({ preventScroll: true });
 }
 function closePanel() {
   if (editing && editing.changed() && !confirmLeave()) return;
   editing = null; selected = null; coreOpen = false; $('panel').hidden = true; document.body.classList.remove('panel-open');
+  const back = returnTo; returnTo = null;                  // and goes back to the row it came from, which may have been redrawn since
+  const row = back && (back.el.isConnected ? back.el : back.file ? document.querySelector(`tr.row[data-file="${CSS.escape(back.file)}"]`) : null);
+  if (row) row.focus({ preventScroll: true });
 }
 /* The hippocampus opened: the rest of the brain steps back and the panel says what is being remembered. */
 function openCore() {
@@ -1022,7 +1064,7 @@ function keepPanel(was) {
   if (!fresh) { if (showing) { selected = null; closePanel(); } return; }
   const changed = fresh.m.mtime !== was.m.mtime;
   selected = fresh;
-  if (showing && changed) { const at = $('panel').scrollTop; select(fresh); $('panel').scrollTop = at; }
+  if (showing && changed) { const at = $('panel').scrollTop; redrawing = true; select(fresh); redrawing = false; $('panel').scrollTop = at; }
 }
 async function stillTrue(name, title, file) {
   try {
@@ -1037,10 +1079,10 @@ async function showHistory(node) {
   const m = node.m;
   let versions = [];
   try {
-    const res = await fetch('/api/history?name=' + encodeURIComponent(m.file));
+    const res = await ask('/api/history?name=' + encodeURIComponent(m.file));
     if (!res.ok) throw new Error('not read');              // the file is gone or renamed: not the same as "none kept"
     versions = (await res.json()).versions || [];
-  } catch (err) { return toast('Could not read the earlier versions', true); }
+  } catch (err) { return toast(signedOut ? SIGNED_OUT : 'Could not read the earlier versions', true); }
   const back = el('button', { className: 'btn', textContent: 'Back to the memory', onclick: () => select(node) });
   const parts = [el('h2', { textContent: `Earlier versions of ${m.title}` }),
     el('p', { className: 'facts', textContent: versions.length ? `${plural(versions.length, 'version', 'versions')} kept. Lines marked − were removed since; lines marked + were added.`
@@ -1112,19 +1154,37 @@ function editMemory(node) {
     hint ? el('small', { textContent: hint }) : null);
   const save = el('button', { className: 'btn go', textContent: 'Save' });
   const cancel = el('button', { className: 'btn', textContent: 'Cancel' });
-  const changed = () => desc.value !== m.description || body.value !== m.body.replace(/\s+$/, '') || (m.title_editable && title.value !== m.title);
-  const stop = () => { editing = null; if (byName.get(m.name)) select(byName.get(m.name)); };
+  let base = m.mtime, clash = null;                        // clash: the note that says it was changed elsewhere meanwhile
+  const changed = () => !!clash || desc.value !== m.description || body.value !== m.body.replace(/\s+$/, '') || (m.title_editable && title.value !== m.title);
+  const stop = async () => { const stale = !!clash; editing = null; if (stale) await load(); if (byName.get(m.name)) select(byName.get(m.name)); };
   editing = { changed, save: () => save.click(), cancel: () => cancel.click() };
   cancel.onclick = () => { if (!changed() || confirmLeave()) stop(); };
   save.onclick = async () => {
     if (!changed()) return stop();
     save.disabled = cancel.disabled = true; save.textContent = 'Saving';
     try {
-      const out = await post('/api/edit', { name: m.file, title: m.title_editable ? title.value : null, description: desc.value, body: body.value, mtime: m.mtime });
+      const out = await post('/api/edit', { name: m.file, title: m.title_editable ? title.value : null, description: desc.value, body: body.value, mtime: base });
       editing = null; toast(out.demo ? 'Saved in this demo only. Reload the page to start over' : `Saved ${m.title}. The old version is in holding`);
       await load();
       const fresh = byName.get(m.name); if (fresh) select(fresh);
-    } catch (err) { toast(err.message, true); save.disabled = cancel.disabled = false; save.textContent = 'Save'; }
+    } catch (err) {
+      if (!/changed on disk/.test(err.message) || !await showClash()) toast(err.message, true);
+      save.disabled = cancel.disabled = false; save.textContent = clash ? 'Save mine over it' : 'Save';
+    }
+  };
+  // the memory was changed somewhere else since this form opened: show that version under the user's own, and lose neither
+  const showClash = async () => {
+    let now;
+    try { now = (await (await ask('/api/state')).json()).memories.find((x) => x.file === m.file); } catch (err) { return false; }
+    if (!now) return false;
+    base = now.mtime;
+    const theirs = el('textarea', { value: now.body.replace(/\s+$/, ''), readOnly: true, spellcheck: false });
+    const box = el('div', { className: 'clash', tabIndex: -1 },
+      el('p', { className: 'warn', textContent: 'This memory was changed somewhere else while you were editing. Nothing was saved, and your text is still above. The other version is below: copy anything you want to keep from it. "Save mine over it" then replaces it, and it stays in History.' }),
+      field('The other version: description', el('input', { value: now.description, readOnly: true })), field('The other version: text', theirs));
+    if (clash) clash.replaceWith(box); else save.closest('.actions').before(box);
+    clash = box; grow(theirs); box.focus();
+    return true;
   };
   body.addEventListener('input', () => grow(body));
   for (const input of [title, desc, body]) input.addEventListener('keydown', (e) => {
@@ -1297,13 +1357,13 @@ function renderList() {
     ['section:1', 'Section'], ['type:1', 'Kind'], ['deg:-1', 'Most links'], ['words:-1', 'Longest']];
   const sortNow = `${sortKey}:${sortDir}`;
   if (!sorts.some(([val]) => val === sortNow)) sorts.push([sortNow, `${(cols.find(([key]) => key === sortKey) || [0, sortKey])[1]}, ${sortDir > 0 ? 'A to Z' : 'Z to A'}`]);
-  const bar = el('div', { className: 'filters' }, kinds,
+  const filters = el('div', { className: 'filters' }, kinds, el('div', { className: 'menus' },
     menu('Section', [['', 'All sections'], ...data.sections.filter((name) => nodes.some((n) => n.m.section === name)).map((name) => [name, name])], sectionFilter || '',
       (val) => { sectionFilter = val || null; applyFilters(); renderLegend(); }),
     menu('Dated', WHEN.map(([val, text]) => [val, val ? `${text} (${whenCount(val)})` : text]), whenFilter, (val) => { whenFilter = val; renderList(); }),
     menu('Show', FLAGS.filter(([val, , test]) => !val || val === flagFilter || flagCount(test)).map(([val, text, test]) => [val, val ? `${text} (${flagCount(test)})` : text]),
       flagFilter, (val) => { flagFilter = val; renderList(); }),
-    menu('Sort by', sorts, sortNow, (val) => { const [key, dir] = val.split(':'); sortBy(key, Number(dir)); }));
+    menu('Sort by', sorts, sortNow, (val) => { const [key, dir] = val.split(':'); sortBy(key, Number(dir)); })));
 
   const body = el('tbody');
   for (const node of rows) {
@@ -1319,7 +1379,7 @@ function renderList() {
       el('td', { className: 'sec' }, dot, node.m.section || 'Not in the index'),
       el('td', { className: 'num', textContent: node.m.type }), when,
       el('td', { className: 'num', textContent: String(node.deg) }));
-    tr.style.setProperty('--c', node.color);
+    tr.style.setProperty('--c', node.color); tr.dataset.file = node.m.file;
     tr.onclick = () => select(node);
     tr.onkeydown = (e) => { if (e.key === 'Enter') select(node); };
     body.append(tr);
@@ -1329,7 +1389,7 @@ function renderList() {
   if (filtered) tally.append(el('button', { className: 'link', textContent: 'Clear filters', onclick: () => {
     $('q').value = ''; query = ''; sectionFilter = null; kindFilter = null; whenFilter = flagFilter = ''; applyFilters(); renderLegend(); } }));
   const keep = document.activeElement && document.activeElement.getAttribute && document.activeElement.closest('.filters') ? document.activeElement.getAttribute('aria-label') : null;
-  sheet(bar, tally, rows.length ? el('table', {}, el('thead', {}, head), body)
+  sheet(filters, tally, rows.length ? el('table', {}, el('thead', {}, head), body)
                                 : el('p', { className: 'empty', textContent: 'No memories match. Loosen a filter, or clear them all.' }));
   if (keep) { const again = document.querySelector(`.filters select[aria-label="${keep}"]`); if (again) again.focus(); }
 }
@@ -1337,14 +1397,14 @@ function renderList() {
 async function post(path, body) {
   let res, out;
   // the browser's own words for a server that is gone ("Failed to fetch") say nothing about what to do
-  try { res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Hippocampus': '1' }, body: JSON.stringify(body) }); }
-  catch (err) { throw new Error('Hippocampus is not running, so nothing was changed. Start it again with: hippocampus ui'); }
+  try { res = await ask(path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Hippocampus': '1' }, body: JSON.stringify(body) }); }
+  catch (err) { throw signedOut ? err : new Error('Hippocampus is not running, so nothing was changed. Start it again with: hippocampus ui'); }
   try { out = await res.json(); } catch (err) { out = {}; }
   if (!res.ok || !out) throw new Error((out && out.error) || 'That did not work. Try again');
   return out;
 }
 
-function showInbox() { return !!(data && (data.inbox_on || data.inbox.length)); }   // the approval step is opt-in
+function showInbox() { return !!(data && (data.inbox_on || data.inbox.length || view === 'inbox')); }   // the approval step is opt-in; the page being read never goes away
 let inboxTexts = [];                                      // each Inbox card's text box and the text it started with
 const inboxEdited = () => inboxTexts.some(([box, raw]) => box.isConnected && box.value !== raw);
 function renderInbox() {
@@ -1392,7 +1452,7 @@ function renderInbox() {
           const raw = item.raw.replace(/\r\n/g, '\n'), front = raw.match(/^---\n([\s\S]*?)\n---\n?/);
           return `${item.description}\n\n${front ? raw.slice(front[0].length) : raw}`; })())) : null,
       el('details', {}, el('summary', { textContent: 'Edit the text before approving' }), text),
-      el('div', { className: 'row' }, approve, reject, ...(places.length ? [el('span', { className: 'meta', textContent: 'File under' }), section] : []))));
+      el('div', { className: 'row' }, approve, reject, places.length ? el('label', { className: 'file-under' }, el('span', { className: 'meta', textContent: 'File under' }), section) : null)));
   }
   sheet(col);
 }
@@ -1460,8 +1520,8 @@ function renderInsights() {
     band(tally((node) => node.m.section || 'Not in the index').map(([name, count]) => [name, count, name === 'Not in the index' ? UNFILED : colorOf(name)])));
   // every memory as one dot, set out by section (rows) and kind (columns)
   const kinds = tally((node) => node.m.type || 'no kind').map(([name]) => name), rowsOf = tally((node) => node.m.section || '').map(([name]) => name);
-  const grid = el('div', { className: 'matrix' }); grid.style.gridTemplateColumns = `minmax(110px, 190px) repeat(${kinds.length}, 1fr) 44px`;
-  grid.append(el('span', { className: 'head' }), ...kinds.map((kind) => el('span', { className: 'head', textContent: kind })), el('span', { className: 'head' }));
+  const grid = el('div', { className: 'matrix' }); grid.style.setProperty('--kinds', kinds.length);
+  grid.append(el('span', { className: 'head' }), ...kinds.map((kind) => el('span', { className: 'head', textContent: kind, title: kind })), el('span', { className: 'head' }));
   for (const name of rowsOf) {
     const mine = all.filter((node) => (node.m.section || '') === name), label = el('span', { className: 'row-name', textContent: name || 'Not in the index' });
     label.style.color = name ? colorOf(name) : UNFILED; grid.append(label);
@@ -1477,18 +1537,20 @@ function renderInsights() {
   part('What kind they are', 'One dot per memory: its section down the side, the kind it says it is across the top.', grid);
 
   // every memory as a dot in the week of its latest date
-  const W = 1000, DAY = 864e5, now = Date.now();
-  const oldest = Math.max(...all.map((node) => node.m.age_days)), span = Math.max(28, oldest + 1), bins = Math.min(48, Math.ceil(span / 7)), per = span / bins;
+  // on a phone the drawings are laid out for its width, so their dots and words keep their size
+  const narrow = window.innerWidth <= 760, W = narrow ? 400 : 1000, DAY = 864e5, now = Date.now();
+  const oldest = Math.max(...all.map((node) => node.m.age_days)), span = Math.max(28, oldest + 1), bins = Math.min(narrow ? 20 : 48, Math.ceil(span / 7)), per = span / bins;
   const stacks = Array.from({ length: bins }, () => []);
   for (const node of [...all].sort((a, b) => sectionIndex(a.m.section) - sectionIndex(b.m.section))) stacks[bins - 1 - Math.min(bins - 1, Math.floor(node.m.age_days / per))].push(node);
-  const busiest = Math.max(...stacks.map((stack) => stack.length)), colW0 = W / bins, step = Math.max(9, Math.min(18, colW0 / 2.2)), dotR = Math.min(6.5, step * 0.4);
+  const busiest = Math.max(...stacks.map((stack) => stack.length)), colW0 = W / bins, step = narrow ? clamp(280 / busiest, 5, 9) : Math.max(9, Math.min(18, colW0 / 2.2)), dotR = Math.min(6.5, step * 0.4);
   const across = Math.max(1, Math.min(Math.floor((colW0 - 4) / step), Math.ceil(busiest / 8))), tallest = Math.ceil(busiest / across);   // dots side by side in one week, and rows that makes
   const base = tallest * step + 34, colW = colW0, rhythm = svg('svg', { viewBox: `0 0 ${W} ${base + 30}`, class: 'rhythm', role: 'img', 'aria-label': 'Memories by the week of their latest date' });
   rhythm.append(svg('line', { x1: 0, x2: W, y1: base, y2: base, class: 'axis' }));
+  const weeks = Math.round(per / 7);                       // a long history has more than one week to a column
   let lastMonth = -1, lastX = -99;
   for (let b = 0; b < bins; b++) {
     const start = new Date(now - (bins - b) * per * DAY), x = b * colW + colW / 2;
-    if (start.getMonth() !== lastMonth && x - lastX > 60 && W - x > 90) {
+    if (start.getMonth() !== lastMonth && x - lastX > 60 && W - x > (narrow ? 70 : 90)) {
       const label = svg('text', { x: b * colW, y: base + 20, class: 'tick' }); label.textContent = start.toLocaleDateString(undefined, start.getMonth() === 0 ? { month: 'short', year: 'numeric' } : { month: 'short' });
       rhythm.append(svg('line', { x1: b * colW, x2: b * colW, y1: base, y2: base + 6, class: 'axis' }), label); lastMonth = start.getMonth(); lastX = x;
     }
@@ -1503,12 +1565,12 @@ function renderInsights() {
   rhythm.append(today);
   const peak = stacks.findIndex((stack) => stack.length === busiest);
   if (busiest > 1) {                                       // the busiest week is named, the way a plate names a part
-    const x = peak * colW + colW / 2, left = x > W * 0.5, top = base - tallest * step - 2, tx = x + (left ? -70 : 70);
+    const x = peak * colW + colW / 2, left = x > W * 0.5, top = base - tallest * step - 2, reach = narrow ? 24 : 70, tx = x + (left ? -reach : reach);
     const note = svg('text', { x: tx + (left ? -6 : 6), y: top - 8, class: 'note', 'text-anchor': left ? 'end' : 'start' });
-    note.textContent = `Busiest week: ${busiest} memories`;
+    note.textContent = `${weeks > 1 ? 'Most together' : 'Busiest week'}: ${busiest} memories`;
     rhythm.append(svg('line', { x1: x + (left ? -1 : 1) * (across * step / 2 + 4), y1: top + 6, x2: tx, y2: top - 12, class: 'leader' }), note);
   }
-  part('When they were last touched', 'One dot per memory, stacked in the week of the latest date it mentions. A ring marks one that may be out of date.', rhythm);
+  part('When they were last touched', `One dot per memory, stacked ${weeks > 1 ? `by the latest date it mentions, ${weeks} weeks to a column` : 'in the week of the latest date it mentions'}. A ring marks one that may be out of date.`, rhythm);
 
   // the links, drawn as arcs over the memories laid out section by section
   if (pairs.length) {
@@ -1539,7 +1601,7 @@ function renderInsights() {
         lastSection = node.m.section;
         starts.push([x, node]);
       }
-      const dot = svg('circle', { cx: x, cy: floor, r: 3 + Math.min(6, node.deg) * 0.75, fill: node.color, class: 'dot', tabindex: 0 });
+      const dot = svg('circle', { cx: x, cy: floor, r: (3 + Math.min(6, node.deg) * 0.75) * (narrow ? clamp(gap / 12, 0.4, 0.8) : 1), fill: node.color, class: 'dot', tabindex: 0 });
       const title = svg('title'); title.textContent = node.m.title; dot.append(title);
       dot.addEventListener('mouseenter', () => light(node)); dot.addEventListener('mouseleave', () => light(null));
       dot.addEventListener('focus', () => light(node)); dot.addEventListener('blur', () => light(null));
@@ -1547,7 +1609,16 @@ function renderInsights() {
       dots.set(node, dot);
     });
     let inked = -99;                                        // where the last name written ends
-    starts.forEach(([x, node], i) => {                      // each name gets the room up to where the next section starts
+    const ends = [];                                        // on a phone: the same for each line of names
+    if (narrow) for (const [x, node] of starts) {           // every name in full, on as many lines as that takes
+      const full = node.m.section || 'Not in the index', most = Math.floor(W / 7.6), text = full.length > most ? full.slice(0, most - 1) + '…' : full;
+      const wide = text.length * 7.6, from = clamp(x - 4, 0, Math.max(0, W - wide)), free = ends.findIndex((end) => end + 12 <= from), line = free < 0 ? ends.length : free;
+      ends[line] = from + wide;
+      const name = svg('text', { x: from, y: floor + 34 + line * 19, class: 'lobe', fill: node.color });
+      name.textContent = text; arcs.append(name);
+    }
+    if (ends.length > 1) arcs.setAttribute('viewBox', `0 0 ${W} ${floor + 44 + (ends.length - 1) * 19}`);
+    if (!narrow) starts.forEach(([x, node], i) => {                      // each name gets the room up to where the next section starts
       const last = i + 1 === starts.length, room = (last ? W + 12 : starts[i + 1][0]) - x - 8, full = node.m.section || 'Not in the index';
       const fit = Math.floor(room / 7.2), text = full.length <= fit ? full : fit >= 6 ? full.slice(0, fit - 1).trimEnd() + '…' : '';
       // the last section has nothing to its right, so a name too long for it is set back from the right edge if that is clear
@@ -1638,7 +1709,7 @@ function renderHealth() {
       : todo ? `${r.total === 1 ? 'One memory' : r.total + ' memories'} checked. Each item below says what was found, why it matters and what to do about it.`
       : `${r.total === 1 ? 'One memory' : r.total + ' memories'} checked. What was looked at is listed below.`));
   const passed = [];                                       // the checks that found nothing, said in a line each
-  const AUTO = 'auto', later = [];                                        // found, but nothing the user has to do: folded away below
+  const AUTO = r.tidied ? 'auto' : '', later = [];                                        // found, but nothing the user has to do: folded away below
   const group = (title, why, serious, rows, render, fine, handled) => {
     if (!rows.length) { if (fine && r.total) passed.push(fine); return; }
     const ul = el('ul');
@@ -1765,14 +1836,15 @@ function renderHealth() {
     };
     const box = el('section', { className: 'group cloud' + (wrong ? ' serious' : ' fine') },
       el('h2', {}, wrong ? 'The cloud copy needs a look' : 'Cloud copy', el('span', { className: 'n', textContent: wrong ? String(wrong) : 'in step' }), el('span', { className: 'push' }), sync),
-      el('p', { className: 'why', textContent: `Claude Duet and claude.ai read a copy of your notes. ${s.pushed || 0} notes uploaded ${ago(s.pushed_at)}; cloud saves last brought down ${ago(s.pulled_at)}. Session transcripts never leave this computer.` }));
+      el('p', { className: 'why', textContent: `Claude Duet and claude.ai read a copy of your notes. ${s.pushed || 0} notes uploaded ${ago(s.pushed_at)}; cloud saves last brought down ${ago(s.pulled_at)}. Session transcripts are not uploaded.` }));
     if (wrong) box.append(el('ul', {}, ...s.attention.map((text) => el('li', { textContent: text }))));
     col.append(box);
   }
   if (later.length) col.append(el('details', { className: 'group tidy' },
     el('summary', {}, el('h2', {}, 'Nothing you need to do', el('span', { className: 'n quiet', textContent: String(later.length) }))),
     el('p', { className: 'why' }, el('strong', { textContent: 'Not in the count above. ' }),
-      'The nightly tidy-up merges notes that are one topic, lists missing notes in MEMORY.md and undoes broken links by itself. "Still true?" is there for when you feel like going through old notes.'),
+      r.tidied ? 'The nightly tidy-up merges notes that are one topic, lists missing notes in MEMORY.md and undoes broken links by itself. ' : '',
+      '"Still true?" is there for when you feel like going through old notes.'),
     ...later));
   if (passed.length) col.append(el('section', { className: 'group fine passed' }, el('h2', {}, 'Checked and fine'),
     el('ul', {}, ...passed.map((text) => el('li', { textContent: text })))));
@@ -1784,7 +1856,7 @@ function renderHealth() {
       data.inbox_on, set((on) => ({ inbox: on }), (on) => (on ? 'Memories Claude saves now wait in the Inbox' : 'Memories Claude saves now go straight in'))));
   if (s.on) settings.append(switchRow('Share session summaries with cloud apps',
     'On: a line or two on each recent Claude Code session is uploaded with your notes, so Claude Duet can say what was worked on. Off: only notes are uploaded.',
-    s.share_summaries, set((on) => ({ share_summaries: on }), (on) => (on ? 'Session summaries will be uploaded at the next sync' : 'Session summaries stay on this computer'))));
+    s.share_summaries, set((on) => ({ share_summaries: on }), (on) => (on ? 'Session summaries will be uploaded at the next sync' : 'Session summaries will be taken out of the cloud copy at the next sync'))));
   if (!data.demo) {
     const path = el('input', { type: 'text', className: 'input', placeholder: 'Path to the export zip from claude.ai' });
     path.setAttribute('aria-label', 'Path to the claude.ai export');
@@ -1849,9 +1921,11 @@ function renderSessions() {
 }
 
 /* ---------- skills: what Claude can already do, and repeats that could become skills ---------- */
-let skillData = null, skillQuery = '';
+let skillData = null, skillQuery = '', skillsFailed = '';
 async function loadSkills() {
-  try { skillData = await (await fetch('/api/skills')).json(); } catch (err) { skillData = null; }
+  skillsFailed = '';
+  try { skillData = await (await ask('/api/skills')).json(); }
+  catch (err) { skillsFailed = signedOut ? SIGNED_OUT : 'The skills could not be read. Is Hippocampus still running?'; }
   const n = skillData ? skillData.suggested : 0;
   $('tab-skills').replaceChildren('Skills', n ? el('span', { className: 'n', textContent: String(n) }) : '');
   if (view === 'skills') renderSkills();
@@ -1864,7 +1938,7 @@ async function copyText(text, done) {
   try { await navigator.clipboard.writeText(text); toast(done); } catch (err) { toast('Could not copy. Select the text and copy it instead', true); }
 }
 function renderSkills() {
-  if (!skillData) return sheet(el('div', { className: 'col skills' }, pageHead('Skills'), el('p', { className: 'empty', textContent: 'Loading…' })));
+  if (!skillData) return sheet(el('div', { className: 'col skills' }, pageHead('Skills'), el('p', { className: 'empty', textContent: skillsFailed || 'Loading…' })));
   const d = skillData;
   const col = el('div', { className: 'col skills' }, pageHead('Skills',
     `A request you make in ${d.notice} sessions shows up as a repeat; at ${d.suggest} it is suggested as a skill. Each session counts once. Sessions last sorted ${ago(d.last_scan)} (${d.seen} so far); the nightly read sorts newer ones.`));
@@ -1980,6 +2054,7 @@ function setView(name) {
   if (name === 'insights') renderInsights();
   if (name === 'skills') { renderSkills(); loadSkills(); }
   if (name === 'sessions') renderSessions();
+  $('tab-inbox').hidden = !showInbox();                    // emptied while it was open: the tab goes once the page is left
   if (changed) $('sheet').scrollTop = 0;                   // a page opens at its top, not where the last one was left
   renderLegend();
 }
@@ -1994,7 +2069,7 @@ $('q').addEventListener('input', () => {
 $('q').addEventListener('keydown', async (e) => {
   if (e.key !== 'Enter' || !query) return;
   try {
-    const found = await (await fetch('/api/search?q=' + encodeURIComponent(query))).json();
+    const found = await (await ask('/api/search?q=' + encodeURIComponent(query))).json();
     const parts = [el('h2', { textContent: `Search: ${query}` })];
     const mems = found.memories.map((h) => byName.get(h.name) || nodes.find((n) => n.m.stem === h.name)).filter(Boolean);
     parts.push(...related('Memories', mems));
@@ -2007,7 +2082,7 @@ $('q').addEventListener('keydown', async (e) => {
           .map((part, i) => (i % 2 ? el('mark', { textContent: part }) : part)))));
     }
     selected = null; openPanel(...parts);
-  } catch (err) { toast('Search failed. Is Hippocampus still running?', true); }
+  } catch (err) { toast(signedOut ? SIGNED_OUT : 'Search failed. Is Hippocampus still running?', true); }
 });
 document.addEventListener('keydown', (e) => {
   const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
@@ -2041,7 +2116,7 @@ function showTour(step) {
   const count = nodes.length === 1 ? 'one memory' : `${nodes.length} memories`;
   box.replaceChildren(
     el('h2', { id: 'tour-title', textContent: stop ? stop.title : 'This is what Claude Code remembers' }),
-    el('p', { textContent: stop ? stop.text : `${count[0].toUpperCase() + count.slice(1)}, read from ${data.memory_dir}. Nothing here leaves your computer. A short tour shows the ways to look at them.` }),
+    el('p', { textContent: stop ? stop.text : `${count[0].toUpperCase() + count.slice(1)}, read from ${data.memory_dir}. ${data.sync?.on ? 'Remote mode is on: a copy of your notes is uploaded to your own Cloudflare account.' : 'Nothing is sent by default.'} A short tour shows the ways to look at them.` }),
     el('div', { className: 'row' },
       stop ? el('span', { className: 'step', textContent: `${step} of ${TOUR.length}` }) : null,
       stop ? button('Back', step - 1, false) : button('Skip', -1, false),
@@ -2054,8 +2129,8 @@ $('tour-open').onclick = () => showTour(nodes.length ? 0 : -1);
 let stateSeen = '';
 async function load(quiet = false) {
   let fresh;
-  try { fresh = await (await fetch('/api/state')).json(); }
-  catch (err) { return quiet ? null : toast('Hippocampus is not running. Start it again with: hippocampus ui', true); }
+  try { fresh = await (await ask('/api/state')).json(); }
+  catch (err) { return quiet || signedOut ? null : toast('Hippocampus is not running. Start it again with: hippocampus ui', true); }
   // nothing changed since the last look (the time of the check aside): leave the page as it is, where it is
   const sign = JSON.stringify(fresh, (key, value) => (key === 'checked' ? undefined : value));
   if (data && sign === stateSeen) return;
@@ -2071,7 +2146,6 @@ async function load(quiet = false) {
   const r = data.review, issues = needsYou(r, data.sync || {});   // the same count the Health page opens with
   $('tab-inbox').replaceChildren('Inbox', data.inbox.length ? el('span', { className: 'n', textContent: String(data.inbox.length) }) : '');
   $('tab-inbox').hidden = !showInbox();
-  if (view === 'inbox' && !showInbox()) setView('brain');
   issueCount = issues;
   $('tab-health').replaceChildren('Health', issues ? el('span', { className: 'n', textContent: String(issues) }) : '');
   loadSkills();
@@ -2119,12 +2193,17 @@ function setViewQuiet() {
   $('hint').textContent = HINTS[view] || '';
 }
 
-window.addEventListener('resize', resize);
+let wasNarrow = window.innerWidth <= 760;
+window.addEventListener('resize', () => {
+  resize();
+  const isNarrow = window.innerWidth <= 760;              // the Insights drawings have a layout for each
+  if (isNarrow !== wasNarrow) { wasNarrow = isNarrow; if (view === 'insights' && data) renderInsights(); }
+});
 // the bar wraps onto more rows in a narrow window; the pages under it start where it really ends
 const bar = document.querySelector('.bar'), measureBar = () => document.documentElement.style.setProperty('--bar-h', bar.offsetHeight + 'px');
 if (window.ResizeObserver) new ResizeObserver(measureBar).observe(bar); else window.addEventListener('resize', measureBar);
 measureBar();
-setInterval(() => { fetch('/api/ping').catch(() => {}); }, 30000);
+setInterval(() => { if (!signedOut) fetch('/api/ping').catch(() => {}); }, 30000);
 // opened as its own window (/?app) there is no title bar, so the page offers the way out; F11 brings the title bar back
 if (new URLSearchParams(location.search).has('app')) {
   $('quit').hidden = false; $('quit').onclick = () => window.close();
@@ -2142,7 +2221,7 @@ if (new URLSearchParams(location.search).has('app')) {
 // Claude saves memories while the app sits open, so it looks again by itself: when the window is shown or picked, and every 20 seconds while it is in view
 document.addEventListener('visibilitychange', () => { if (!document.hidden && data) load(true); });
 window.addEventListener('focus', () => { if (data) load(true); });
-setInterval(() => { if (!document.hidden && data) load(true); }, 20000);
+setInterval(() => { if (!document.hidden && data && !signedOut) load(true); }, 20000);
 resize();
 cam.cx = W / 2;
 // the brain is built once its surface has arrived; the 3D drawing (brain3d.js) waits for the same moment

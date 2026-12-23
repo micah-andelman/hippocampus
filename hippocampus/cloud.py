@@ -4,6 +4,9 @@ Nothing here runs unless the user has set remote mode up (<data folder>/remote.j
 
     {"namespace_id": "<MEMORY_KV id>", "exclude": ["a-note-to-keep-local"], "allow": ["a-note-the-secret-check-held"]}
 
+The cloud copy holds one memory folder. When each project has its own, the first sync writes the one it used into
+remote.json as "memory_dir", and no other project's folder is uploaded after that.
+
 `pull` brings down notes a cloud Claude app saved. One that cannot go straight into the memory folder (no
 section given, or the same note changed on this computer too) waits in the approval inbox instead of being
 skipped, so a cloud save is never silently lost. `push` uploads the notes and MEMORY.md, never transcripts,
@@ -19,11 +22,12 @@ import subprocess
 import sys
 import tempfile
 import time
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import review, store
-from .config import Paths
+from . import index, programs, review, store
+from .config import Paths, private_dir, shared_memory_dir
 
 SOON_SECONDS = 8                  # how long an upload asked for by a save waits for more saves
 SUMMARY_DAYS = 30                 # how far back uploaded session summaries go, when the user shares them
@@ -43,6 +47,10 @@ _SECRETS = [
         # also as part of a setting's name: DB_PASSWORD=, client_secret:, SECRET_KEY=, "api_key": ...
         r"(?i)(?<![A-Za-z0-9])(?:password|passwd|passphrase|api[_ -]?key|secret|token)(?:_[A-Za-z0-9]+)*[\"']?\s*[:=]\s*[\"'`]?"
         r"(?=[^\s\"'`]*\d)(?=[^\s\"'`]*[A-Za-z])[^\s\"'`]{12,}")),
+    ("a password", re.compile(r"(?i)\b(?:password|passphrase|passcode)\s+(?:is|was)\s+[\"'`]?(?=[^\s\"'`]*\d)(?=[^\s\"'`]*[A-Za-z])"
+                              r"[^\s\"'`]{6,}")),
+    ("a link with a password in it", re.compile(r"(?i)\b[a-z][a-z0-9+.-]*://[^\s/:@]*:(?!(?:password|pass|pwd)@)[^\s/@<>${}*]{3,}@")),
+    ("a Social Security number", re.compile(r"(?<![\d-])(?!000|666|9)\d{3}-(?!00)\d{2}-(?!0000)\d{4}(?![\d-])")),
     ("a link with a key in it", re.compile(r"(?i)[?&](?:token|key|secret|sig|signature|auth|access_token)=[^&\s)]{16,}")),
 ]
 
@@ -134,11 +142,13 @@ class Wrangler:
 
     def __init__(self, conf: dict):
         self.ns = conf["namespace_id"]
-        here = Path(conf.get("wrangler_dir") or Path(__file__).resolve().parent.parent / "remote")
-        self.cwd = here if here.is_dir() else None
+        here = Path(conf.get("wrangler_dir") or Path(__file__).resolve().parent.parent / "remote").expanduser()
+        self.cwd = str(here) if here.is_absolute() and here.is_dir() else programs.safe_dir()    # never the open project
 
     def _run(self, *args: str) -> str:
-        npx = "npx.cmd" if os.name == "nt" else "npx"
+        npx = programs.find("npx")
+        if not npx:
+            raise RuntimeError("npx was not found; install Node.js")
         flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
         out = subprocess.run([npx, "--yes", "wrangler", "kv", "key", *args, "--namespace-id", self.ns, "--remote"],
                              cwd=self.cwd, capture_output=True, text=True, encoding="utf-8", errors="replace",
@@ -215,10 +225,14 @@ def bundle(paths: Paths, conf: dict) -> tuple[dict, list[dict]]:
     allow = {e.lower().removesuffix(".md") for e in conf.get("allow", [])}
     files, held = {}, []
     for p in sorted(paths.memory_dir.glob("*.md")):
-        if p.name == "MEMORY.md" or not store.is_plain_file(p) or p.stem.lower() in exclude:
+        if p.name == "MEMORY.md" or not store.is_plain_file(p):
             continue
         text = store._read_text(p)
-        why = "" if p.stem.lower() in allow else secret_reason(text)
+        names = {p.stem.lower(), store._split(text)[0].get("name", "").lower()}     # either may be what was written down
+        if names & exclude:
+            exclude.add(p.stem.lower())
+            continue
+        why = "" if names & allow else secret_reason(text)
         if why:
             held.append({"name": p.stem, "why": why})
             continue
@@ -228,15 +242,23 @@ def bundle(paths: Paths, conf: dict) -> tuple[dict, list[dict]]:
     if hidden:   # keep notes that are not uploaded out of the overview too
         index_text = "\n".join(l for l in index_text.splitlines() if not any(f"({h}.md)" in l.lower() for h in hidden))
     out = {"index": index_text, "files": files, "inbox": store.inbox_on(paths),
-           "health": review.format_review(review.review(paths)).split("\n", 1)[-1].strip()}
+           "health": review.format_review(review.review(paths, leave_out=hidden)).split("\n", 1)[-1].strip()}
     from . import digest                                  # here, not at the top: digest imports patterns
     if digest.sharing(paths):
-        out["sessions"] = digest.recent(paths, SUMMARY_DAYS)
+        # before 0.3.8 the nightly read summarised imported claude.ai chats too; those are never uploaded
+        out["sessions"] = [row for row in digest.recent(paths, SUMMARY_DAYS) if row["project"] != "claude.ai"]
     return out, held
 
 
 def push(paths: Paths, conf: dict, kv=None, force: bool = False) -> dict:
     """Upload the notes. Skipped when nothing has changed since the last upload."""
+    try:
+        left_out = paths.project and index.is_excluded(paths.memory_dir, index.load_exclusions(paths))
+    except index.ExclusionError as exc:
+        raise RuntimeError(str(exc)) from exc
+    if left_out:
+        raise RuntimeError("this project is on your exclude list, so its notes are not uploaded. Anything uploaded before "
+                           "is still in the cloud copy; remote/README.md says how to erase it")
     kv = kv or Wrangler(conf)
     data, held = bundle(paths, conf)
     sums = {name: _sha(text) for name, text in data["files"].items()}
@@ -254,6 +276,30 @@ def push(paths: Paths, conf: dict, kv=None, force: bool = False) -> dict:
     return result
 
 
+def _same_folder(a: Path, b: Path) -> bool:
+    return os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
+
+
+def _pinned(paths: Paths, conf: dict) -> Path | None:
+    """The one memory folder the cloud copy holds, once it is settled."""
+    folder = conf.get("memory_dir")
+    return Path(folder).expanduser() if isinstance(folder, str) and folder else None
+
+
+def _settle(paths: Paths, conf: dict) -> tuple[Paths, list[str]]:
+    """The folder to sync: the one written in remote.json. Without one, and when each project has its own folder, this
+    one is written there, so a later sync from another project cannot upload that project's notes in its place."""
+    folder = _pinned(paths, conf)
+    if folder:
+        return replace(paths, memory_dir=folder), []
+    if shared_memory_dir(data=paths.data_dir):
+        return paths, []
+    conf["memory_dir"] = os.path.abspath(paths.memory_dir)
+    _write_json(conf_file(paths), conf)
+    return paths, [f"the cloud copy holds this memory folder and no other: {paths.memory_dir} (\"memory_dir\" in "
+                   f"{conf_file(paths).name} changes it)"]
+
+
 def sync(paths: Paths, what: str = "both", kv=None, force: bool = False) -> tuple[int, list[str]]:
     """Run a sync. Returns (exit code, lines to print). The code is 1 when anything needs the user's attention,
     so a scheduled task shows it as failed instead of logging success over a problem."""
@@ -263,6 +309,7 @@ def sync(paths: Paths, what: str = "both", kv=None, force: bool = False) -> tupl
                    "See remote/README.md."]
     lines, bad = [], False
     try:
+        paths, lines = _settle(paths, conf)
         kv = kv or Wrangler(conf)
         if what in ("pull", "both"):
             got = pull(paths, conf, kv)
@@ -301,13 +348,18 @@ def request_push(paths: Paths) -> bool:
     conf = load_conf(paths)
     if conf is None or conf.get("push_on_save", True) is False:
         return False
-    env = dict(os.environ, PYTHONPATH=str(Path(__file__).resolve().parent.parent) + os.pathsep
-               + os.environ.get("PYTHONPATH", ""))
+    folder = _pinned(paths, conf)
+    if folder is None:                    # one shared folder; with one for each project, the first sync settles which
+        folder = shared_memory_dir(data=paths.data_dir)
+        if folder is None or not _same_folder(folder, paths.memory_dir):
+            return False
     flags = (subprocess.CREATE_NO_WINDOW | subprocess.DETACHED_PROCESS) if os.name == "nt" else 0
     try:
-        subprocess.Popen([sys.executable, "-X", "utf8", "-m", "hippocampus", "--memory-dir", str(paths.memory_dir),
-                          "sync", "push", "--soon"], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                         stderr=subprocess.DEVNULL, creationflags=flags, start_new_session=os.name != "nt")
+        subprocess.Popen([sys.executable, "-E", "-X", "utf8", str(Path(__file__).resolve().with_name("launch.py")),
+                          "--memory-dir", os.path.abspath(folder),
+                          "sync", "push", "--soon"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, creationflags=flags, start_new_session=os.name != "nt",
+                         cwd=programs.safe_dir())
         return True
     except OSError:
         return False
@@ -316,7 +368,7 @@ def request_push(paths: Paths) -> bool:
 def push_soon(paths: Paths, wait: float = SOON_SECONDS, kv=None) -> int:
     """Wait a moment, then upload, unless a later save has started an upload of its own (it will carry this one)."""
     mine = f"{time.time()}-{os.getpid()}"
-    paths.data_dir.mkdir(parents=True, exist_ok=True)
+    private_dir(paths.data_dir)
     _wanted_file(paths).write_text(mine, encoding="utf-8")
     time.sleep(wait)
     try:

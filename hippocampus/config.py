@@ -50,12 +50,19 @@ class Paths:
         return self.data_dir / "settings.json"
 
     @property
+    def project(self) -> str:
+        """The project this memory folder belongs to (its folder name under projects_dir); "" for any other folder."""
+        folder, projects = Path(os.path.abspath(self.memory_dir)), Path(os.path.abspath(self.projects_dir))
+        return folder.parent.name if folder.name == "memory" and folder.parent.parent == projects else ""
+
+    # Old versions are kept apart by project: two projects can each have a note of the same name.
+    @property
     def rejected_dir(self) -> Path:
-        return self.data_dir / "rejected"
+        return self.data_dir / "rejected" / self.project
 
     @property
     def replaced_dir(self) -> Path:
-        return self.data_dir / "replaced"
+        return self.data_dir / "replaced" / self.project
 
 
 def claude_dir() -> Path:
@@ -110,6 +117,14 @@ def project_memory_dir(projects_dir: Path, cwd: Path | str) -> Path:
     return projects_dir / encode_project(project_root(cwd)) / "memory"
 
 
+def session_memory_dir(projects_dir: Path, transcript: Path, cwd: str) -> Path:
+    """The memory folder of the project a session ran in. `cwd` is what the transcript says; it counts only when it
+    fits the folder Claude Code filed the transcript under."""
+    if cwd and encode_project(cwd).lower() == transcript.parent.name.lower():
+        return project_memory_dir(projects_dir, cwd)
+    return transcript.parent / "memory"
+
+
 def setting_memory_dir() -> Path | None:
     try:
         settings = json.loads((claude_dir() / "settings.json").read_text(encoding="utf-8"))
@@ -121,6 +136,14 @@ def setting_memory_dir() -> Path | None:
 
 def data_dir() -> Path:
     return Path(os.environ.get("HIPPOCAMPUS_DATA_DIR") or Path.home() / ".hippocampus")
+
+
+def private_dir(folder: Path) -> Path:
+    """Make a folder only its owner can open (macOS, Linux), also when an earlier version made it readable by all."""
+    folder.mkdir(parents=True, exist_ok=True)
+    if os.name != "nt":
+        folder.chmod(0o700)
+    return folder
 
 
 def standalone_memory_dir() -> Path:
@@ -148,8 +171,14 @@ def set_own_memory_dir(folder: Path, data: Path | None = None) -> None:
     except (OSError, ValueError):
         settings = {}
     settings["memory_dir"] = str(folder)
-    file.parent.mkdir(parents=True, exist_ok=True)
+    private_dir(file.parent)
     file.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
+
+
+def shared_memory_dir(given: Path | str | None = None, data: Path | None = None) -> Path | None:
+    """The one memory folder in use for every project, when the user has chosen one; None when each project has its own."""
+    chosen = given or os.environ.get("HIPPOCAMPUS_MEMORY_DIR") or setting_memory_dir() or own_memory_dir(data)
+    return Path(chosen).expanduser() if chosen else None
 
 
 def _has_memories(folder: Path) -> bool:
@@ -188,8 +217,7 @@ def discover_memory_dirs(projects_dir: Path | None = None) -> list[Path]:
 def load_paths(memory_dir: Path | str | None = None, cwd: Path | None = None) -> Paths:
     projects_dir = Path(os.environ.get("HIPPOCAMPUS_PROJECTS_DIR") or claude_dir() / "projects")
     data = data_dir()
-    chosen = (memory_dir or os.environ.get("HIPPOCAMPUS_MEMORY_DIR") or setting_memory_dir()
-              or own_memory_dir(data))
+    chosen = shared_memory_dir(memory_dir, data)
     if not chosen and cwd is not None:
         chosen = project_memory_dir(projects_dir, cwd)   # Claude Code creates it on first save
     if not chosen:
