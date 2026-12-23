@@ -640,10 +640,9 @@ body.signed-out :is(.legend, .hint, .tour, .toast) { margin-bottom: var(--notice
 
 /* insights: four large figures, then drawings of the same counts; no boxes, only rules */
 .sheet .col.insights { max-width: 1040px; }
-.insights h1 { color: var(--fog); font: 500 14px var(--ui); margin: 6px 0 0; }
 .insights .opening { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 48px; align-items: end; margin: 22px 0 44px; }
 .insights .figure.lead { border: 0; padding: 0; }
-.insights .figure.lead .num { color: var(--copper); font-size: clamp(120px, 19vw, 248px); line-height: .82; letter-spacing: -.035em; }
+.insights .figure.lead .num { color: var(--copper); font-size: clamp(72px, 9vw, 128px); line-height: .86; letter-spacing: -.035em; }
 .insights .figure.lead .what { font: italic 20px var(--read); color: var(--paper); margin-top: 16px; }
 .insights .lede { font: 21px/1.5 var(--read); max-width: 30em; margin: 0 0 6px; color: var(--paper); }
 .insights .lede .link { font: inherit; }
