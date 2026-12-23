@@ -545,6 +545,7 @@ body.signed-out :is(.legend, .hint, .tour, .toast) { margin-bottom: var(--notice
 @media (min-width: 861px) and (max-width: 1345px) {
   .bar { gap: 10px 9px; padding-left: 20px; padding-right: 20px; }
   .mark { margin-right: 0; }
+  .mark:has(a.demo) #demo { display: none; }               /* the hosted demo has a link there as well */
   .views button { padding: 0 8px; }
   .help { padding: 0 8px; }
   .gear { margin-left: -4px; padding: 0; }

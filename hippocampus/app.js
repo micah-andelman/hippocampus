@@ -2026,18 +2026,18 @@ const clock = (ts) => { const d = new Date(ts); return isNaN(d) ? '' : d.toLocal
 let skillData = null, skillQuery = '', skillsFailed = '', skillsAgain = 0;
 let skillPart = 'find', skillFrom = '', skillShow = '', skillSort = '', skillOpen = '';      // skillOpen: the one showing its full text
 const skillGroups = new Set(['Favourites', 'Used lately', 'Yours']);                       // the groups that are open
-async function loadSkills() {
+async function loadSkills(redraw = false) {
   skillsFailed = '';
   let fresh = null;
   try { fresh = await (await ask('/api/skills')).json(); }
   catch (err) { skillsFailed = signedOut ? SIGNED_OUT : 'The skills could not be read. Is Hippocampus still running?'; }
   const same = fresh && skillData && JSON.stringify(fresh) === JSON.stringify(skillData);
-  if (fresh) skillData = fresh;
+  if (fresh && !same) skillData = fresh;                   // the rows on the page hold on to the old one until they are redrawn
   const n = skillData ? skillData.suggested : 0;
   $('tab-skills').replaceChildren('Skills', n ? el('span', { className: 'n', textContent: String(n) }) : '');
   clearTimeout(skillsAgain);
   if (fresh && fresh.counted === false && view === 'skills') skillsAgain = setTimeout(() => { if (view === 'skills') loadSkills(); }, 4000);
-  if (view === 'skills' && !same) renderSkills();
+  if (view === 'skills' && !same && (redraw || !document.querySelector('.draft'))) renderSkills();       // never under a draft being written
 }
 /* the same rules as search() in skills.py, so the app and Claude find the same ones */
 const FILLER = new Set('a an and any are can could do does for from have how i in is it me my of on or skill skills some that the there this to use want what which with you'.split(' '));
@@ -2264,7 +2264,7 @@ function findSkills(d, col) {
 }
 function suggestSkills(d, col) {
   const setStatus = async (p, status, done) => {
-    try { await post('/api/pattern', { id: p.id, status }); toast(done); await loadSkills(); } catch (err) { toast(err.message, true); }
+    try { await post('/api/pattern', { id: p.id, status }); toast(done); await loadSkills(true); } catch (err) { toast(err.message, true); }
   };
   const showDraft = (p, button) => {
     const card = button.closest('.card'), old = card.querySelector('.draft');

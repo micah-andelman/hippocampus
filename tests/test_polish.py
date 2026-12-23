@@ -96,6 +96,11 @@ class PageTests(unittest.TestCase):
         self.assertIn("onclick: () => readSession(hit.ref, hit.idx, words)", APP)
         self.assertIn("if (reading) return;", APP[APP.index("function renderSessions()"):][:200])     # a refresh leaves it alone
 
+    def test_a_refresh_of_the_skills_keeps_what_the_page_holds(self):
+        load = APP[APP.index("async function loadSkills("):APP.index("const FILLER =")]
+        self.assertIn("if (fresh && !same) skillData = fresh;", load)
+        self.assertIn("(redraw || !document.querySelector('.draft'))", load)
+
     def test_the_search_hint_changes_once_it_has_searched(self):
         self.assertIn("$('q-tip').textContent = SEARCHED;", APP)
         self.assertIn("$('q-tip').textContent = TIP;", APP)
