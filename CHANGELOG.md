@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.10
 
 - **Insights is redrawn.** It shows how your memories have grown, how fresh each section is, and which ones the others lean on. Every figure opens the memories behind it. The arcs, the table of kinds and the list of longest memories are gone.
 
