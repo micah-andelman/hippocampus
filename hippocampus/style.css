@@ -469,7 +469,6 @@ body.signed-out :is(.legend, .hint, .tour, .toast) { margin-bottom: var(--notice
 @media (min-width: 861px) and (max-width: 1180px) { body.panel-open .hint { display: none; } }
 @media (max-width: 860px) {
   .bar { gap: 6px 10px; padding: 12px 14px 14px; }
-  .search { order: 5; flex-basis: 100%; max-width: none; min-width: 0; }
   .folder { order: 6; }
   .sheet { padding: 14px 14px 80px; }
   .legend { left: 8px; bottom: 8px; }
@@ -480,19 +479,29 @@ body.signed-out :is(.legend, .hint, .tour, .toast) { margin-bottom: var(--notice
   .page-actions { margin-top: 12px; }
   .card, .group, .load { padding: 16px; }
 }
-/* a phone: the name and the tour share the first row, the views take the second, the search the third */
+/* a phone: the name, search and + New share the first row; every view is on one strip in the second */
 @media (max-width: 700px) {
+  .bar { padding: 8px 14px 10px; }
   .mark { flex: 1 1 auto; margin-right: 0; }
-  .add { padding: 0 12px; }
-  .help { padding: 0 8px; }
-  .help { order: 1; }
-  .add { order: 1; }
+  .add { padding: 0 12px; order: 1; height: 40px; }
   .quit { order: 2; }
-  .views { order: 3; overflow-x: auto; max-width: 100%; scrollbar-width: none; }
-  .views { padding: 2px; }
-  .views button { height: 38px; padding: 0 10px; }
+  .views { order: 3; position: relative; flex: 1 1 100%; overflow-x: auto; max-width: 100%; padding: 2px; scrollbar-width: none;
+    mask-image: linear-gradient(90deg, #000 calc(100% - 44px), rgba(0, 0, 0, .25)); }
+  .views::after { content: ''; flex: 0 0 30px; }            /* the last name can slide clear of the fade */
+  .views.side { display: none; }                            /* its buttons are on the strip (app.js, oneStrip) */
+  .views button { height: 38px; padding: 0 11px; }
   .views button, .filters .kinds button { flex: none; }
-  .help { height: 40px; }
+  /* the search is a round button until it is tapped, then the whole first row */
+  .search { flex: 0 0 40px; min-width: 0; margin: 0; position: static; }
+  .search input { height: 40px; padding: 0; cursor: pointer; background-position: center; color: transparent; }
+  .search input::placeholder { color: transparent; }
+  .search:has(input:not(:placeholder-shown)) input { border-color: var(--copper); }       /* a search is still on */
+  .search::after, .search .count, .search .tip { display: none; }
+  .search:focus-within { height: 40px; }
+  .search input:focus { position: absolute; z-index: 1; top: 8px; left: 14px; width: calc(100% - 28px); padding: 0 64px 0 36px; cursor: text;
+    background-color: var(--slate); background-position: 12px 50%; color: var(--paper); }
+  .search input:focus::placeholder { color: var(--fog); }
+  .search:focus-within .count { display: block; z-index: 2; top: 18px; right: 28px; }
   .add .long { display: none; }
   .mark:has(a.demo) #demo { display: none; }               /* the hosted demo: its link stays, the tour's first card says it is a demo */
   .filters .kinds { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; scrollbar-width: none; }

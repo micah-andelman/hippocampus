@@ -18,5 +18,16 @@ class TopBarTests(unittest.TestCase):
         self.assertIn(".panel { top: calc(var(--bar-h) - 9px)", wide[:400])           # the panel starts where the bar ends
 
 
+class PhoneHeaderTests(unittest.TestCase):
+    def test_every_view_is_on_one_strip_and_comes_back(self):
+        self.assertIn("if (phone.matches) strip.append($('tab-skills'), $('tab-inbox'), $('tab-health'), $('tour-open'));", APP)
+        self.assertIn("upkeep.append($('tab-skills'), $('tab-inbox'), $('tab-health')); upkeep.after($('tour-open'));", APP)
+        phone = STYLE[STYLE.index("/* a phone: the name, search and + New share the first row"):]
+        self.assertIn(".views.side { display: none; }", phone)                        # its buttons have moved to the strip
+
+    def test_a_search_that_is_on_still_shows_when_the_box_is_folded(self):
+        self.assertIn(".search:has(input:not(:placeholder-shown)) input { border-color: var(--copper); }", STYLE)
+
+
 if __name__ == "__main__":
     unittest.main()

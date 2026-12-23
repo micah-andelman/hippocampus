@@ -2035,6 +2035,8 @@ function setView(name) {
   const changed = name !== view;
   view = name;
   for (const button of document.querySelectorAll('.views button')) button.setAttribute('aria-selected', String(button.dataset.view === name));
+  const tab = document.querySelector('.views [aria-selected="true"]');
+  if (phone.matches && tab) strip.scrollTo({ left: tab.offsetLeft - (strip.clientWidth - tab.offsetWidth) / 2, behavior: reduced ? 'auto' : 'smooth' });
   const onStage = STAGE_VIEWS.includes(name);
   $('sheet').hidden = onStage;
   $('sheet').classList.toggle('beside-legend', name === 'list');
@@ -2059,6 +2061,13 @@ function setView(name) {
   renderLegend();
 }
 for (const button of document.querySelectorAll('.views button')) button.onclick = () => setView(button.dataset.view);
+// on a phone the two sets of views and the tour are one strip that slides sideways, so the bar takes two rows and not four
+const phone = matchMedia('(max-width: 700px)'), [strip, upkeep] = document.querySelectorAll('.views');
+function oneStrip() {
+  if (phone.matches) strip.append($('tab-skills'), $('tab-inbox'), $('tab-health'), $('tour-open'));
+  else { upkeep.append($('tab-skills'), $('tab-inbox'), $('tab-health')); upkeep.after($('tour-open')); }
+}
+phone.addEventListener('change', oneStrip); oneStrip();
 
 $('q').addEventListener('input', () => {
   const was = query; query = $('q').value.trim();
