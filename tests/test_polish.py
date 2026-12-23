@@ -66,5 +66,34 @@ class HealthTests(unittest.TestCase):
         self.assertIn('id="settings-open"', (ROOT / "hippocampus" / "page.html").read_text(encoding="utf-8"))
 
 
+class PageTests(unittest.TestCase):
+    """Small promises the page makes, checked where they are written."""
+
+    def test_the_welcome_comes_back_when_a_tab_is_changed(self):
+        change = APP[APP.index("function setView(name) {"):APP.index("function renderWelcome()")]
+        self.assertIn("$('sheet').hidden = onStage && !empty;", change)
+        self.assertIn("if (empty) renderWelcome();", change)
+        self.assertIn("if (empty) renderWelcome();", APP[APP.index("function setViewQuiet() {"):])
+
+    def test_search_shows_one_order_and_no_second_list(self):
+        self.assertIn("if (view !== 'list') parts.push(...related('Memories', mems.sort(bestFirst)));", APP)
+        self.assertIn("sortKey === 'match' ? relevance(n)", APP)                       # the List's own best match, the same measure
+
+    def test_kinds_are_shown_in_words(self):
+        for raw in ("textContent: m.type }", "textContent: node.m.type }", "textContent: item.type ||"):
+            self.assertNotIn(raw, APP)
+
+    def test_a_conflict_says_so_first_and_shows_what_differs(self):
+        clash = APP[APP.index("const showClash = async"):APP.index("function newMemory()")]
+        self.assertIn("title.closest('.field').before(box)", clash)
+        self.assertIn("diffView(theirs, ", clash)
+
+    def test_writing_uses_the_reading_font(self):
+        self.assertRegex(STYLE, r"\.f-body \{[^}]*var\(--read\)")
+
+    def test_wide_list_has_no_section_menu(self):
+        self.assertIn(".sheet.beside-legend .by-section { display: none; }", STYLE)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -424,6 +424,8 @@ function matches(node) {
   return query.toLowerCase().split(/\s+/).filter(Boolean).every((word) => hay.includes(word));
 }
 const queryWords = () => query.toLowerCase().split(/\s+/).filter(Boolean);
+const KINDS = [['user', 'About you'], ['feedback', 'How to work with you'], ['project', 'Project'], ['reference', 'Reference']];
+const kindName = (type) => (KINDS.find(([value]) => value === type) || [0, type])[1];   // a kind this app does not know keeps its own word
 const WHEN = [['', 'Any date'], ['0', 'Today'], ['7', 'Last 7 days'], ['30', 'Last 30 days'], ['-30', 'Older than 30 days'], ['-90', 'Older than 90 days']];
 const FLAGS = [['', 'Everything', () => true], ['stale', 'May be out of date', (n) => !!n.m.stale], ['alone', 'No links', (n) => !n.deg && !n.back.length],
   ['unloaded', 'Not loaded by Claude', (n) => !n.m.indexed]];
@@ -437,6 +439,7 @@ function relevance(node) {                                // a word in the title
   const title = (node.m.title + ' ' + node.m.name).toLowerCase(), about = node.m.description.toLowerCase();
   return queryWords().reduce((sum, word) => sum + (title.includes(word) ? 4 : about.includes(word) ? 2 : 1), 0);
 }
+const bestFirst = (a, b) => relevance(b) - relevance(a) || a.m.title.localeCompare(b.m.title);
 function marked(text) {                                   // the text with the searched words set in <mark>
   const words = queryWords().map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
   if (!words.length) return [text];
@@ -1033,7 +1036,7 @@ function select(node) {
   const m = node.m, dot = el('span', { className: 'dot' }); dot.style.background = node.color;
   const facts = el('p', { className: 'chips' },
     el('span', { className: 'chip sec' }, dot, m.section || 'Not in the index'),
-    m.type ? el('span', { className: 'chip', textContent: m.type }) : null,
+    m.type ? el('span', { className: 'chip', textContent: kindName(m.type) }) : null,
     el('span', { className: 'when', textContent: `Last dated ${niceDate(m.newest)}` }));
   const out = node.m.links.map(linkTarget).filter(Boolean);
   const edit = el('button', { className: 'btn go', textContent: 'Edit', title: 'Edit this memory here (or double-click the text)',
@@ -1144,11 +1147,15 @@ async function deleteMemory(node) {
 /* Edit a memory in the panel. Only the description, the text and the title change; the old version is kept in holding. */
 let editing = null;
 function grow(area) { area.style.height = 'auto'; area.style.height = `${area.scrollHeight + 2}px`; }
+function oneLine(area) {                                   // a box that grows to show all of one line, and never holds a second
+  area.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey) e.preventDefault(); });
+  area.addEventListener('input', () => { if (/[\r\n]/.test(area.value)) area.value = area.value.replace(/\s*[\r\n]+\s*/g, ' '); grow(area); });
+}
 function editMemory(node, start) {                         // start: 'desc' starts in the description instead of the text
   const m = node.m;
   const title = el('input', { className: 'f-title', value: m.title, disabled: !m.title_editable,
     title: m.title_editable ? '' : 'This title comes from a shared line in MEMORY.md; change it there' });
-  const desc = el('input', { className: 'f-desc', value: m.description, maxLength: 400 });
+  const desc = el('textarea', { className: 'f-desc', value: m.description, maxLength: 400, rows: 2 });
   const body = el('textarea', { className: 'f-body', value: m.body.replace(/\s+$/, ''), spellcheck: true });
   const field = (label, input, hint) => el('label', { className: 'field' }, el('span', { textContent: label }), input,
     hint ? el('small', { textContent: hint }) : null);
@@ -1178,15 +1185,17 @@ function editMemory(node, start) {                         // start: 'desc' star
     try { now = (await (await ask('/api/state')).json()).memories.find((x) => x.file === m.file); } catch (err) { return false; }
     if (!now) return false;
     base = now.mtime;
-    const theirs = el('textarea', { value: now.body.replace(/\s+$/, ''), readOnly: true, spellcheck: false });
+    const theirs = `${now.description}\n\n${now.body.replace(/\s+$/, '')}`;
     const box = el('div', { className: 'clash', tabIndex: -1 },
-      el('p', { className: 'warn', textContent: 'This memory was changed somewhere else while you were editing. Nothing was saved, and your text is still above. The other version is below: copy anything you want to keep from it. "Save mine over it" then replaces it, and it stays in History.' }),
-      field('The other version: description', el('input', { value: now.description, readOnly: true })), field('The other version: text', theirs));
-    if (clash) clash.replaceWith(box); else save.closest('.actions').before(box);
-    clash = box; grow(theirs); box.focus();
+      el('p', { className: 'warn', textContent: 'This memory was changed somewhere else while you were editing. Nothing was saved, and your text is still below. "Save mine over it" replaces the other version, which stays in History.' }),
+      el('p', { className: 'facts', textContent: 'Lines marked − are only in the other version; lines marked + are only in yours.' }),
+      diffView(theirs, `${desc.value}\n\n${body.value}`),
+      el('button', { className: 'link', textContent: 'Copy the other version', onclick: () => copyText(theirs, 'Copied the other version') }));
+    if (clash) clash.replaceWith(box); else title.closest('.field').before(box);
+    clash = box; box.focus({ preventScroll: true }); $('panel').scrollTop = 0;
     return true;
   };
-  body.addEventListener('input', () => grow(body));
+  body.addEventListener('input', () => grow(body)); oneLine(desc);
   for (const input of [title, desc, body]) input.addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'Enter')) { e.preventDefault(); save.click(); }
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancel.click(); }
@@ -1197,11 +1206,10 @@ function editMemory(node, start) {                         // start: 'desc' star
     field('Description', desc, 'One line: what Claude sees when deciding whether this memory matters.'),
     field('Text', body, 'Markdown. Link another memory with [[its-name]].'),
     el('div', { className: 'actions' }, save, cancel, el('span', { className: 'facts', textContent: 'Ctrl+S saves · Esc cancels' })));
-  grow(body);
+  grow(body); grow(desc);
   if (start === 'desc') desc.focus(); else { body.focus(); body.setSelectionRange(body.value.length, body.value.length); }
 }
 /* Write a new memory by hand, for something to remember that never came up in a chat. It goes live at once. */
-const KINDS = [['user', 'About you'], ['feedback', 'How to work with you'], ['project', 'Project'], ['reference', 'Reference']];
 function sectionFor(kind, places) {
   const word = { user: /who|about/i, feedback: /how|work/i, reference: /tool|setup|machine|reference/i, project: /project/i }[kind];
   return word ? places.findIndex((name) => word.test(name)) : -1;
@@ -1210,7 +1218,7 @@ function newMemory() {
   if (editing && editing.changed() && !confirmLeave()) return;
   selected = null; coreOpen = false;
   const title = el('input', { className: 'f-title', placeholder: 'e.g. Coffee order', maxLength: 120 });
-  const desc = el('input', { className: 'f-desc', placeholder: 'Optional. Left empty, the first line of the text is used', maxLength: 400 });
+  const desc = el('textarea', { className: 'f-desc', placeholder: 'Optional. Left empty, the first line of the text is used', maxLength: 400, rows: 2 });
   const body = el('textarea', { className: 'f-body', spellcheck: true, placeholder: 'What should Claude remember?' });
   const kind = el('select', {}, ...KINDS.map(([value, label]) => el('option', { value, textContent: label })));
   const places = data.index_sections || [];
@@ -1238,7 +1246,7 @@ function newMemory() {
       const fresh = byName.get(out.name); if (fresh) select(fresh);
     } catch (err) { toast(err.message, true); save.disabled = cancel.disabled = false; save.textContent = 'Save memory'; }
   };
-  body.addEventListener('input', () => grow(body));
+  body.addEventListener('input', () => grow(body)); oneLine(desc);
   for (const input of [title, desc, body]) input.addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'Enter')) { e.preventDefault(); save.click(); }
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancel.click(); }
@@ -1251,7 +1259,7 @@ function newMemory() {
     el('div', { className: 'field-row' }, field('Kind', kind), places.length ? field('Section', section) : null),
     field('Description', desc, 'One line Claude reads when deciding whether this memory matters.'),
     el('div', { className: 'actions' }, save, cancel, el('span', { className: 'facts', textContent: 'Ctrl+S saves · Esc cancels' })));
-  grow(body); title.focus();
+  grow(body); grow(desc); title.focus();
 }
 $('new-memory').onclick = newMemory;
 function confirmLeave() { return window.confirm('Discard your changes to this memory?'); }
@@ -1344,7 +1352,7 @@ function renderList() {
     const button = el('button', { onclick: () => { kindFilter = kind; renderList(); } }, label, el('span', { className: 'num', textContent: String(count) }));
     button.setAttribute('aria-pressed', String(kindFilter === kind)); return button;
   };
-  kinds.append(kindButton('All', null, ofKind.length), ...kindNames.map((kind) => kindButton(kind || 'no kind', kind, ofKind.filter((n) => (n.m.type || '') === kind).length)));
+  kinds.append(kindButton('All', null, ofKind.length), ...kindNames.map((kind) => kindButton(kind ? kindName(kind) : 'No kind', kind, ofKind.filter((n) => (n.m.type || '') === kind).length)));
   const menu = (label, options, current, change) => {
     const pick = el('select', { className: 'input', onchange: () => { change(pick.value); } },
       ...options.map(([val, text]) => el('option', { value: val, textContent: text, selected: val === current })));
@@ -1358,9 +1366,10 @@ function renderList() {
     ['section:1', 'Section'], ['type:1', 'Kind'], ['deg:-1', 'Most links'], ['words:-1', 'Longest']];
   const sortNow = `${sortKey}:${sortDir}`;
   if (!sorts.some(([val]) => val === sortNow)) sorts.push([sortNow, `${(cols.find(([key]) => key === sortKey) || [0, sortKey])[1]}, ${sortDir > 0 ? 'A to Z' : 'Z to A'}`]);
-  const filters = el('div', { className: 'filters' }, kinds, el('div', { className: 'menus' },
-    menu('Section', [['', 'All sections'], ...data.sections.filter((name) => nodes.some((n) => n.m.section === name)).map((name) => [name, name])], sectionFilter || '',
-      (val) => { sectionFilter = val || null; applyFilters(); renderLegend(); }),
+  const sections = menu('Section', [['', 'All sections'], ...data.sections.filter((name) => nodes.some((n) => n.m.section === name)).map((name) => [name, name])], sectionFilter || '',
+      (val) => { sectionFilter = val || null; applyFilters(); renderLegend(); });
+  sections.className = 'by-section';                       // on a wide window the sections beside the list do this
+  const filters = el('div', { className: 'filters' }, kinds, el('div', { className: 'menus' }, sections,
     menu('Dated', WHEN.map(([val, text]) => [val, val ? `${text} (${whenCount(val)})` : text]), whenFilter, (val) => { whenFilter = val; renderList(); }),
     menu('Show', FLAGS.filter(([val, , test]) => !val || val === flagFilter || flagCount(test)).map(([val, text, test]) => [val, val ? `${text} (${flagCount(test)})` : text]),
       flagFilter, (val) => { flagFilter = val; renderList(); }),
@@ -1378,7 +1387,7 @@ function renderList() {
         el('span', { className: 'd' }, ...marked(node.m.description)),
         found ? el('span', { className: 'd found' }, ...marked(found)) : null),
       el('td', { className: 'sec' }, dot, node.m.section || 'Not in the index'),
-      el('td', { className: 'num', textContent: node.m.type }), when,
+      el('td', { className: 'num', textContent: kindName(node.m.type) }), when,
       el('td', { className: 'num', textContent: String(node.deg) }));
     tr.style.setProperty('--c', node.color); tr.dataset.file = node.m.file;
     tr.onclick = () => select(node);
@@ -1386,11 +1395,11 @@ function renderList() {
     body.append(tr);
   }
   const filtered = rows.length !== nodes.length;
-  const tally = el('p', { className: 'tally' }, filtered ? `${rows.length} of ${nodes.length} memories` : `${nodes.length} memories`);
+  const tally = el('p', { className: 'tally' }, filtered ? `${rows.length} of ${plural(nodes.length, 'memory', 'memories')}` : plural(nodes.length, 'memory', 'memories'));
   if (filtered) tally.append(el('button', { className: 'link', textContent: 'Clear filters', onclick: () => {
     $('q').value = ''; query = ''; sectionFilter = null; kindFilter = null; whenFilter = flagFilter = ''; applyFilters(); renderLegend(); } }));
   const keep = document.activeElement && document.activeElement.getAttribute && document.activeElement.closest('.filters') ? document.activeElement.getAttribute('aria-label') : null;
-  sheet(filters, tally, rows.length ? el('table', {}, el('thead', {}, head), body)
+  sheet(el('h1', { className: 'list-title', textContent: 'List' }), filters, tally, rows.length ? el('table', {}, el('thead', {}, head), body)
                                 : el('p', { className: 'empty', textContent: 'No memories match. Loosen a filter, or clear them all.' }));
   if (keep) { const again = document.querySelector(`.filters select[aria-label="${keep}"]`); if (again) again.focus(); }
 }
@@ -1441,8 +1450,8 @@ function renderInbox() {
       preview.replaceChildren(said && said[1] ? el('p', { className: 'lede', textContent: said[1] }) : '', prose(front ? raw.slice(front[0].length) : raw));
     };
     text.addEventListener('input', show); show();
-    const head = el('div', { className: 'card-head' }, el('h2', { textContent: item.name }),
-      el('span', { className: 'chip', textContent: item.type || 'no type' }),
+    const title = item.name.replace(/[-_]+/g, ' ').trim(), head = el('div', { className: 'card-head' }, el('h2', { textContent: title.charAt(0).toUpperCase() + title.slice(1), title: item.file || item.name }),
+      el('span', { className: 'chip', textContent: item.type ? kindName(item.type) : 'No kind' }),
       el('span', { className: 'meta', textContent: `Suggested ${item.proposed ? niceDate(item.proposed.slice(0, 10)) : 'earlier'}` }));
     col.append(el('div', { className: 'card' }, head,
       item.reason ? el('p', { className: 'why', textContent: `Why it is here: ${item.reason}` }) : null,
@@ -1522,7 +1531,7 @@ function renderInsights() {
   // every memory as one dot, set out by section (rows) and kind (columns)
   const kinds = tally((node) => node.m.type || 'no kind').map(([name]) => name), rowsOf = tally((node) => node.m.section || '').map(([name]) => name);
   const grid = el('div', { className: 'matrix' }); grid.style.setProperty('--kinds', kinds.length);
-  grid.append(el('span', { className: 'head' }), ...kinds.map((kind) => el('span', { className: 'head', textContent: kind, title: kind })), el('span', { className: 'head' }));
+  grid.append(el('span', { className: 'head' }), ...kinds.map((kind) => el('span', { className: 'head', textContent: kindName(kind), title: kindName(kind) })), el('span', { className: 'head' }));
   for (const name of rowsOf) {
     const mine = all.filter((node) => (node.m.section || '') === name), label = el('span', { className: 'row-name', textContent: name || 'Not in the index' });
     label.style.color = name ? colorOf(name) : UNFILED; grid.append(label);
@@ -1797,7 +1806,7 @@ function renderHealth() {
       }
       const node = nodeOf(o.name), marked = /marked stale/.test(o.why || '');
       const how = marked ? 'Asked because its own description calls it stale.'
-        : `Asked because ${o.type || 'such'} notes are checked after ${o.limit_days} days, and the newest date in this one is ${node ? niceDate(node.m.newest) + ', ' : ''}${plural(o.age_days, 'day', 'days')} ago.`;
+        : `Asked because "${kindName(o.type) || 'such'}" notes are checked after ${o.limit_days} days, and the newest date in this one is ${node ? niceDate(node.m.newest) + ', ' : ''}${plural(o.age_days, 'day', 'days')} ago.`;
       return item([memoryLink(o.name), ' says:'], how, o.check || o.description, 'Is that still true?',
         act('Yes, still true', () => post('/api/reviewed', { name: node ? node.m.file : o.name }), 'Marked as still true today'), change(o.name, 'No, update it'));
     }, 'Nothing looks out of date: every memory has a date recent enough for its kind', 'optional');
@@ -2051,8 +2060,10 @@ function setView(name) {
   for (const button of document.querySelectorAll('.views button')) button.setAttribute('aria-selected', String(button.dataset.view === name));
   const tab = document.querySelector('.views [aria-selected="true"]');
   if (phone.matches && tab) strip.scrollTo({ left: tab.offsetLeft - (strip.clientWidth - tab.offsetWidth) / 2, behavior: reduced ? 'auto' : 'smooth' });
-  const onStage = STAGE_VIEWS.includes(name);
-  $('sheet').hidden = onStage;
+  const onStage = STAGE_VIEWS.includes(name), empty = onStage && !!data && !nodes.length;
+  $('sheet').hidden = onStage && !empty;
+  document.body.classList.toggle('nothing-yet', empty);
+  if (empty) renderWelcome();
   $('sheet').classList.toggle('beside-legend', name === 'list');
   $('legend').hidden = name !== 'brain' && name !== 'list';
   $('hint').textContent = HINTS[name] || '';
@@ -2102,8 +2113,8 @@ $('q').addEventListener('keydown', async (e) => {
     const found = await (await ask('/api/search?q=' + encodeURIComponent(query))).json();
     const parts = [el('h2', { textContent: `Search: ${query}` })];
     const mems = found.memories.map((h) => byName.get(h.name) || nodes.find((n) => n.m.stem === h.name)).filter(Boolean);
-    parts.push(...related('Memories', mems));
-    parts.push(el('h3', { className: 'sub', textContent: found.sessions.length ? 'Past sessions' : 'No past sessions mention this' }));
+    if (view !== 'list') parts.push(...related('Memories', mems.sort(bestFirst)));                    // the List already shows them, in this same order
+    parts.push(found.sessions.length ? el('h3', { className: 'sub', textContent: 'Past sessions' }) : el('p', { className: 'facts', textContent: `No past session mentions "${query}".` }));
     for (const hit of found.sessions) {
       parts.push(el('div', { className: 'hit' },
         el('div', { className: 'when', textContent: `${hit.ts ? niceDate(hit.ts.slice(0, 10)) : 'Undated'}, ${hit.role === 'user' ? 'you' : 'Claude'}${hit.title ? ', in "' + hit.title + '"' : ''}${hit.project === 'claude.ai' ? ' (claude.ai)' : ''}` }),
@@ -2194,26 +2205,30 @@ function renderFolders() {
     catch (err) { toast(err.message, true); }
   };
 }
+// with no memories yet, the Brain and the Timeline say how to get the first ones
+function renderWelcome() {
+  const way = (lead, rest) => el('li', {}, el('strong', { textContent: lead }), ' ' + rest);
+  const kind = (name, what) => [el('dt', { textContent: name }), el('dd', { textContent: what })];
+  sheet(el('div', { className: 'col welcome' }, el('h1', { textContent: 'Nothing remembered here yet' }),
+    el('p', { className: 'note', textContent: `Hippocampus is looking in ${data.memory_dir}, and it is empty. Claude writes memories there as you work. Four ways to get the first ones:` }),
+    el('ol', {},
+      way('Ask Claude to remember something.', 'In any Claude Code session, say "remember that I prefer short answers". It saves a memory, and the memory shows up here.'),
+      way('Capture a session.', 'When a session is ending, say "capture this session". Claude saves what is worth keeping from it.'),
+      way('Look around with made-up data.', 'Run "hippocampus demo" in a terminal to see every view filled in.'),
+      el('li', {}, el('strong', { textContent: 'Bring over what Claude\'s chat app knows.' }),
+        ' What the Claude desktop or web app remembers about you is kept by Claude, not in this folder. Paste this into a chat there and it is saved here, one memory per topic: ',
+        (() => { const copy = el('button', { className: 'btn small', textContent: 'Copy the request' });
+          copy.onclick = () => copyText(FIRST_MEMORIES, () => { copy.textContent = 'Copied. Paste it into a Claude chat'; }); return copy; })(),
+        el('blockquote', { className: 'claim', textContent: FIRST_MEMORIES }))),
+    (data.folders || []).length > 1 ? el('p', { className: 'note', textContent: 'Claude Code keeps memories per project. If yours are somewhere else, pick the folder from the menu at the top.' }) : null,
+    el('h2', { textContent: 'What you will see once there are some' }),
+    el('dl', {}, ...TOUR.slice(0, 4).flatMap((s) => kind(s.title, s.text)))));
+}
 function setViewQuiet() {
-  if (!nodes.length && STAGE_VIEWS.includes(view)) {
-    $('sheet').hidden = false;
-    const way = (lead, rest) => el('li', {}, el('strong', { textContent: lead }), ' ' + rest);
-    const kind = (name, what) => [el('dt', { textContent: name }), el('dd', { textContent: what })];
-    sheet(el('div', { className: 'col welcome' }, el('h1', { textContent: 'Nothing remembered here yet' }),
-      el('p', { className: 'note', textContent: `Hippocampus is looking in ${data.memory_dir}, and it is empty. Claude writes memories there as you work. Four ways to get the first ones:` }),
-      el('ol', {},
-        way('Ask Claude to remember something.', 'In any Claude Code session, say "remember that I prefer short answers". It saves a memory, and the memory shows up here.'),
-        way('Capture a session.', 'When a session is ending, say "capture this session". Claude saves what is worth keeping from it.'),
-        way('Look around with made-up data.', 'Run "hippocampus demo" in a terminal to see every view filled in.'),
-        el('li', {}, el('strong', { textContent: 'Bring over what Claude\'s chat app knows.' }),
-          ' What the Claude desktop or web app remembers about you is kept by Claude, not in this folder. Paste this into a chat there and it is saved here, one memory per topic: ',
-          (() => { const copy = el('button', { className: 'btn small', textContent: 'Copy the request' });
-            copy.onclick = () => copyText(FIRST_MEMORIES, () => { copy.textContent = 'Copied. Paste it into a Claude chat'; }); return copy; })(),
-          el('blockquote', { className: 'claim', textContent: FIRST_MEMORIES }))),
-      (data.folders || []).length > 1 ? el('p', { className: 'note', textContent: 'Claude Code keeps memories per project. If yours are somewhere else, pick the folder from the menu at the top.' }) : null,
-      el('h2', { textContent: 'What you will see once there are some' }),
-      el('dl', {}, ...TOUR.slice(0, 4).flatMap((s) => kind(s.title, s.text)))));
-  }
+  const empty = !nodes.length && STAGE_VIEWS.includes(view);
+  if (STAGE_VIEWS.includes(view)) $('sheet').hidden = !empty;
+  document.body.classList.toggle('nothing-yet', empty);
+  if (empty) renderWelcome();
   if (view === 'list') renderList();
   if (view === 'inbox') renderInbox();
   if (view === 'health') renderHealth();
