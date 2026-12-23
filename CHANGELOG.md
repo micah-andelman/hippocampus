@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.9
 
 - **Find a skill.** The Skills page now opens on a search over every skill and command you have: your own, the ones inside your projects, and those from plugins, your Claude account, connectors and Claude Code itself. Say what you want to do ("plot tides", "reply to an email") and the best match comes first, also when the words are apart or in another form. Without a search they are grouped by where they come from, with the ones you used lately on top. Each one shows its full description, how often you used it and when last, and has a button that copies its name or a request. Repeat requests moved to "Suggested" on the same page.
 - **Claude can look them up too.** New tool `skill_search`: ask "do I have a skill for this?" in any session. `hippocampus skills <words>` gives the same answer in a terminal.
