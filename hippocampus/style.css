@@ -426,10 +426,39 @@ th:first-child { padding-left: 12px; }
 .skills h3 { font-size: 12.5px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--fog); margin: 26px 0 8px; }
 .skills details.closed { margin-top: 22px; }
 .skills details.closed > summary { margin-bottom: 10px; }
-.skill-table { width: 100%; border-collapse: collapse; }
-.skill-table td.num { text-align: right; }
-.skill-table tr:first-child td { border-top: 0; }
-.skill-list { background: var(--surface); border: 1px solid var(--hair); border-radius: var(--r); padding: 4px 22px; margin: 0 0 14px; }
+.skill-find { max-width: none; height: 46px; font-size: 16px; margin-bottom: 12px; }
+.skills .filters { max-width: none; }
+.skills .tally { max-width: none; padding-left: 0; }
+.skill-list { background: var(--surface); border: 1px solid var(--hair); border-radius: var(--r); margin: 0 0 14px; overflow: hidden; }
+.skill + .skill { border-top: 1px solid var(--hair); }
+.skill-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 20px; width: 100%; padding: 12px 18px; border: 0; background: none; color: inherit; font: inherit;
+  text-align: left; cursor: pointer; transition: background .12s; }
+.skill-row:hover, .skill.open { background: rgba(255, 255, 255, .03); }
+.skill-row:focus-visible { outline: none; box-shadow: inset 2px 0 0 var(--copper); background: rgba(255, 255, 255, .05); }
+.skill .t { font-weight: 600; overflow-wrap: anywhere; }
+.skill .d { grid-column: 1 / -1; color: var(--fog); font-size: 13.5px; max-width: 86ch; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.skill.open .d { -webkit-line-clamp: none; }
+.skill .from { grid-area: 1 / 2; display: flex; gap: 14px; color: var(--fog); font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; align-self: center; }
+.skill .used { color: var(--copper); }
+.skill mark { background: rgba(214, 171, 98, .22); color: var(--paper); border-radius: 2px; padding: 0 1px; }
+.skill .more { padding: 0 18px 14px; }
+.skill .more .note { font-size: 13.5px; color: var(--paper); }
+.skill .more .where { margin: 4px 0 0; color: var(--fog); font: 12.5px Consolas, monospace; overflow-wrap: anywhere; }
+.skill .more .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.skill .more .btn { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.skill.plain { padding: 12px 18px; }
+.skill.plain .top { display: flex; justify-content: space-between; gap: 16px; }
+.skill.plain .link { flex: none; font-size: 13.5px; }
+.repeats .from { grid-area: auto; color: var(--fog); }
+.repeats .row { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 8px; }
+.skill-group { margin: 0 0 6px; }
+.skill-group > summary { display: flex; padding: 9px 4px; font-size: 14.5px; border-radius: var(--r-s); }
+.skill-group > summary:focus-visible { outline: none; box-shadow: var(--ring); }
+.skill-group > summary strong { font-weight: 600; color: var(--paper); white-space: nowrap; }
+.skill-group > summary .num { font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.skill-group > summary .names { flex: 1; min-width: 0; margin-left: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--fog); }
+.skill-group[open] > summary .names { visibility: hidden; }
 
 /* welcome: an empty folder, and the tour */
 @media (min-width: 1000px) { .sheet .col.welcome { margin: 4vh 0 0 max(22px, 7vw); max-width: 540px; } }
@@ -526,6 +555,13 @@ body.signed-out :is(.legend, .hint, .tour, .toast) { margin-bottom: var(--notice
   .legend .where { display: none; }
   .sheet :is(th, td):is(:nth-child(3), :nth-child(5)) { display: none; }      /* the list keeps what fits: memory, section, date */
   td.sec { white-space: normal; padding-left: 17px; text-indent: -17px; }
+  .skill-row { grid-template-columns: minmax(0, 1fr); padding: 12px 14px; }
+  .skill .from { grid-area: auto; flex-wrap: wrap; gap: 0 14px; white-space: normal; margin-top: 3px; }
+  .skill .more, .skill.plain { padding-left: 14px; padding-right: 14px; }
+  .skill .more .btn { height: 40px; }
+  .repeats .row .link { min-height: 40px; }
+  .skill-group > summary { min-height: 44px; }
+  .skill-group > summary strong { white-space: normal; }
   .meter { grid-template-columns: 44px 1fr 96px; }
   .setting { gap: 14px; }
   .group li .ask .btn, .group li .ask select { height: 40px; }

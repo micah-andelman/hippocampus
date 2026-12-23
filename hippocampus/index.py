@@ -51,7 +51,7 @@ def connect(paths: Paths) -> sqlite3.Connection:
     if not current():                                   # an older layout: start again from the files
         db.execute("BEGIN IMMEDIATE")                   # wait for any other process doing the same
         if not current():
-            for table in ("fts", "notes", "files", "rows"):
+            for table in ("fts", "notes", "files", "rows", "chats", "skill_uses"):
                 db.execute(f"DROP TABLE IF EXISTS {table}")
             db.execute("DELETE FROM meta")
             db.execute("INSERT INTO meta VALUES ('schema', ?)", (SCHEMA,))
@@ -69,6 +69,11 @@ def connect(paths: Paths) -> sqlite3.Connection:
         CREATE INDEX IF NOT EXISTS rows_src ON rows(src);
         CREATE INDEX IF NOT EXISTS rows_ref ON rows(ref, idx);
         CREATE TABLE IF NOT EXISTS left_out(id TEXT PRIMARY KEY);          -- chats the user asked to keep out
+        -- for the skill list: one row per transcript read, with the skills Claude Code offered in it (only the
+        -- newest chat of each project keeps that text), and one row per use of a skill or command
+        CREATE TABLE IF NOT EXISTS chats(src TEXT PRIMARY KEY, project TEXT, ts TEXT, skills TEXT);
+        CREATE TABLE IF NOT EXISTS skill_uses(src TEXT, name TEXT, ts TEXT, who TEXT);
+        CREATE INDEX IF NOT EXISTS skill_uses_src ON skill_uses(src);
     """)
     if rebuilt:
         scrub(db)
@@ -132,6 +137,9 @@ def _drop(db, src: str, table: str) -> None:
     two project folders can hold transcripts with the same name, and one must not erase the other."""
     db.execute(f"DELETE FROM {table} WHERE rowid IN (SELECT id FROM rows WHERE src=?)", (src,))
     db.execute("DELETE FROM rows WHERE src=?", (src,))
+    if table == "fts":
+        db.execute("DELETE FROM chats WHERE src=?", (src,))
+        db.execute("DELETE FROM skill_uses WHERE src=?", (src,))
 
 
 # ---------- what to leave out ----------
@@ -329,6 +337,50 @@ def _text_field(record: dict, key: str) -> str:
     return value if isinstance(value, str) else ""
 
 
+_COMMAND = re.compile(r"\s*(?:<command-message>[^<]*</command-message>\s*)?<command-name>/([^<\s]{1,200})</command-name>")
+MAX_SKILLS_LISTED = 2000
+MAX_SKILL_TEXT = 1500             # characters kept of one skill's description
+
+
+def _skills_offered(attachment: dict) -> dict:
+    """{name: description} from the list of skills Claude Code gives Claude in a chat: "- name: description" for
+    each, where a description may run over several lines. `names` says which names are in it."""
+    content, names = attachment.get("content"), attachment.get("names")
+    if not isinstance(content, str):
+        return {}
+    if not isinstance(names, list):
+        names = re.findall(r"^- ([^\s:]+(?::[^\s:]+)*)(?=:\s|$)", content, re.M)
+    spots, at = [], 0
+    for name in [n for n in names if isinstance(n, str) and 0 < len(n) <= 200][:MAX_SKILLS_LISTED]:
+        found = re.compile(r"^- " + re.escape(name) + r"(?=:\s|\s*$)", re.M).search(content, at)
+        if found:
+            spots.append((name, found.start(), found.end()))
+            at = found.end()
+    offered = {}
+    for number, (name, _, end) in enumerate(spots):
+        stop = spots[number + 1][1] if number + 1 < len(spots) else len(content)
+        text = " ".join(content[end:stop].lstrip(":").split())
+        if len(text) > 1 and text[0] == text[-1] == '"':              # a connector's words come in quotes
+            text = text[1:-1]
+        offered[name] = text[:MAX_SKILL_TEXT]
+    return offered
+
+
+def _skill_uses(record: dict) -> list[tuple[str, str]]:
+    """The skills and commands one message used: [(name, "you" | "claude")]. Names only, never what was typed after."""
+    if record.get("type") == "user":
+        return [(m.group(1), "you") for m in map(_COMMAND.match, _texts(record) or []) if m]
+    message = record.get("message")
+    content = message.get("content") if isinstance(message, dict) else None
+    uses = []
+    for block in content if isinstance(content, list) else []:
+        if isinstance(block, dict) and block.get("type") == "tool_use" and block.get("name") == "Skill":
+            name = block["input"].get("skill") if isinstance(block.get("input"), dict) else None
+            if isinstance(name, str) and 0 < len(name) <= 200:
+                uses.append((name.lstrip("/"), "claude"))
+    return uses
+
+
 MAX_LINE_CHARS = 4_000_000        # one transcript record; longer ones (pasted files, images) are skipped
 MAX_MESSAGE_CHARS = 100_000       # text kept from one message
 MAX_SESSION_MESSAGES = 20_000     # messages kept from one transcript
@@ -350,8 +402,10 @@ def _lines(handle):
 
 
 def read_session(path: Path) -> dict:
-    """Parse one transcript into {title, project, skip, messages:[(role, ts, text)]}."""
+    """Parse one transcript into {title, project, skip, messages:[(role, ts, text)], uses:[(skill, ts, who)],
+    offered:{skill: description}, offered_at}."""
     title, project, skip, messages = "", "", False, []
+    uses, offered, offered_at = [], {}, ""
     with open(path, encoding="utf-8", errors="replace") as handle:
         for line in _lines(handle):
             full = len(messages) >= MAX_SESSION_MESSAGES
@@ -359,7 +413,7 @@ def read_session(path: Path) -> dict:
                 continue
             head = line[:4000]
             is_msg = any(mark in line for mark in _MESSAGE_MARKS)
-            if not is_msg and "ai-title" not in head:
+            if not is_msg and "ai-title" not in head and '"skill_listing"' not in line:
                 continue
             try:
                 record = json.loads(line)
@@ -370,6 +424,12 @@ def read_session(path: Path) -> dict:
             kind = record.get("type")
             if kind == "ai-title":
                 title = _text_field(record, "aiTitle") or title
+                continue
+            if kind == "attachment":
+                extra = record.get("attachment")
+                if isinstance(extra, dict) and extra.get("type") == "skill_listing" and not record.get("isSidechain"):
+                    offered.update(_skills_offered(extra))           # the first is the whole list, later ones add to it
+                    offered_at = _text_field(record, "timestamp") or offered_at
                 continue
             if _asks_to_be_left_out(record):
                 skip = True
@@ -382,10 +442,36 @@ def read_session(path: Path) -> dict:
                 skip = True
                 break
             project = project or _text_field(record, "cwd")
+            uses += [(name, _text_field(record, "timestamp"), who) for name, who in _skill_uses(record)]
             text = _message_text(record)
             if text:
                 messages.append((kind, _text_field(record, "timestamp"), text[:MAX_MESSAGE_CHARS]))
-    return {"title": title, "project": project, "skip": skip, "messages": messages}
+    return {"title": title, "project": project, "skip": skip, "messages": messages,
+            "uses": uses, "offered": offered, "offered_at": offered_at}
+
+
+def _note_skills(db, path: Path, session: dict | None) -> None:
+    """Keep what one transcript says about skills. A chat that was left out, or cannot be read, leaves only the mark
+    that it was looked at."""
+    src = str(path)
+    db.execute("DELETE FROM skill_uses WHERE src=?", (src,))
+    if session is None or session["skip"]:
+        db.execute("INSERT OR REPLACE INTO chats VALUES (?,'','','')", (src,))
+        return
+    project, ts, offered = session["project"], session["offered_at"], session["offered"]
+    if offered:
+        if db.execute("SELECT 1 FROM chats WHERE project=? AND src<>? AND skills<>'' AND ts>? LIMIT 1", (project, src, ts)).fetchone():
+            offered = {}
+        else:
+            db.execute("UPDATE chats SET skills='' WHERE project=? AND src<>?", (project, src))
+    db.execute("INSERT OR REPLACE INTO chats VALUES (?,?,?,?)",
+               (src, project, ts, json.dumps(offered, ensure_ascii=False) if offered else ""))
+    db.executemany("INSERT INTO skill_uses VALUES (?,?,?,?)", [(src, *use) for use in session["uses"]])
+
+
+def skills_counted(db) -> bool:
+    """False until the transcripts have been read for skills: a new index, or one from before Hippocampus did that."""
+    return db.execute("SELECT 1 FROM meta WHERE k='skills_read'").fetchone() is not None
 
 
 def _index_session(db, path: Path) -> tuple[int, bool]:
@@ -405,6 +491,7 @@ def _index_session(db, path: Path) -> tuple[int, bool]:
                 _add(db, str(path), ref, idx, (session["title"], text[n:n + CHUNK], "session", ref, idx, role, ts,
                                     session["project"] or path.parent.name))
                 rows += 1
+    _note_skills(db, path, session)
     _remember(db, path, ref)
     return rows, session["skip"]
 
@@ -433,6 +520,7 @@ def refresh_sessions(paths: Paths, db, progress=None) -> dict:
     files = session_files(paths)
     exclusions = load_exclusions(paths)
     done = rows = 0
+    looked_at = {src for (src,) in db.execute("SELECT src FROM chats")}
     for path in files:
         try:
             if is_excluded(path, exclusions):
@@ -443,6 +531,9 @@ def refresh_sessions(paths: Paths, db, progress=None) -> dict:
                 db.commit()
                 continue
             if not _changed(db, path):
+                if str(path) not in looked_at:        # indexed by a version that did not look for skills
+                    _note_skills(db, path, read_session(path))
+                    db.commit()
                 continue
             had = _known(db, path)
             added, skipped = _index_session(db, path)
@@ -461,6 +552,7 @@ def refresh_sessions(paths: Paths, db, progress=None) -> dict:
             print(f"hippocampus: skipped {path.name}: {exc}", file=sys.stderr)
             try:
                 _drop(db, str(path), "fts")
+                _note_skills(db, path, None)
                 _remember(db, path, path.stem)
                 db.commit()
             except OSError:
@@ -471,6 +563,9 @@ def refresh_sessions(paths: Paths, db, progress=None) -> dict:
         if path not in current and path.startswith(here):
             _forget(db, path)
             _want_scrub(db)
+    for table in ("chats", "skill_uses"):        # an older version of Hippocampus removes a chat without knowing these
+        db.execute(f"DELETE FROM {table} WHERE src NOT IN (SELECT path FROM files)")
+    db.execute("INSERT OR REPLACE INTO meta VALUES ('skills_read', '1')")
     db.execute("INSERT OR REPLACE INTO meta VALUES ('sessions_refreshed', ?)", (str(time.time()),))
     db.commit()
     # from the list in the index, so a refresh that was stopped half way is finished by the next one

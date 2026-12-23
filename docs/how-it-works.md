@@ -76,6 +76,7 @@ messages.
 | `session_read` | A past session around a search hit |
 | `memory_save` | Save a memory and its line in MEMORY.md (or queue it, with the inbox on) |
 | `memory_review` | The health report |
+| `skill_search` | The skills and commands you have that fit a task, with where they come from and when you last used them |
 | `open_app` | Opens the app's window on your computer, when you ask Claude to show Hippocampus |
 
 There are no hooks and nothing runs by itself. Claude calls these when it

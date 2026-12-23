@@ -154,9 +154,36 @@ SESSIONS = [
 ]
 
 DEMO_SKILLS = [
-    ("plot-tide-data", "Plot a week of tide pool logger readings and flag drift."),
+    ("plot-tide-data", "Plot a week of tide pool logger readings and flag drift. Use when Sam asks for a graph of an export."),
     ("grant-budget", "Turn a list of parts and hours into a grant budget table."),
+    ("field-checklist", "Make the packing and safety checklist for a day in the field: tide times, batteries, spare probes, who to call."),
+    ("lab-reply", "Draft a reply to a lab email in Sam's voice: short, friendly, with one clear ask."),
 ]
+DEMO_PLUGINS = {
+    "paper-tools": [
+        ("find-papers", "Search for recent papers on a topic and give a short summary of each, with its limits."),
+        ("cite-check", "Check that every citation in a draft exists and says what the draft claims. Works on Word files and LaTeX."),
+        ("figure-style", "Restyle a figure to a journal's rules: fonts, colours that print, axis labels with units."),
+    ],
+    "firmware-kit": [
+        ("build-check", "Build the firmware and report warnings, memory use and anything that grew since last time."),
+        ("power-budget", "Work out battery life from a parts list and a sleep schedule."),
+        ("serial-log", "Read a serial log and explain the first thing that went wrong."),
+    ],
+}
+# what Claude Code would write into a chat about the skills that are not files
+DEMO_OFFERED = {
+    "claude_ai_Tide_Tables:tide-window": "Find the low tides in daylight for a place and a week, for planning field days.",
+    "claude_ai_Tide_Tables:station-lookup": "Find the nearest tide station and how far its times are off.",
+    "claude_ai_Slide_Maker:make-slides": "Turn an outline into a slide deck with speaker notes.",
+    "simplify": "Review the changed code for reuse and simpler ways to do the same, then fix what it finds.",
+    "security-review": "Review the changes on this branch for security problems.",
+    "init": "Write a CLAUDE.md that describes the project.",
+}
+DEMO_USES = [("plot-tide-data", "user", 3), ("plot-tide-data", "user", 10), ("plot-tide-data", "assistant", 17), ("grant-budget", "user", 21),
+             ("paper-tools:find-papers", "user", 5), ("paper-tools:find-papers", "assistant", 12), ("firmware-kit:build-check", "assistant", 3),
+             ("firmware-kit:build-check", "user", 8), ("firmware-kit:build-check", "user", 15), ("claude_ai_Tide_Tables:tide-window", "assistant", 5),
+             ("simplify", "user", 12)]
 DEMO_REPEATS = [
     ("Clean and plot a logger data export", "Load a CSV from the logger, fix timestamps and plot it.", 7, "open"),
     ("Summarise new papers on a topic", "Find recent papers and give a short summary of each.", 5, "open"),
@@ -205,12 +232,29 @@ def build(root: Path) -> Paths:
                 "type": role, "message": {"role": role, "content": content},
                 "timestamp": (start + timedelta(minutes=step)).strftime("%Y-%m-%dT%H:%M:%SZ"),
                 "cwd": f"/home/sam/code/{project}", "entrypoint": "cli"}, separators=(",", ":")))
+        if number == 0:                                    # the skills it could use, and the ones that were used
+            stamp = lambda when: when.strftime("%Y-%m-%dT%H:%M:%SZ")
+            offered = "\n".join(f"- {name}: {text}" for name, text in DEMO_OFFERED.items())
+            lines.append(json.dumps({"type": "attachment", "timestamp": stamp(start), "entrypoint": "cli",
+                                     "attachment": {"type": "skill_listing", "content": offered, "names": list(DEMO_OFFERED)}},
+                                    separators=(",", ":")))
+            for name, who, ago in DEMO_USES:
+                content = (f"<command-message>{name}</command-message>\n<command-name>/{name}</command-name>" if who == "user"
+                           else [{"type": "tool_use", "name": "Skill", "input": {"skill": name}}])
+                lines.append(json.dumps({"type": who, "message": {"role": who, "content": content}, "entrypoint": "cli",
+                                         "timestamp": stamp(datetime.now(timezone.utc) - timedelta(days=ago)),
+                                         "cwd": f"/home/sam/code/{project}"}, separators=(",", ":")))
         (folder / f"demo-session-{number + 1}.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
-    for name, description in DEMO_SKILLS:
-        folder = root / "skills" / name
+    installed = {}
+    for plugin in DEMO_PLUGINS:
+        installed[f"{plugin}@demo"] = [{"installPath": str(root / "plugins" / plugin)}]
+    folders = [(root / "skills" / name, name, text) for name, text in DEMO_SKILLS] + [
+        (root / "plugins" / plugin / "skills" / name, name, text) for plugin, items in DEMO_PLUGINS.items() for name, text in items]
+    for folder, name, description in folders:
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "SKILL.md").write_text(f"---\nname: {name}\ndescription: {description}\n---\n\nMade-up demo skill.\n",
                                          encoding="utf-8")
+    (root / "plugins" / "installed_plugins.json").write_text(json.dumps({"plugins": installed}), encoding="utf-8")
     kinds = []
     for number, (name, description, times, status) in enumerate(DEMO_REPEATS):
         sessions = [{"id": f"demo-{number}-{k}", "ts": (datetime.now(timezone.utc) - timedelta(days=3 * k + number)).strftime("%Y-%m-%dT%H:%M:%SZ"),

@@ -35,7 +35,7 @@ at all. Hippocampus is an app and a set of tools for Claude that fix that.
 
 | | What | When |
 |---|---|---|
-| **Reads** | Claude Code's memory folder, the chat transcripts it keeps on your computer and your list of skills | To show and search them |
+| **Reads** | Claude Code's memory folder, the chat transcripts it keeps on your computer, and your skills and commands (also those inside the projects you worked in) | To show and search them |
 | **Writes** | Memories and `MEMORY.md`, in that same folder | When Claude saves something, or you add, edit, approve or delete in the app |
 | **Writes** | A search index, settings and old versions, in `~/.hippocampus` | As you use it |
 | **Writes** | Its tools and commands in the settings of the Claude and ChatGPT apps you connect, and a launcher | When you run `hippocampus setup` |
@@ -273,10 +273,16 @@ reject them; a rejected one is moved to a holding folder, never deleted.
 
 ![The inbox](docs/inbox.jpg)
 
-**Skills.** Every skill Claude Code can use on your computer (yours, ones synced
-from your Claude account, and those in plugins), searchable, plus the plugins in
-your marketplaces you could add, each with its install command to copy. Above
-them are your **repeat requests**: kinds of task you keep asking Claude for.
+**Skills.** Every skill and command Claude Code can use on your computer: yours,
+the ones inside your projects, and those from plugins, your Claude account,
+connectors and Claude Code itself. Type what you want to do and the best match
+comes first; the plugins in your marketplaces that would add one are listed
+below, each with its install command to copy. Each skill shows how often you
+used it and when last, counted from the chats still on your computer. Claude can
+look them up as well: ask "do I have a skill for this?".
+
+"Suggested" on the same page holds your **repeat requests**: kinds of task you
+keep asking Claude for.
 One you have asked for in 3 sessions shows as a repeat; at 5 it is suggested as
 a skill, with a button that copies a ready request for `/skill-creator` and your
 own example prompts. Mark it made or not useful and it stops being suggested.

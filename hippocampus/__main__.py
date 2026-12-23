@@ -107,7 +107,7 @@ def main(argv=None) -> int:
     p_share = sub.add_parser("share-summaries", help="remote mode only: upload session summaries with your notes (off by default)")
     p_share.add_argument("switch", nargs="?", choices=("on", "off"))
     p_skills = sub.add_parser("skills", help="list every skill Claude Code can use here")
-    p_skills.add_argument("query", nargs="*", help="only skills whose name or description contains this")
+    p_skills.add_argument("query", nargs="*", help="words to look for in the names and descriptions, best match first")
     args = parser.parse_args(argv)
 
     if args.command == "demo":
@@ -301,12 +301,16 @@ def _run(args, paths) -> int:
     elif args.command == "skills":
         from . import skills
         from .config import claude_dir
-        query = " ".join(args.query).lower()
-        for skill in skills.installed(claude_dir()):
-            if query and query not in (skill["command"] + " " + skill["description"]).lower():
-                continue
-            off = "" if skill["enabled"] else " (off)"
-            print(f"/{skill['command']}{off} [{skill['source']}]: {skill['description'][:110]}")
+        db = index.connect(paths)
+        found = skills.catalog(claude_dir(), db)
+        db.close()
+        found, whole = skills.search(found, " ".join(args.query))
+        if not found:
+            print("No skill matches. Try other words for it.")
+        elif not whole:
+            print("No skill has all of those words. The closest:")
+        for skill in found:
+            print(skills.line(skill, 110))
     elif args.command == "where":
         print(f"Using:  {paths.memory_dir}")
         print(f"Index:  {paths.db_file}")

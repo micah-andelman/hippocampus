@@ -3,7 +3,14 @@
 Read-only: nothing here installs, enables or changes anything. Claude Code's folder layout is not a
 published standard, so every reader skips what it does not recognise instead of failing.
 
+Three places say which skills there are:
+  - the folders below, for skills that are files on this computer;
+  - `.claude/skills` and `.claude/commands` in the projects the user has worked in;
+  - the list Claude Code itself writes into each chat, for skills that are not files (built in, or from a connector).
+The chats also say when each one was used. `index.py` reads both from the transcripts.
+
     <claude>/skills/<name>/SKILL.md                          your own skills
+    <claude>/commands/<name>.md                              your own commands, called the same way
     <claude>/skills/synced/<id>/<name>/SKILL.md              skills synced from your Claude account
     <claude>/plugins/installed_plugins.json -> installPath   plugins you installed
     <claude>/plugins/synced/<id>/<plugin>/skills/...         plugins synced from your Claude account
@@ -11,10 +18,14 @@ published standard, so every reader skips what it does not recognise instead of 
 """
 import json
 import re
+import sqlite3
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 MAX_SKILL_BYTES = 200_000
-MAX_DESCRIPTION = 600
+MAX_DESCRIPTION = 1500        # what Claude reads to choose a skill is long, and its last words are often the useful ones
+MAX_PROJECTS = 300
+LISTED_DAYS = 30              # a skill that is only known from chats is shown when a chat this recent had it
 
 
 def _json(path: Path):
@@ -46,7 +57,16 @@ def front_matter(path: Path) -> dict:
             block.append(line.strip())
     if key:
         fields[key] = " ".join(block).strip()
-    return {k: fields.get(k, "") for k in ("name", "description")}
+    return {k: fields.get(k, "") for k in ("name", "description", "user-invocable")}
+
+
+def _entry(name: str, description: str, source: str, plugin: str = "", enabled: bool = True, path: str = "",
+           command: str = "", typed: bool = True) -> dict:
+    """typed: whether the user can type /command. A skill for Claude alone is asked for in words."""
+    if len(description) > MAX_DESCRIPTION:
+        description = description[:MAX_DESCRIPTION].rsplit(" ", 1)[0] + "…"
+    return {"name": name, "command": command or (f"{plugin}:{name}" if plugin else name), "description": description,
+            "source": source, "plugin": plugin, "enabled": enabled, "path": path, "typed": typed}
 
 
 def _skill(path: Path, source: str, plugin: str = "", enabled: bool = True) -> dict | None:
@@ -54,11 +74,17 @@ def _skill(path: Path, source: str, plugin: str = "", enabled: bool = True) -> d
     name = meta.get("name") or path.parent.name
     if not name:
         return None
-    description = meta.get("description", "")
-    if len(description) > MAX_DESCRIPTION:
-        description = description[:MAX_DESCRIPTION].rsplit(" ", 1)[0] + "…"
-    return {"name": name, "command": f"{plugin}:{name}" if plugin else name, "description": description,
-            "source": source, "plugin": plugin, "enabled": enabled, "path": str(path.parent)}
+    return _entry(name, meta.get("description", ""), source, plugin, enabled, str(path.parent),
+                  typed=meta.get("user-invocable", "").lower() != "false")
+
+
+def _commands(folder: Path, source: str) -> list[dict]:
+    """Commands kept as single files. One in a subfolder is called /subfolder:name."""
+    found = []
+    for path in [*sorted(folder.glob("*.md")), *sorted(folder.glob("*/*.md"))] if folder.is_dir() else []:
+        parts = path.relative_to(folder).with_suffix("").parts
+        found.append(_entry(parts[-1], front_matter(path).get("description", ""), source, path=str(path), command=":".join(parts)))
+    return found
 
 
 def _plugin_skills(root: Path, plugin: str, source: str, enabled: bool) -> list[dict]:
@@ -79,6 +105,8 @@ def installed(claude: Path) -> list[dict]:
             skill = _skill(path, "yours")
             if skill:
                 skills.append(skill)
+    skills += _commands(claude / "commands", "yours")
+    if own.is_dir():
         for path in sorted(own.glob("synced/*/*/SKILL.md")):
             skill = _skill(path, "account")
             if skill:
@@ -104,6 +132,192 @@ def installed(claude: Path) -> list[dict]:
             seen.add(skill["command"])
             unique.append(skill)
     return unique
+
+
+def in_projects(claude: Path, folders: list[str]) -> list[dict]:
+    """Skills kept inside the projects the user has worked in; they only work there."""
+    from .config import project_root
+    found, looked = [], set()
+    for folder in folders[:MAX_PROJECTS]:
+        if not folder or folder.startswith(("\\\\", "//")):          # never reach out to another computer to look
+            continue
+        here = Path(folder)
+        if not here.is_absolute():
+            continue
+        try:
+            for root in (here, project_root(here)):
+                home = root / ".claude"
+                if root in looked or not home.is_dir():
+                    continue
+                looked.add(root)
+                if home.resolve() == claude.resolve():                # the user's own folder, already listed
+                    continue
+                skills = [_skill(path, "project") for path in sorted(home.glob("skills/*/SKILL.md"))]
+                for skill in [s for s in skills if s] + _commands(home / "commands", "project"):
+                    found.append({**skill, "project": root.name})
+        except OSError:
+            continue
+    return found
+
+
+def _from_chats(rows: list[tuple[str, str]], have: list[dict]) -> list[dict]:
+    """Skills that are not files here: built into Claude Code, or served by a connector. `rows` is (time, list) of the
+    newest chat of each project, newest first. Changes `have` in one way: an account skill gets the name it is called by."""
+    commands = {s["command"] for s in have}
+    plugins = {s["plugin"] for s in have if s["plugin"]}
+    account = {s["name"]: s for s in have if s["source"] == "account"}
+    oldest = (datetime.now(timezone.utc) - timedelta(days=LISTED_DAYS)).strftime("%Y-%m-%dT%H:%M:%S")
+    found = {}
+    for number, (ts, text) in enumerate(rows):
+        try:
+            offered = json.loads(text)
+        except ValueError:
+            continue
+        if ts < oldest or not isinstance(offered, dict):
+            continue
+        for command, description in offered.items():
+            group, _, name = command.rpartition(":")
+            connector = group.startswith("claude_ai_")
+            if command in commands or command in found or not isinstance(description, str):
+                continue
+            if group == "anthropic-skills" and name in account:
+                account[name]["command"] = command
+                commands.add(command)
+                continue
+            if number and not connector and group not in plugins:      # gone from the newest chat: removed since, most likely
+                continue
+            if connector:
+                found[command] = _entry(name, description, "connector", group[len("claude_ai_"):].replace("_", " "),
+                                        command=command, typed=False)
+            elif group in plugins:
+                found[command] = _entry(name, description, "plugin", group)
+            elif group and group != "anthropic-skills":
+                found[command] = _entry(name, description, "connector", group, command=command, typed=False)
+            else:
+                found[command] = _entry(name, description, "built in", command=command)
+    return list(found.values())
+
+
+def _add_uses(skills: list[dict], uses: list[tuple[str, int, str]]) -> None:
+    """How often each skill was used and when last. A name typed without its plugin counts when only one skill has it."""
+    by_command, by_name = {}, {}
+    for skill in skills:
+        skill["count"], skill["last"] = 0, ""
+        by_command.setdefault(skill["command"], []).append(skill)
+        by_name.setdefault(skill["name"], []).append(skill)
+    for name, count, last in uses:
+        match = by_command.get(name)
+        if not match and (":" not in name or name.startswith("anthropic-skills:")):
+            match = by_name.get(name.rpartition(":")[2])
+            match = match if match and len(match) == 1 else None
+        for skill in match or []:
+            skill["count"] += count
+            skill["last"] = max(skill["last"], last or "")
+
+
+def catalog(claude: Path, db=None, project: str = "") -> list[dict]:
+    """Every skill there is, with its uses. `db` is the session index (without it: files only, no uses); `project` is
+    the folder the asker is in, which is looked at even if no chat there has been indexed."""
+    rows, uses, folders = [], [], [project] if project else []
+    if db is not None:
+        try:
+            rows = db.execute("SELECT ts, skills FROM chats WHERE skills<>'' ORDER BY ts DESC").fetchall()
+            folders += [p for (p,) in db.execute("SELECT project FROM chats WHERE project<>'' GROUP BY project ORDER BY max(ts) DESC")]
+            # a chat that was continued or copied holds the same messages again: the same moment counts once
+            uses = db.execute("SELECT name, count(DISTINCT ts), max(ts) FROM skill_uses GROUP BY name").fetchall()
+        except sqlite3.Error:
+            pass                                                       # busy: the list still works, without uses
+    skills = installed(claude) + in_projects(claude, folders)
+    skills += _from_chats(rows, skills)
+    _add_uses(skills, uses)
+    return skills
+
+
+# ---------- finding one: app.js has the same rules, so the app and Claude give the same answer ----------
+
+_FILLER = set("a an and any are can could do does for from have how i in is it me my of on or skill skills some that the "
+              "there this to use want what which with you".split())
+
+
+def _words(text: str) -> list[str]:
+    return re.findall(r"[^\W_]+", text.lower())
+
+
+def _root(word: str) -> str:
+    """The part of a searched word that its other forms share: plots, plotting -> plot; summaries -> summar."""
+    if len(word) > 4 and word.endswith("ies"):
+        return word[:-3]
+    for end in ("ing", "ed"):
+        if word.endswith(end) and len(word) - len(end) >= 3:
+            word = word[:-len(end)]
+            return word[:-1] if len(word) > 3 and word[-1] == word[-2] and word[-1] not in "ls" else word
+    return word[:-1] if len(word) > 3 and word.endswith("s") and not word.endswith("ss") else word
+
+
+def search(skills: list[dict], query: str) -> tuple[list[dict], bool]:
+    """(best first, whether every word matched). A match in the name counts most, then where it comes from, then the
+    description. When nothing has every word, the closest few are given instead."""
+    asked = _words(query)
+    wanted = list(dict.fromkeys(_root(w) for w in asked if w not in _FILLER)) or asked
+    if not wanted:
+        return skills, True
+    scored = []
+    for skill in skills:
+        name, text = _words(skill["name"]), _words(skill["description"])
+        origin = _words(f"{skill['plugin']} {skill.get('project', '')} {skill['source']}")
+        joined, hits, score = "".join(name), 0, 0
+        for word in wanted:
+            points = (12 if word in name else 8 if any(w.startswith(word) for w in name)
+                      else 5 if len(word) > 2 and word in joined else 4 if any(w.startswith(word) for w in origin)
+                      else 3 if any(w.startswith(word) for w in text[:20])
+                      else 2 if any(w.startswith(word) for w in text) else 0)
+            hits += points > 0
+            score += points
+        if hits:
+            scored.append((hits, score, skill))
+    whole = [s for s in scored if s[0] == len(wanted)]
+    best = whole or [s for s in scored if s[0] == max(h for h, _, _ in scored)]
+    best.sort(key=lambda s: (-s[1], not s[2]["enabled"], -s[2].get("count", 0), s[2]["command"]))
+    return [skill for _, _, skill in (best if whole else best[:8])], bool(whole)
+
+
+def origin(skill: dict) -> str:
+    """Where a skill comes from, in a few words."""
+    return {"yours": "yours", "account": "from your Claude account", "built in": "comes with Claude Code",
+            "plugin": f"plugin {skill['plugin']}", "account plugin": f"plugin {skill['plugin']}",
+            "connector": f"connector {skill['plugin']}",
+            "project": f"only in the project {skill.get('project', '')}"}.get(skill["source"], skill["source"])
+
+
+def line(skill: dict, length: int = 0) -> str:
+    """One skill as text, for Claude and the command line."""
+    call = f"/{skill['command']}" if skill["typed"] else skill["command"]
+    notes = [origin(skill)]
+    if not skill["enabled"]:
+        notes.append("turned off")
+    if skill.get("count"):
+        notes.append(f"used {skill['count']} time{'' if skill['count'] == 1 else 's'}, last {skill['last'][:10] or 'at an unknown time'}")
+    text = skill["description"]
+    if length and len(text) > length:
+        text = text[:length].rsplit(" ", 1)[0] + "…"
+    return f"{call} [{'; '.join(notes)}]" + (f": {text}" if text else "")
+
+
+def answer(skills: list[dict], query: str, limit: int = 8) -> str:
+    """What the skill_search tool replies."""
+    if not query.strip():
+        groups: dict[str, list[str]] = {}
+        for skill in skills:
+            groups.setdefault(origin(skill), []).append(skill["command"] + ("" if skill["enabled"] else " (off)"))
+        return f"{len(skills)} skills.\n" + "\n".join(f"- {where}: {', '.join(names)}" for where, names in groups.items())
+    found, whole = search(skills, query)
+    if not found:
+        return (f"None of the {len(skills)} skills matches \"{query}\". Try other words for it before telling the user they "
+                "have none.")
+    head = (f"{len(found)} of {len(skills)} skills match" if whole else "No skill has all of those words. The closest")
+    more = f"\n({len(found) - limit} more: narrow the search.)" if len(found) > limit else ""
+    return (f"{head}:\n" + "\n".join("- " + line(s, 400) for s in found[:limit]) + more
+            + "\nA name with a slash can be typed by the user; Claude can use the others when asked to.")
 
 
 def available(claude: Path) -> list[dict]:

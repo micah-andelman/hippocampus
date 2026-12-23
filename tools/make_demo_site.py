@@ -20,7 +20,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from hippocampus import demo  # noqa: E402
+from hippocampus import demo, index  # noqa: E402
 from hippocampus.web import cookie_name, make_server  # noqa: E402
 
 APP = ROOT / "hippocampus"
@@ -181,6 +181,9 @@ def build(out: Path) -> Path:
     out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="hippocampus-demo-", ignore_cleanup_errors=True) as tmp:
         paths = demo.build(Path(tmp))
+        db = index.connect(paths)                          # the skill list counts uses in the made-up sessions
+        index.refresh_sessions(paths, db)
+        db.close()
         server = make_server(paths, 0, demo=True)
         threading.Thread(target=server.serve_forever, daemon=True).start()
 
