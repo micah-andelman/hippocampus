@@ -4,6 +4,15 @@
 
 - **Find a skill.** The Skills page now opens on a search over every skill and command you have: your own, the ones inside your projects, and those from plugins, your Claude account, connectors and Claude Code itself. Say what you want to do ("plot tides", "reply to an email") and the best match comes first, also when the words are apart or in another form. Without a search they are grouped by where they come from, with the ones you used lately on top. Each one shows its full description, how often you used it and when last, and has a button that copies its name or a request. Repeat requests moved to "Suggested" on the same page.
 - **Claude can look them up too.** New tool `skill_search`: ask "do I have a skill for this?" in any session. `hippocampus skills <words>` gives the same answer in a terminal.
+- **See what you have and what you use.** The Skills page says how many skills you have, how many you have used and which look alike. Skills you have not used yet each show a line on when they help, in their author's words. Star a skill to keep it at the top.
+- **Draft a skill in one click.** Each suggested repeat request has "Draft the skill": a `SKILL.md` to start from, with your own past requests in it. The steps are left for you or Claude to fill in, and nothing is saved for you.
+- **Read a past session.** Click a session, or one that a search found, and read what was said, opened at the message that matched. Chats you left out and chats Claude Code has deleted cannot be opened. Sessions can also be filtered by project.
+- **Health is one list.** Every finding has a button that settles it, including lines in `MEMORY.md` whose file is gone (the old list is kept in holding).
+- **Settings have their own button,** the gear in the top bar. They were at the bottom of Health.
+- **The top bar stays put** when a memory opens. On a phone it takes two rows instead of four, and a copper dot shows when a number waits out of sight. In a smaller window the search folds to its icon.
+- **Search gives one order** in the List and in the side panel, and the hint under the box says when past sessions were searched.
+- **Easier to read and write.** Kinds are shown as "About you" and "How to work with you". The List has a title, with its count beside the filters. Memories are edited in the font they are read in. If a memory changed while you were editing it, the page says so first and shows what differs.
+- The first instructions for an empty folder come back whenever you open Brain or Timeline.
 - Skill uses and the skills that are not files are read from the chats Hippocampus already indexes. Only the name and time of a use are kept. Chats you left out are not counted, and a count goes away when Claude Code deletes the chat. The first refresh after this update reads your chats once more for this; the index is not rebuilt.
 
 ## 0.3.8

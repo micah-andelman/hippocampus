@@ -259,15 +259,17 @@ link drawn as an arc, and the most connected and longest memories.
 ![The insights page](docs/insights.jpg)
 
 **Sessions.** A line or two on what each session of the last 30 days did,
-newest first, written by the nightly read (see below). Click one to search
-inside it. Search results show the same line under each session they find.
+newest first, written by the nightly read (see below). Filter them by project,
+and click one to read what was said. A past session that a search finds opens
+the same way, at the message that matched. Reading follows the same rules as
+search: a chat you left out, or one Claude Code has deleted, cannot be opened.
 
 ![The sessions page](docs/sessions.jpg)
 
 **Inbox.** Memories Claude saves go straight into the folder. Two things wait
 here for your say instead: saves with no section to go under (a cloud save in
 remote mode, or a note from the nightly read), and, if you turn on **Ask me
-before saving** in Health, everything Claude and the nightly read save. Each is shown the way it will read once saved; one that
+before saving** in Settings, everything Claude and the nightly read save. Each is shown the way it will read once saved; one that
 would replace a memory shows what would change, line by line. Edit, approve or
 reject them; a rejected one is moved to a holding folder, never deleted.
 
@@ -281,11 +283,20 @@ below, each with its install command to copy. Each skill shows how often you
 used it and when last, counted from the chats still on your computer. Claude can
 look them up as well: ask "do I have a skill for this?".
 
+The line at the top says how many you have and how many you use. Click a number
+to see the ones you have not used yet, each with a line on when it helps, or the
+pairs that may do the same job (their names and descriptions are compared, not
+what they do). Star a skill to keep it at the top.
+
+![The skills page](docs/skills.jpg)
+
 "Suggested" on the same page holds your **repeat requests**: kinds of task you
 keep asking Claude for.
 One you have asked for in 3 sessions shows as a repeat; at 5 it is suggested as
-a skill, with a button that copies a ready request for `/skill-creator` and your
-own example prompts. Mark it made or not useful and it stops being suggested.
+a skill. **Draft the skill** writes a `SKILL.md` to start from, with the steps left
+for you or Claude to fill in; another button copies a ready request for
+`/skill-creator` with your own example prompts. Hippocampus does not save the skill
+for you. Mark it made or not useful and it stops being suggested.
 Repeats are found by the nightly read (see below); nothing is sorted until you
 run it.
 
@@ -295,17 +306,17 @@ A memory that only looks old gets a **Still true** button, which records that
 you checked it today; every other finding has a button that settles it. In
 remote mode it also shows the cloud copy's state.
 
+![The health report](docs/health.jpg)
+
 **Settings.** Behind the gear in the top bar: the approval step, importing your
 claude.ai conversations, and (in remote mode) whether session summaries are
 shared with the cloud copy.
-
-![The health report](docs/health.jpg)
 
 **Earlier versions.** Every edit or replacement keeps the old version. Open a
 memory and press **History** to see what changed and put one back.
 
 Keys: `1` to `5` switch between Brain, Timeline, List, Insights and Sessions, `/` jumps to search, `Esc` closes the panel.
-Press Enter in the search box to search past sessions too.
+Press Enter in the search box to search past sessions too. On the Skills page, `/` jumps to the skill search.
 
 ## Your data
 

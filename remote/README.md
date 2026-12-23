@@ -77,7 +77,7 @@ What the sync will not do quietly:
 - **Succeed over a problem.** It exits with 1 when something needs your attention, and Health shows what.
 
 Session summaries (a line or two on each recent Claude Code session, from `hippocampus nightly`) are uploaded
-only if you turn on "Share session summaries with cloud apps" in Health, or run `hippocampus share-summaries on`.
+only if you turn on "Share session summaries with cloud apps" in Settings, or run `hippocampus share-summaries on`.
 Turning it off, `hippocampus forget` and `hippocampus exclude` take summaries out of the cloud copy at the next upload.
 They ask for one at once, unless `push_on_save` is off or no folder is settled yet; `/hippoignore` waits for the next sync.
 

@@ -12,6 +12,7 @@ stores, what it protects against, and what it does not.
 | The search index | `~/.hippocampus/index.db` | The text of your memories and past sessions, unencrypted |
 | Rejected and replaced memories | `~/.hippocampus/rejected`, `replaced` | Old versions, kept so an edit or a rejection can be undone, in a folder for each project that has its own memory folder. Deleting a memory in the app deletes its old copies here too, except copies that versions before 0.3.8 kept for such a project: those lie loose in `replaced` and `rejected`, and you can delete them by hand |
 | What to leave out | `~/.hippocampus/exclude.json` | Projects and sessions excluded from the index |
+| Your favourite skills | `~/.hippocampus/skills.json` | The names of the skills you starred |
 | Settings | `~/.hippocampus/settings.json`, `window.json` | Whether the inbox and summary sharing are on, the memory folder if you chose one, and the window's size |
 | Your answers in Health | `~/.hippocampus/kept-apart.json` | Names of notes you said to keep apart |
 | The app window's browser profile | `~/.hippocampus/window` | A small profile for Chrome, Edge, Chromium or Brave, used only by the app's window. It holds the window's cookie |
