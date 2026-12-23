@@ -91,6 +91,15 @@ class PageTests(unittest.TestCase):
     def test_writing_uses_the_reading_font(self):
         self.assertRegex(STYLE, r"\.f-body \{[^}]*var\(--read\)")
 
+    def test_a_session_opens_to_be_read(self):
+        self.assertIn("row.onclick = () => readSession(r.id);", APP)
+        self.assertIn("onclick: () => readSession(hit.ref, hit.idx, words)", APP)
+        self.assertIn("if (reading) return;", APP[APP.index("function renderSessions()"):][:200])     # a refresh leaves it alone
+
+    def test_the_search_hint_changes_once_it_has_searched(self):
+        self.assertIn("$('q-tip').textContent = SEARCHED;", APP)
+        self.assertIn("$('q-tip').textContent = TIP;", APP)
+
     def test_wide_list_has_no_section_menu(self):
         self.assertIn(".sheet.beside-legend .by-section { display: none; }", STYLE)
 

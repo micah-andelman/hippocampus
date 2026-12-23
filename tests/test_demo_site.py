@@ -65,6 +65,12 @@ class DemoSiteTests(unittest.TestCase):
         self.assertNotIn("403", shim)                                        # the page reads a 403 as "signed out"
         self.assertGreaterEqual(json.loads((self.out / "state.json").read_text(encoding="utf-8"))["skills"]["seen"], 7)
 
+    def test_a_session_can_be_read(self):
+        state = json.loads((self.out / "state.json").read_text(encoding="utf-8"))
+        self.assertEqual(set(state["reads"]), {s["id"] for s in state["summaries"]})
+        for hit in state["sessions"]:                                        # a search lands on the message it found
+            self.assertEqual(state["reads"][hit["ref"]]["messages"][hit["idx"]]["text"], hit["text"])
+
     def test_a_shared_link_has_a_preview(self):
         meta = self.page.meta
         self.assertTrue(meta["description"])

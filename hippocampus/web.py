@@ -419,6 +419,24 @@ def make_handler(holder: dict, seen: dict | None = None):
                     "patterns": patterns.summary(state), "notice": patterns.NOTICE, "suggest": patterns.SUGGEST,
                     "suggested": len(patterns.suggested(state)), "last_scan": state.get("last_scan", 0),
                     "seen": len(state["seen"])})
+            if url.path == "/api/session":
+                asked = parse_qs(url.query)
+                session_id = asked.get("id", [""])[0][:200]
+                db = None
+                try:
+                    start = int(asked.get("from", ["0"])[0])
+                    db = index.connect(paths)
+                    page = search.session_page(db, session_id, start) if index.may_read(paths, db, session_id) else None
+                except Exception as exc:             # a list of exclusions that cannot be read, a busy index
+                    return self._send(400, {"error": plain_error(exc)})
+                finally:
+                    if db is not None:
+                        db.close()
+                if page is None:
+                    return self._send(404, {"error": "This session is not in the index. Its chat was left out, or Claude Code has deleted it."})
+                told = digest.load(paths)["sessions"].get(session_id, {})
+                return self._send(200, {**page, "id": session_id, "project": digest._project_name(page["project"]),
+                                        "title": page["title"] or told.get("title", ""), "summary": told.get("summary", "")})
             if url.path == "/api/search":
                 query = parse_qs(url.query).get("q", [""])[0][:300]
                 db = index.connect(paths)

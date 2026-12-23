@@ -104,6 +104,22 @@ def session_excerpt(db, session_id: str, around: int = 0, window: int = 6) -> li
     return list(merged.values())
 
 
+PAGE = 20                         # a page of a session is this many messages on each side of its middle
+
+
+def session_page(db, session_id: str, start: int = 0) -> dict | None:
+    """One session as the app shows it: up to 2 * PAGE + 1 messages from number `start` on. None when it has none.
+    The caller asks index.may_read first."""
+    total = db.execute("SELECT max(idx) + 1 FROM rows WHERE ref=? AND src=(SELECT min(src) FROM rows WHERE ref=?)",
+                       (session_id, session_id)).fetchone()[0]
+    if not total:
+        return None
+    start = max(0, min(start, total - 1))
+    rows = session_excerpt(db, session_id, start + PAGE, PAGE)
+    return {"total": total, "messages_a_page": 2 * PAGE + 1, "title": rows[0]["title"] if rows else "", "project": rows[0]["project"] if rows else "",
+            "messages": [{k: row[k] for k in ("idx", "role", "ts", "text")} for row in rows]}
+
+
 def add_related(results: dict, memories: list[dict], most: int = 4) -> dict:
     """Give each memory hit the notes it links to and the notes that link to it (`[[name]]`), so a search that
     lands on one note also points at its neighbours. `memories` is store.list_memories()."""

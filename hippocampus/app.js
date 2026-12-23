@@ -1907,8 +1907,10 @@ function openSettings() {
 $('settings-open').onclick = openSettings;
 
 /* ---------- sessions: a line or two on what each recent session did ---------- */
-let sessionQuery = '';
+let sessionQuery = '', sessionProject = '';
+let reading = null;                                        // the session being read: { id, at, words }, or null for the list
 function renderSessions() {
+  if (reading) return;                                     // a refresh leaves what is being read where it is
   const rows = data.summaries || [];
   const col = el('div', { className: 'col sessions' }, pageHead('Sessions',
     rows.length ? `What Claude worked on in the last 30 days, ${plural(rows.length, 'session', 'sessions')}. Written by the nightly read; click one to read it.`
@@ -1919,10 +1921,15 @@ function renderSessions() {
   }
   const find = el('input', { type: 'search', placeholder: 'Filter sessions', value: sessionQuery, className: 'input find' });
   find.setAttribute('aria-label', 'Filter sessions');
-  const list = el('div');
+  const list = el('div'), projects = [...new Set(rows.map((r) => r.project).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  if (!projects.includes(sessionProject)) sessionProject = '';
+  const pick = el('select', { className: 'input', onchange: () => { sessionProject = pick.value; draw(); } }, el('option', { value: '', textContent: 'All projects' }),
+    ...projects.map((name) => el('option', { value: name, textContent: name, selected: name === sessionProject })));
+  pick.setAttribute('aria-label', 'Project');
   const draw = () => {
+    pick.classList.toggle('on', !!sessionProject);
     const q = sessionQuery.trim().toLowerCase();
-    const shown = rows.filter((r) => !q || `${r.project} ${r.title} ${r.summary}`.toLowerCase().includes(q));
+    const shown = rows.filter((r) => (!sessionProject || r.project === sessionProject) && (!q || `${r.project} ${r.title} ${r.summary}`.toLowerCase().includes(q)));
     list.replaceChildren();
     let day = '';
     for (const r of shown) {
@@ -1930,19 +1937,90 @@ function renderSessions() {
       const row = el('button', { className: 'session' },
         el('span', { className: 'top' }, el('strong', { textContent: r.title || 'Untitled session' }), r.project ? el('span', { className: 'chip', textContent: r.project }) : null),
         el('span', { className: 'sum', textContent: r.summary }));
-      row.onclick = () => {                               // as if typed: the list, the brain and the count follow, then the search runs
-        $('q').value = r.title || r.summary.split(' ').slice(0, 5).join(' ');
-        $('q').dispatchEvent(new Event('input')); $('q').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
-      };
+      row.dataset.session = r.id; row.onclick = () => readSession(r.id);
       list.append(row);
     }
     if (!shown.length) list.append(el('p', { className: 'empty', textContent: 'No session matches.' }));
   };
   find.addEventListener('input', () => { sessionQuery = find.value; draw(); });
-  col.append(find, list);
+  col.append(el('div', { className: 'filters find-row' }, find, projects.length > 1 ? pick : ''), list);
   draw();
   sheet(col);
 }
+/* What was said, with code and tables left in their own shape. */
+function spoken(text) {
+  const box = el('div', { className: 'words' });
+  text.split(/(^[ \t]*```[^\n]*\n[\s\S]*?(?:\n[ \t]*```|(?![\s\S]))|(?:^\|.*(?:\n|(?![\s\S])))+)/m).forEach((part, i) => {
+    if (i % 2) box.append(el('pre', { textContent: part.replace(/^[ \t]*```.*\n/, '').replace(/\n?[ \t]*```$/, '').trimEnd() }));
+    else if (part.trim()) box.append(prose(part));
+  });
+  return box;
+}
+function markIn(node, words) {                             // colours the searched words inside text that is already on the page
+  const walk = document.createTreeWalker(node, NodeFilter.SHOW_TEXT), texts = [];
+  while (walk.nextNode()) texts.push(walk.currentNode);
+  for (const text of texts) { const parts = markWords(text.textContent, words); if (parts.length > 1) text.replaceWith(...parts); }
+}
+/* Read one session, from its start or around message number `at`. Pages of it are fetched as they are asked for. */
+async function readSession(id, at = 0, words = []) {
+  const mine = { id };
+  let page;
+  const fetchPage = async (from) => {
+    const res = await ask(`/api/session?id=${encodeURIComponent(id)}&from=${from}`), out = await res.json();
+    if (!res.ok) throw new Error(out.error || 'This session could not be read');
+    return out;
+  };
+  try { page = await fetchPage(Math.max(0, at - 4)); }
+  catch (err) { return toast(signedOut ? SIGNED_OUT : err.message, true); }
+  if (innerWidth <= 860) closePanel();                     // there the panel would cover it; on a wide window the other finds stay beside it
+  if (view !== 'sessions') setView('sessions');
+  reading = mine;
+  const said = el('div', { className: 'said' });
+  const message = (m) => {
+    const you = m.role === 'user', found = words.length && m.idx === at;
+    const body = spoken(m.text), one = el('article', { className: (you ? 'you' : 'claude') + (found ? ' found' : '') },
+      el('p', { className: 'who' }, el('strong', { textContent: you ? 'You' : 'Claude' }), m.ts ? el('time', { textContent: clock(m.ts) }) : null), body);
+    one.dataset.idx = m.idx;
+    if (found) markIn(body, words);
+    else if (m.text.length > 2400) {
+      body.classList.add('long');
+      one.append(el('button', { className: 'link', textContent: 'Show all of it', onclick: (e) => { body.classList.remove('long'); e.target.remove(); } }));
+    }
+    return one;
+  };
+  let first = page.messages[0].idx, last = first - 1;
+  const more = (label, go) => { const button = el('button', { className: 'btn', onclick: async () => {
+    button.disabled = true;
+    try { await go(); } catch (err) { toast(signedOut ? SIGNED_OUT : err.message, true); }
+    button.disabled = false; place();
+  } }); button.dataset.label = label; return button; };
+  const add = (messages) => { said.append(...messages.filter((m) => m.idx > last).map(message)); last = Math.max(last, ...messages.map((m) => m.idx)); };
+  const before = more('earlier', async () => {
+    const got = (await fetchPage(Math.max(0, first - page.messages_a_page))).messages.filter((m) => m.idx < first);
+    const box = $('sheet'), from = box.scrollHeight;
+    said.prepend(...got.map(message)); first = got.length ? got[0].idx : 0;
+    place(); box.scrollTop += box.scrollHeight - from;     // what was being read stays where it is
+  });
+  const after = more('later', async () => add((await fetchPage(last + 1)).messages));
+  const place = () => {
+    before.hidden = first <= 0; before.textContent = `Show earlier messages (${first})`;
+    after.hidden = last >= page.total - 1; after.textContent = `Show later messages (${page.total - 1 - last})`;
+  };
+  add(page.messages); place();
+  const back = el('button', { className: 'link back', textContent: '← All sessions', onclick: () => {
+    setView('sessions'); const row = [...document.querySelectorAll('.session')].find((r) => r.dataset.session === id); if (row) { row.focus(); row.scrollIntoView({ block: 'center' }); } } });
+  const title = el('h1', { textContent: page.title || 'Untitled session', tabIndex: -1 }), when = page.messages.find((m) => m.ts);
+  const col = el('div', { className: 'col sessions reading' }, back, title,
+    el('p', { className: 'note', textContent: [when && niceDate(when.ts.slice(0, 10)), page.project, plural(page.total, 'message', 'messages')].filter(Boolean).join(' · ') }),
+    page.summary ? el('p', { className: 'sum', textContent: page.summary }) : null,
+    el('p', { className: 'why', textContent: 'What was said then, which may no longer be true. Only the words are kept, not the files or commands.' }), before, said, after);
+  sheet(col);
+  $('sheet').scrollTop = 0;
+  const target = words.length && said.querySelector('.found');
+  if (target) target.scrollIntoView({ block: 'center' });
+  title.focus({ preventScroll: true });
+}
+const clock = (ts) => { const d = new Date(ts); return isNaN(d) ? '' : d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); };
 
 /* ---------- skills: finding one that is there, and repeats that could become one ---------- */
 let skillData = null, skillQuery = '', skillsFailed = '', skillsAgain = 0;
@@ -2274,7 +2352,7 @@ $('q').addEventListener('keydown', async (e) => {
     if (view !== 'list') parts.push(...related('Memories', mems.sort(bestFirst)));                    // the List already shows them, in this same order
     parts.push(found.sessions.length ? el('h3', { className: 'sub', textContent: 'Past sessions' }) : el('p', { className: 'facts', textContent: `No past session mentions "${query}".` }));
     for (const hit of found.sessions) {
-      parts.push(el('div', { className: 'hit' },
+      parts.push(el('button', { className: 'hit', title: 'Read this session from here', onclick: () => readSession(hit.ref, hit.idx, words) },
         el('div', { className: 'when', textContent: `${hit.ts ? niceDate(hit.ts.slice(0, 10)) : 'Undated'}, ${hit.role === 'user' ? 'you' : 'Claude'}${hit.title ? ', in "' + hit.title + '"' : ''}${hit.project === 'claude.ai' ? ' (claude.ai)' : ''}` }),
         hit.summary ? el('div', { className: 'about', textContent: hit.summary }) : null,
         el('div', { className: 'snip' }, ...hit.snippet.replace(/\s+/g, ' ').split(/\x02([^\x03]*)\x03/)       // the matched words arrive marked
@@ -2293,6 +2371,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') { if (typing) document.activeElement.blur(); else closePanel(); }
   if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key === '/') { e.preventDefault(); (view === 'skills' && document.querySelector('.skill-find') || $('q')).focus(); }
+  reading = null;
   if (e.key === 'n') { e.preventDefault(); newMemory(); }
   const quick = { 1: 'brain', 2: 'timeline', 3: 'list', 4: 'insights', 5: 'sessions' }[e.key];
   if (quick) setView(quick);

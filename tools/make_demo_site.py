@@ -140,6 +140,7 @@ SHIM = r"""/* Hosted demo: there is no Hippocampus server behind this page, so i
       const terms = (url.searchParams.get('q') || '').toLowerCase().split(/\s+/).filter(Boolean);
       const has = (text) => terms.length > 0 && terms.every((t) => text.toLowerCase().includes(t));
       const mark = (text) => terms.reduce((out, t) => out.replace(new RegExp(t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), '\x02$&\x03'), text);
+    if (url.pathname === '/api/session') { const read = state.reads[url.searchParams.get('id')]; return read ? json(read) : json({ error: 'This session is not in the demo.' }, 404); }
       const memories = state.memories.filter((m) => has(`${m.title} ${m.description} ${m.body}`)).slice(0, 10).map((m) => ({ name: m.name }));
       const sessions = state.sessions.filter((s) => has(`${s.title} ${s.text}`)).slice(0, 10).map((s) => ({ ...s, snippet: mark(s.text) }));
       return json({ memories, sessions });
@@ -200,14 +201,16 @@ def build(out: Path) -> Path:
                 versions = ask(f"/api/history?name={memory['name']}")["versions"]
                 if versions:
                     state["history"][memory["name"]] = versions
+            state["reads"] = {s["id"]: ask(f"/api/session?id={s['id']}") for s in state["summaries"]}
         finally:
             server.shutdown()
             server.server_close()
     now = datetime.now(timezone.utc)
     state["built"] = date.today().isoformat()
     state["sessions"] = [                                 # the demo's past sessions, for the page's search
-        {"ts": (now - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ"), "role": role, "title": title, "text": text}
-        for title, _project, days, turns in demo.SESSIONS for role, text in turns]
+        {"ts": (now - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ"), "role": role, "title": title, "text": text,
+         "ref": f"demo-session-{number}", "idx": idx}
+        for number, (title, _project, days, turns) in enumerate(demo.SESSIONS, 1) for idx, (role, text) in enumerate(turns)]
     (out / "state.json").write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8", newline="\n")
 
     page = (APP / "page.html").read_text(encoding="utf-8")

@@ -262,7 +262,9 @@ details > summary:hover, details[open] > summary { color: var(--paper); }
 .actions.pinned .btn.quiet { padding: 0 10px; }
 .btn.quiet.danger { color: #e39a8b; border-color: transparent; background: none; }
 .btn.quiet.danger:hover { background: rgba(208, 112, 94, .14); border-color: transparent; }
-.hit { padding: 12px 0; border-top: 1px solid var(--hair); }
+.hit { display: block; width: calc(100% + 24px); margin: 0 -12px; padding: 12px; border: 0; border-top: 1px solid var(--hair); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.hit:hover, .hit:focus-visible { background: var(--lift); }
+.hit:focus-visible { outline: none; box-shadow: inset 2px 0 0 var(--copper); }
 .hit .when { color: var(--fog); font-size: 13px; }
 .hit .about { font-size: 13.5px; margin-top: 3px; color: var(--paper); }
 .hit .snip { font: 14.5px/1.5 var(--read); color: #d0cbc0; margin-top: 4px; overflow-wrap: anywhere; }
@@ -420,6 +422,25 @@ th:first-child { padding-left: 12px; }
 .session strong { font-weight: 600; overflow-wrap: anywhere; }
 .session .sum { display: block; margin-top: 3px; color: #c9c4b9; font: 14.5px/1.5 var(--read); max-width: 78ch; }
 
+/* one session, read as a conversation */
+.find-row { max-width: none; flex-wrap: nowrap; }
+.find-row .input.find { flex: 1; margin: 0; }
+.back { display: inline-block; margin: 0 0 14px; font-size: 14px; }
+.sheet:has(.reading) { overflow-anchor: none; }          /* app.js keeps the place when earlier messages come in */
+.reading h1:focus { outline: none; }
+.reading .sum { font: 17px/1.55 var(--read); max-width: 66ch; margin: 0 0 8px; }
+.reading > .btn { display: block; margin: 18px auto; }
+.said article { margin: 0 0 10px; padding: 14px 20px 16px; border: 1px solid transparent; border-radius: var(--r); }
+.said .you { background: var(--surface); border-color: var(--hair); }
+.said .found { border-color: rgba(214, 171, 98, .55); }
+.said .who { display: flex; gap: 12px; align-items: baseline; margin: 0 0 6px; font-size: 13.5px; }
+.said .you .who strong { color: var(--copper); }
+.said time { color: var(--fog); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.said .words { max-width: 74ch; overflow-wrap: anywhere; }
+.said .words > .prose > :last-child { margin-bottom: 0; }
+.said pre { margin: 10px 0; padding: 12px 14px; overflow-x: auto; font: 13px/1.5 Consolas, monospace; background: rgba(0, 0, 0, .3); border: 1px solid var(--hair); border-radius: var(--r-s); }
+.said .long { max-height: 420px; overflow: hidden; mask-image: linear-gradient(#000 calc(100% - 70px), transparent); }
+.said mark { background: rgba(214, 171, 98, .22); color: var(--paper); border-radius: 2px; padding: 0 1px; }
 /* skills */
 .skills .asks { margin: 0 0 4px; padding-left: 18px; color: var(--fog); font-size: 13.5px; }
 .skills .asks li { margin: 3px 0; max-width: 70ch; overflow-wrap: anywhere; }
@@ -577,7 +598,11 @@ body.signed-out :is(.legend, .hint, .tour, .toast) { margin-bottom: var(--notice
   .legend .where { display: none; }
   .sheet :is(th, td):is(:nth-child(3), :nth-child(5)) { display: none; }      /* the list keeps what fits: memory, section, date */
   td.sec { white-space: normal; padding-left: 17px; text-indent: -17px; }
-  .skill-row { grid-template-columns: minmax(0, 1fr); padding: 12px 14px; }
+  .skill-row { grid-template-columns: minmax(0, 1fr); padding: 12px 0 12px 14px; }
+  .filters .tally { order: 3; margin: 0; flex: 1 1 100%; }
+  .find-row { flex-wrap: wrap; }
+  .find-row .input { flex: 1 1 100%; max-width: none; height: 40px; }
+  .said article { padding: 12px 14px 14px; }
   .skill .from { grid-area: auto; flex-wrap: wrap; gap: 0 14px; white-space: normal; margin-top: 3px; }
   .skill .more, .skill.plain { padding-left: 14px; padding-right: 14px; }
   .skill .more .btn { height: 40px; }

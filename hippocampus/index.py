@@ -575,6 +575,29 @@ def refresh_sessions(paths: Paths, db, progress=None) -> dict:
     return {"files_seen": len(files), "files_indexed": done, "rows_added": rows}
 
 
+def may_read(paths: Paths, db, session_id: str) -> bool:
+    """Whether a chat may be shown. The rules are the ones search follows, checked again at the moment of reading: only
+    what is in the index, nothing the user left out, and a transcript that has changed or gone is looked at first, since
+    it may have asked to be left out or been deleted since it was indexed."""
+    if session_id.startswith("memory:"):
+        return False
+
+    def sources():
+        return [Path(src) for (src,) in db.execute("SELECT DISTINCT src FROM rows WHERE ref=?", (session_id,))]
+
+    def stale(path: Path) -> bool:
+        try:
+            return _changed(db, path)
+        except OSError:
+            return True
+    found = sources()
+    if not found or any(stale(path) for path in found):
+        refresh_sessions(paths, db)
+        found = sources()
+    exclusions = load_exclusions(paths)
+    return bool(found) and session_id not in _left_out(db, exclusions) and not any(is_excluded(p, exclusions) or not p.is_file() for p in found)
+
+
 def last_session_refresh(db) -> float:
     row = db.execute("SELECT v FROM meta WHERE k='sessions_refreshed'").fetchone()
     return float(row[0]) if row else 0.0
