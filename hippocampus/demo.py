@@ -3,6 +3,7 @@
 Everything here is fictional. Dates are written relative to today so the timeline always looks alive.
 """
 import json
+import os
 import time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -212,7 +213,10 @@ def build(root: Path) -> Paths:
                 continue
             when = (today - timedelta(days=days)).isoformat()
             text = render(name, description, mem_type, f"{body}\n\nLast updated {when}.")
-            (paths.memory_dir / f"{name}.md").write_text(text, encoding="utf-8")
+            file = paths.memory_dir / f"{name}.md"
+            file.write_text(text, encoding="utf-8")
+            born = time.time() - 86400 * min(150, days + (sum(map(ord, name)) * 37) % 110)   # first saved some time before its last update
+            os.utime(file, (born, born))
             index.append(f"- [{title}]({name}.md) — {description}")
         index.append("")
     paths.index_file.write_text("\n".join(index), encoding="utf-8")

@@ -82,7 +82,7 @@ def memory_cards(paths: Paths, report: dict) -> tuple[list[dict], list[str]]:
     # a title can be renamed from the app only where MEMORY.md gives the memory a line of its own
     own_line = {f for line in store.read_index(paths).splitlines() if line.count("](") == 1
                 for f in re.findall(r"\]\(([^)]+\.md)\)", line)}
-    cards = []
+    cards, first = [], store.first_seen(paths, memories)
     for mem in memories:
         where = placed.get(mem["file"], {})
         newest = review.newest_date(mem)
@@ -97,7 +97,7 @@ def memory_cards(paths: Paths, report: dict) -> tuple[list[dict], list[str]]:
             "description": mem["description"], "body": mem["body"], "mtime": mem["mtime"],
             "title_editable": mem["file"] in own_line,
             "links": sorted({by_name[l] for l in mem["links"] if l in by_name and by_name[l] != mem["name"]}),
-            "newest": newest.isoformat(), "age_days": (today - newest).days,
+            "first": first[mem["file"]], "newest": newest.isoformat(), "age_days": (today - newest).days,
             "stale": stale.get(mem["name"], {}).get("why", ""),
         })
     if not sections:

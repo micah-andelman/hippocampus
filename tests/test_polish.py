@@ -1,8 +1,10 @@
 """Tests for the look and layout rules of the app's page, read from its own files."""
+import os
 import re
 import sys
 import tempfile
 import unittest
+from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -107,6 +109,26 @@ class PageTests(unittest.TestCase):
 
     def test_wide_list_has_no_section_menu(self):
         self.assertIn(".sheet.beside-legend .by-section { display: none; }", STYLE)
+
+
+class InsightsTests(unittest.TestCase):
+    def test_first_seen_is_the_earliest_day_the_file_can_show(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = Paths(memory_dir=Path(tmp) / "memory", projects_dir=Path(tmp) / "projects", data_dir=Path(tmp) / "data")
+            paths.memory_dir.mkdir()
+            for name in ("plain", "changed"):
+                file = paths.memory_dir / f"{name}.md"
+                file.write_text(store.render(name, "x", "user", "Mentions 2019-05-01."), encoding="utf-8")
+                stamp = datetime(2026, 3, 9, 12).timestamp()
+                os.utime(file, (stamp, stamp))
+            paths.replaced_dir.mkdir(parents=True)
+            (paths.replaced_dir / "changed.20260105-090000-000000.md").write_text("old", encoding="utf-8")
+            # never a date the text happens to mention; an earlier version kept in holding is older than the file
+            self.assertEqual(store.first_seen(paths, store.list_memories(paths)), {"plain.md": "2026-03-09", "changed.md": "2026-01-05"})
+
+    def test_a_figure_opens_the_list_on_what_it_counts(self):
+        self.assertIn("if (picked && !picked.test(node)) return false;", APP)
+        self.assertIn("picked = null; whenFilter = flagFilter = ''; applyFilters()", APP)     # and Clear filters lets go of it
 
 
 if __name__ == "__main__":

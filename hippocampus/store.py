@@ -530,6 +530,25 @@ def history(paths: Paths, name: str) -> list[dict]:
     return sorted(out, key=lambda v: v["id"], reverse=True)
 
 
+def first_seen(paths: Paths, memories: list[dict]) -> dict[str, str]:
+    """The earliest day each memory's file can show it existed, as {file: "2026-01-31"}: when the file was made (where
+    the system keeps that), when it was last changed, or the oldest earlier version kept in holding."""
+    kept = {}
+    folder = paths.replaced_dir
+    if folder.is_dir() and not folder.is_symlink():
+        for p in folder.iterdir():
+            m = re.fullmatch(r"(.+)\.(\d{4})(\d\d)(\d\d)-\d{6}-\d{6}(?:-\d+)?\.md", p.name)
+            if m:
+                stem, day = m.group(1).lower(), "-".join(m.group(2, 3, 4))
+                kept[stem] = min(day, kept.get(stem, day))
+    out = {}
+    for mem in memories:
+        made = getattr(mem["path"].stat(), "st_birthtime", mem["mtime"])
+        day = datetime.fromtimestamp(min(made, mem["mtime"])).date().isoformat()
+        out[mem["file"]] = min(day, kept.get(mem["path"].stem.lower(), day))
+    return out
+
+
 def restore(paths: Paths, name: str, version: str) -> Path:
     """Put an earlier version back. The version it replaces is kept in holding, so this can be undone too."""
     mem = find_memory(paths, name)

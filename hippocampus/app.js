@@ -15,7 +15,7 @@ const TOUR = [
   { view: 'brain', title: 'Brain', text: 'Every bright point is one memory, and each section of MEMORY.md has its own lobe. Drag to turn it, scroll to zoom, click a point to read it.' },
   { view: 'timeline', title: 'Timeline', text: 'Each memory is placed by the latest date it mentions. A red ring marks one that may be out of date.' },
   { view: 'list', title: 'List', text: 'Everything in one table. Click a column heading to sort by it.' },
-  { view: 'insights', title: 'Insights', text: 'What the folder adds up to: where the memories sit, how recent they are, which ones tie the rest together and which take the most room.' },
+  { view: 'insights', title: 'Insights', text: 'How your memories have grown, how fresh each section is, and which ones the others lean on. Click any figure to see the memories behind it.' },
   { view: 'sessions', title: 'Sessions', text: 'A line or two on what each recent session did. Click one to read what was said. It fills in once you run the nightly read (hippocampus nightly).' },
   { view: 'brain', point: 'tools', title: 'Search and Health', text: 'Search filters as you type, and Enter also searches your past sessions. Click the glowing hippocampus for a summary of everything. Health lists what needs fixing.' },
 ];
@@ -33,6 +33,7 @@ const el = (tag, props = {}, ...kids) => {
 let data = null, nodes = [], byName = new Map(), byStem = new Map(), links = [], dust = [], timeline = null;
 let view = 'brain', selected = null, hover = null, query = '', sectionFilter = null;
 let sortKey = 'title', sortDir = 1, sortBefore = null;   // sortBefore: the order to go back to when a search is cleared
+let picked = null;                                         // what a figure on Insights was clicked for, { label, test }, until cleared
 let kindFilter = null, whenFilter = '', flagFilter = '';  // the List page's own filters: kind, how recent, and what needs a look
 
 /* ---------- small helpers ---------- */
@@ -431,6 +432,7 @@ const FLAGS = [['', 'Everything', () => true], ['stale', 'May be out of date', (
   ['unloaded', 'Not loaded by Claude', (n) => !n.m.indexed]];
 function inList(node) {                                   // the search and section apply everywhere; these three only to the List
   if (!node.match) return false;
+  if (picked && !picked.test(node)) return false;
   if (kindFilter !== null && (node.m.type || '') !== kindFilter) return false;
   if (whenFilter) { const days = Number(whenFilter); if (whenFilter[0] === '-' ? node.m.age_days <= -days : node.m.age_days > days) return false; }
   return (FLAGS.find((f) => f[0] === flagFilter) || FLAGS[0])[2](node);
@@ -1396,8 +1398,9 @@ function renderList() {
   }
   const filtered = rows.length !== nodes.length;
   const tally = el('p', { className: 'tally' }, filtered ? `${rows.length} of ${plural(nodes.length, 'memory', 'memories')}` : plural(nodes.length, 'memory', 'memories'));
+  if (picked) tally.append(el('button', { className: 'picked', title: 'Stop showing only these', onclick: () => { picked = null; renderList(); } }, picked.label, el('span', { textContent: '×', ariaHidden: 'true' })));
   if (filtered) tally.append(el('button', { className: 'link', textContent: 'Clear filters', onclick: () => {
-    $('q').value = ''; query = ''; sectionFilter = null; kindFilter = null; whenFilter = flagFilter = ''; applyFilters(); renderLegend(); } }));
+    $('q').value = ''; query = ''; sectionFilter = null; kindFilter = null; picked = null; whenFilter = flagFilter = ''; applyFilters(); renderLegend(); } }));
   kinds.after(tally);                                      // on the same line as the kinds
   const keep = document.activeElement && document.activeElement.getAttribute && document.activeElement.closest('.filters') ? document.activeElement.getAttribute('aria-label') : null;
   sheet(el('h1', { className: 'list-title', textContent: 'List' }), filters, rows.length ? el('table', {}, el('thead', {}, head), body)
@@ -1475,79 +1478,130 @@ function svg(tag, attrs, ...kids) {
   node.append(...kids.filter(Boolean));
   return node;
 }
-let figuresShown = {};                                    // what each Insights figure last showed, so a refresh does not restart the count
+/* Insights: how the notes have grown, how fresh each section is, and which ones hold the rest together.
+   Every figure opens the List on exactly the notes it counts. */
+const firstSeen = (node) => new Date((node.m.first || node.m.newest) + 'T12:00:00');
+function showInList(label, test, sort) {
+  $('q').value = ''; query = ''; sectionFilter = kindFilter = null; whenFilter = flagFilter = '';
+  picked = test ? { label, test } : null;
+  if (sort) [sortKey, sortDir] = sort;
+  closePanel(); applyFilters(); setView('list');
+}
 function renderInsights() {
-  const all = nodes, n = all.length;
+  const all = nodes, n = all.length, DAY = 864e5;
   const col = el('div', { className: 'col insights' }, el('h1', { textContent: 'Insights' }));
   if (!n) { col.append(el('p', { className: 'empty', textContent: 'Nothing to count yet.' })); sheet(col); return; }
-  const words = (node) => (node.m.body.match(/\S+/g) || []).length;
-  const total = all.reduce((sum, node) => sum + words(node), 0);
-  const pairs = [];                                        // each link once, whichever way it points
-  for (const node of all) for (const other of node.near) if (all.indexOf(node) < all.indexOf(other)) pairs.push([node, other]);
   const plural = (k, one, many) => `${k.toLocaleString()} ${k === 1 ? one : many}`;
-  const link = (node) => el('button', { className: 'link', textContent: node.m.title, onclick: () => select(node) });
-  const recent = all.filter((node) => node.m.age_days <= 30).length;
-
-  // the four figures the rest of the page explains; they count up once as the page opens
-  const figure = (value, key, label, suffix = '') => {     // counts up the first time, then only moves from the old value to a new one
-    const num = el('span', { className: 'num', textContent: value.toLocaleString() + suffix }), start = key in figuresShown ? figuresShown[key] : 0;
-    figuresShown[key] = value;
-    if (!reduced && start !== value && !document.hidden) {
-      const from = performance.now();
-      const tick = (now) => { const t = Math.min(1, (now - from) / 1100), eased = 1 - Math.pow(1 - t, 4);
-        num.textContent = Math.round(start + (value - start) * eased).toLocaleString() + suffix; if (t < 1 && num.isConnected) requestAnimationFrame(tick); };
-      num.textContent = start.toLocaleString() + suffix; requestAnimationFrame(tick);
-      setTimeout(() => { num.textContent = value.toLocaleString() + suffix; }, 1300);   // the true figure, even if the window was covered meanwhile
-    }
-    return el('div', { className: 'figure' }, num, el('span', { className: 'what', textContent: label }));
+  const toList = (className, label, test, sort, ...inside) => {
+    const button = el('button', { className, title: 'Show in the List', onclick: () => showInList(label, test, sort) }, ...inside);
+    return button;
   };
-  // newest first; on the same date, the file saved last is the newer one
-  const byAge = [...all].sort((a, b) => a.m.age_days - b.m.age_days || b.m.mtime - a.m.mtime), newest = byAge[0], eldest = byAge[n - 1];
-  const lengths = all.map(words).sort((a, b) => a - b), median = lengths[Math.floor(n / 2)];
-  const lede = el('p', { className: 'lede' },
-    `${n === 1 ? 'One memory' : 'Memories'} across ${plural(data.sections.length, 'section', 'sections')}. The most recent is `, link(newest), `, dated ${niceDate(newest.m.newest)}`,
-    ...(n > 1 ? ['; the one untouched longest is ', link(eldest), `, ${niceDate(eldest.m.newest)}.`] : ['.']));
-  const lead = figure(n, 'count', n === 1 ? 'memory' : 'memories'); lead.classList.add('lead');
-  col.append(el('div', { className: 'opening' }, lead, lede),
-    el('div', { className: 'hero' },
-      figure(total, 'words', 'words, all told'),
-      figure(median, 'median', 'words in a typical one'),
-      figure(pairs.length, 'links', pairs.length === 1 ? 'link between them' : 'links between them'),
-      figure(Math.round((recent / n) * 100), 'recent', 'dated in the last month', '%')));
+  const part = (title, why, ...rows) => el('section', { className: 'part' }, el('h2', { textContent: title }), why ? el('p', { className: 'why', textContent: why }) : null, ...rows.filter(Boolean));
 
-  const part = (title, why, ...rows) => col.append(el('section', { className: 'part' }, el('h2', { textContent: title }), el('p', { className: 'why', textContent: why }), ...rows));
-  const tally = (key) => { const map = new Map(); for (const node of all) map.set(key(node), (map.get(key(node)) || 0) + 1); return [...map].sort((a, b) => b[1] - a[1]); };
-  // one band cut in proportion, with the count for each cut underneath
-  const band = (rows) => {                                 // rows: [label, count, colour]
-    const strip = el('div', { className: 'band' }), keys = el('div', { className: 'keys' });
-    for (const [label, count, color] of rows) {
-      const cut = el('span', { title: `${label}: ${count}` }); cut.style.flexGrow = count; cut.style.background = color; strip.append(cut);
-      const big = el('span', { className: 'n', textContent: String(count) }); big.style.color = color;
-      keys.append(el('div', {}, big, el('span', { className: 'name', textContent: label }), el('span', { className: 'share', textContent: `${Math.round((count / n) * 100)}%` })));
-    }
-    return el('div', {}, strip, keys);
-  };
-  part('Where they sit', 'Memories in each section of MEMORY.md.',
-    band(tally((node) => node.m.section || 'Not in the index').map(([name, count]) => [name, count, name === 'Not in the index' ? UNFILED : colorOf(name)])));
-  // every memory as one dot, set out by section (rows) and kind (columns)
-  const kinds = tally((node) => node.m.type || 'no kind').map(([name]) => name), rowsOf = tally((node) => node.m.section || '').map(([name]) => name);
-  const grid = el('div', { className: 'matrix' }); grid.style.setProperty('--kinds', kinds.length);
-  grid.append(el('span', { className: 'head' }), ...kinds.map((kind) => el('span', { className: 'head', textContent: kindName(kind), title: kindName(kind) })), el('span', { className: 'head' }));
-  for (const name of rowsOf) {
-    const mine = all.filter((node) => (node.m.section || '') === name), label = el('span', { className: 'row-name', textContent: name || 'Not in the index' });
-    label.style.color = name ? colorOf(name) : UNFILED; grid.append(label);
-    for (const kind of kinds) {
-      const cell = el('span', { className: 'cell' });
-      for (const node of mine.filter((m) => (m.m.type || 'no kind') === kind)) {
-        const unit = el('button', { className: 'unit', title: node.m.title, onclick: () => select(node) }); unit.setAttribute('aria-label', node.m.title); unit.style.background = node.color; cell.append(unit);
-      }
-      grid.append(cell);
-    }
-    grid.append(el('span', { className: 'sum', textContent: String(mine.length) }));
+  // the count, and how it got there
+  const newestFirst = ['newest', -1], oldestFirst = ['newest', 1], today = new Date(); today.setHours(12, 0, 0, 0);
+  const daysOld = (node) => Math.round((today - firstSeen(node)) / DAY), isNew = (node) => daysOld(node) <= 30;
+  const added = all.filter(isNew).length;
+  col.append(el('div', { className: 'opening' },
+    toList('total', '', null, newestFirst, el('span', { className: 'num', textContent: n.toLocaleString() }), ' ' + (n === 1 ? 'memory' : 'memories')),
+    added ? toList('link', 'Added in the last 30 days', isNew, newestFirst, `${added.toLocaleString()} added in the last 30 days`) : el('span', { className: 'why', textContent: 'None added in the last 30 days' })));
+  const born = [...all].sort((a, b) => firstSeen(a) - firstSeen(b)), start = firstSeen(born[0]), span = Math.round((today - start) / DAY);
+  if (span < 2) col.append(el('p', { className: 'why', textContent: 'A chart of how they grow starts once memories have been added on different days.' }));
+  else col.append(growth(born, start, span, today));
+
+  // four counts worth acting on
+  const figures = [['Dated in the last 30 days', (node) => node.m.age_days <= 30, newestFirst], ['May be out of date', (node) => !!node.m.stale, oldestFirst],
+    ['Not loaded by Claude', (node) => !node.m.indexed, null], ['With no links', FLAGS.find((f) => f[0] === 'alone')[2], oldestFirst]];
+  col.append(el('div', { className: 'hero' }, ...figures.map(([label, test, sort]) => {
+    const count = all.filter(test).length, inside = [el('span', { className: 'num', textContent: count.toLocaleString() }), el('span', { className: 'what', textContent: label })];
+    return count ? toList('figure', label, test, sort, ...inside) : el('div', { className: 'figure none' }, ...inside);
+  })));
+
+  // each section cut by how long ago its notes were dated
+  const AGES = [['Last 30 days', 0, 30], ['31 to 90 days', 31, 90], ['Older', 91, Infinity]];
+  const table = el('div', { className: 'fresh' });
+  const names = [...data.sections, ''].filter((name) => all.some((node) => sectionIndex(node.m.section) === (name ? sectionIndex(name) : -1)));
+  const most = Math.max(...names.map((name) => all.filter((node) => sectionIndex(node.m.section) === (name ? sectionIndex(name) : -1)).length));
+  for (const name of names) {
+    const here = (node) => sectionIndex(node.m.section) === (name ? sectionIndex(name) : -1), mine = all.filter(here), title = name || 'Not in the index';
+    const dot = el('span', { className: 'dot' }); dot.style.background = name ? colorOf(name) : UNFILED;
+    const strip = el('div', { className: 'strip' }); strip.style.width = `${Math.max(12, (mine.length / most) * 100)}%`;
+    AGES.forEach(([label, from, to], i) => {
+      const test = (node) => here(node) && node.m.age_days >= from && node.m.age_days <= to, count = mine.filter(test).length;
+      if (!count) return;
+      const cut = toList('cut age-' + i, `${title}, ${label.toLowerCase()}`, test, oldestFirst, el('span', { textContent: String(count) }), el('i'));
+      cut.setAttribute('aria-label', `${title}: ${count} dated ${label.toLowerCase()}`); cut.title = `${count} dated ${label.toLowerCase()}`; cut.style.flexGrow = count; strip.append(cut);
+    });
+    const oldest = [...mine].sort((a, b) => b.m.age_days - a.m.age_days || a.m.mtime - b.m.mtime)[0];
+    table.append(el('div', { className: 'lane' }, toList('name', title, here, newestFirst, dot, title), el('div', {}, strip),
+      el('button', { className: 'link', textContent: 'Review the oldest', title: `${oldest.m.title}, ${niceDate(oldest.m.newest)}`, onclick: () => select(oldest) })));
   }
-  part('What kind they are', 'One dot per memory: its section down the side, the kind it says it is across the top.', grid);
+  col.append(part('How fresh each section is', 'Counted by the latest date each memory mentions.',
+    el('div', { className: 'ages' }, ...AGES.map(([label], i) => el('span', {}, el('i', { className: 'age-' + i }), label))), table));
 
-  // every memory as a dot in the week of its latest date
+  col.append(lastTouched(all, part));
+
+  // the ones others lean on, and the ones nothing leads to
+  const rows = (list, side, bar) => {
+    const top = Math.max(1, ...list.map((node) => node.deg));
+    return el('ul', {}, ...list.map((node) => {
+      const fill = el('span'); fill.style.width = `${(node.deg / top) * 100}%`;
+      return el('li', {}, el('div', { className: 'line' }, el('button', { className: 'link', textContent: node.m.title, onclick: () => select(node) }), el('span', { className: 'sub', textContent: side(node) })),
+        bar ? el('span', { className: 'track' }, fill) : null);
+    }));
+  };
+  const hubs = all.filter((node) => node.deg).sort((a, b) => b.deg - a.deg || a.m.title.localeCompare(b.m.title));
+  const loners = all.filter(figures[3][1]).sort((a, b) => b.m.age_days - a.m.age_days);
+  const more = (list, label, test, sort) => (list.length > 5 ? toList('link more', label, test, sort, `See all ${list.length}`) : null);
+  const linked = hubs.length ? part('Most linked', 'If one of these is wrong, the mistake travels.', rows(hubs.slice(0, 5), (node) => plural(node.deg, 'link', 'links'), true),
+    more(hubs, 'With links', (node) => node.deg > 0, ['deg', -1]), loners.length ? null : el('p', { className: 'why', textContent: 'Every memory is linked to at least one other.' })) : null;
+  const alone = loners.length ? part('On their own', 'No link leads to or from these. Fine for a one-off fact; oldest first.', rows(loners.slice(0, 5), (node) => niceDate(node.m.newest)),
+    more(loners, 'With no links', figures[3][1], oldestFirst)) : null;
+  col.append(linked && alone ? el('div', { className: 'pair' }, linked, alone) : linked || alone);
+  sheet(col);
+}
+/* The number of memories over time, as a filled line. The months underneath are buttons, so every step can be read and opened without pointing. */
+function growth(born, start, span, today) {
+  const DAY = 864e5, narrow = window.innerWidth <= 760, W = narrow ? 400 : 1000, H = narrow ? 170 : 240, right = narrow ? 30 : 38, n = born.length;
+  const x = (day) => (day / span) * (W - right), y = (count) => H - (count / n) * (H - 14);
+  const total = new Array(span + 1).fill(0);
+  for (const node of born) total[clamp(Math.round((firstSeen(node) - start) / DAY), 0, span)]++;
+  for (let d = 1; d <= span; d++) total[d] += total[d - 1];
+  let line = `M0,${y(total[0])}`;
+  for (let d = 1; d <= span; d++) if (total[d] !== total[d - 1] || d === span) line += `H${x(d).toFixed(1)}V${y(total[d]).toFixed(1)}`;
+  const chart = svg('svg', { viewBox: `0 0 ${W} ${H + 26}`, class: 'growth', role: 'img', 'aria-label': `Memories over time: ${total[0]} on ${niceDate(born[0].m.first || born[0].m.newest)}, ${n} today` });
+  chart.append(svg('defs', {}, svg('linearGradient', { id: 'grown', x1: 0, x2: 0, y1: 0, y2: 1 }, svg('stop', { offset: 0, 'stop-color': '#d6ab62', 'stop-opacity': .5 }), svg('stop', { offset: 1, 'stop-color': '#d6ab62', 'stop-opacity': 0 }))));
+  for (let first = new Date(start.getFullYear(), start.getMonth() + 1, 1, 12); first < today; first.setMonth(first.getMonth() + 1)) {     // a faint line where each month starts
+    const at = x((first - start) / DAY); chart.append(svg('line', { x1: at, x2: at, y1: 0, y2: H, class: 'month' }));
+  }
+  chart.append(svg('path', { d: `${line}V${H}H0Z`, class: 'area' }), svg('path', { d: line, class: 'line' }), svg('line', { x1: 0, x2: W - right, y1: H, y2: H, class: 'axis' }), svg('circle', { cx: W - right, cy: y(n), r: 4, class: 'last' }));
+  const words = (at, text, anchor, className = 'tick') => { const t = svg('text', { x: at[0], y: at[1], class: className, 'text-anchor': anchor }); t.textContent = text; return t; };
+  chart.append(words([W - right + 10, y(n) + 5], n.toLocaleString(), 'start', 'end'), words([0, H + 20], niceDate(born[0].m.first || born[0].m.newest), 'start'), words([W - right, H + 20], 'Today', 'end'));
+  const rule = svg('line', { y1: 0, y2: H, class: 'rule' }), spot = svg('circle', { r: 4.5, class: 'spot' }), over = svg('g', { class: 'over' }, rule, spot); chart.append(over);
+  const tip = el('div', { className: 'tip', hidden: true });
+  const month = (when) => when.getFullYear() * 12 + when.getMonth(), dayAt = (e) => { const box = chart.getBoundingClientRect(); return clamp(Math.round((((e.clientX - box.left) / box.width) * W / (W - right)) * span), 0, span); };
+  chart.addEventListener('pointermove', (e) => {
+    const d = dayAt(e), px = x(d), when = new Date(+start + d * DAY); over.classList.add('on');
+    rule.setAttribute('x1', px); rule.setAttribute('x2', px); spot.setAttribute('cx', px); spot.setAttribute('cy', y(total[d]));
+    const came = total[d] - (d ? total[d - 1] : 0);
+    tip.replaceChildren(el('strong', { textContent: total[d].toLocaleString() }), ` on ${when.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`, came ? el('span', { textContent: `${came} added` }) : '');
+    tip.hidden = false; tip.style.left = `${clamp((px / W) * 100, 8, 90)}%`;
+  });
+  chart.addEventListener('pointerleave', () => { over.classList.remove('on'); tip.hidden = true; });
+  const inMonth = (key) => (node) => month(firstSeen(node)) === key;
+  const open = (key) => { if (born.some(inMonth(key))) showInList(`Added in ${new Date(Math.floor(key / 12), key % 12, 1).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}`, inMonth(key), ['newest', -1]); };
+  chart.addEventListener('click', (e) => open(month(new Date(+start + dayAt(e) * DAY))));
+  const months = el('div', { className: 'months' });
+  for (let key = Math.max(month(start), month(today) - 11); key <= month(today); key++) {
+    const when = new Date(Math.floor(key / 12), key % 12, 1), count = born.filter(inMonth(key)).length;
+    const button = el('button', { disabled: !count, onclick: () => open(key) }, el('span', { textContent: when.toLocaleDateString(undefined, { month: 'short' }) }), el('strong', { textContent: count ? `+${count}` : '0' }));
+    button.setAttribute('aria-label', `${count} added in ${when.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}`); months.append(button);
+  }
+  return el('div', { className: 'grown' }, el('div', { className: 'plot' }, chart, tip), months,
+    el('p', { className: 'why', textContent: 'The memories you have now, by the day each file first appeared. Deleted and merged ones are not counted, and copying the folder can make notes look newer than they are.' }));
+}
+/* Every memory as one dot in the week of the latest date it mentions, in its section's colour. */
+function lastTouched(all, part) {
   // on a phone the drawings are laid out for its width, so their dots and words keep their size
   const narrow = window.innerWidth <= 760, W = narrow ? 400 : 1000, DAY = 864e5, now = Date.now();
   const oldest = Math.max(...all.map((node) => node.m.age_days)), span = Math.max(28, oldest + 1), bins = Math.min(narrow ? 20 : 48, Math.ceil(span / 7)), per = span / bins;
@@ -1581,84 +1635,7 @@ function renderInsights() {
     note.textContent = `${weeks > 1 ? 'Most together' : 'Busiest week'}: ${busiest} memories`;
     rhythm.append(svg('line', { x1: x + (left ? -1 : 1) * (across * step / 2 + 4), y1: top + 6, x2: tx, y2: top - 12, class: 'leader' }), note);
   }
-  part('When they were last touched', `One dot per memory, stacked ${weeks > 1 ? `by the latest date it mentions, ${weeks} weeks to a column` : 'in the week of the latest date it mentions'}. A ring marks one that may be out of date.`, rhythm);
-
-  // the links, drawn as arcs over the memories laid out section by section
-  if (pairs.length) {
-    const order = [...all].sort((a, b) => sectionIndex(a.m.section) - sectionIndex(b.m.section) || b.deg - a.deg || a.m.title.localeCompare(b.m.title));
-    const pad = 16, gap = (W - pad * 2) / Math.max(1, order.length - 1), xOf = new Map(order.map((node, i) => [node, pad + i * gap]));
-    const widest = Math.max(...pairs.map(([a, b]) => Math.abs(xOf.get(a) - xOf.get(b)))), rise = Math.min(260, widest * 0.42), floor = rise + 14;
-    const arcs = svg('svg', { viewBox: `0 0 ${W} ${floor + 44}`, class: 'arcs', role: 'img', 'aria-label': 'Links between memories' });
-    const caption = el('p', { className: 'caption', textContent: 'Point at a memory to see what it is tied to.' });
-    const drawn = [];
-    pairs.forEach(([a, b], i) => {
-      const x1 = Math.min(xOf.get(a), xOf.get(b)), x2 = Math.max(xOf.get(a), xOf.get(b)), rx = (x2 - x1) / 2, ry = Math.max(10, rise * Math.pow((x2 - x1) / widest, 0.75));
-      const arc = svg('path', { d: `M${x1},${floor} A${rx},${ry} 0 0 1 ${x2},${floor}`, class: 'arc', pathLength: 1, stroke: a.m.section === b.m.section ? a.color : '#b9b2a4' });
-      arc.style.animationDelay = `${(i / pairs.length) * 500}ms`;
-      drawn.push([arc, a, b]); arcs.append(arc);
-    });
-    const light = (node) => {
-      arcs.classList.toggle('hot', !!node);
-      for (const [arc, a, b] of drawn) arc.classList.toggle('on', !!node && (a === node || b === node));
-      for (const [other, dot] of dots) dot.classList.toggle('on', !!node && (other === node || node.near.has(other)));
-      caption.textContent = node ? `${node.m.title}: ${node.deg ? plural(node.deg, 'link', 'links') : 'no links'}` : 'Point at a memory to see what it is tied to.';
-    };
-    const dots = new Map();
-    let lastSection = null;
-    const starts = [];
-    order.forEach((node, i) => {
-      const x = xOf.get(node);
-      if (node.m.section !== lastSection) {
-        lastSection = node.m.section;
-        starts.push([x, node]);
-      }
-      const dot = svg('circle', { cx: x, cy: floor, r: (3 + Math.min(6, node.deg) * 0.75) * (narrow ? clamp(gap / 12, 0.4, 0.8) : 1), fill: node.color, class: 'dot', tabindex: 0 });
-      const title = svg('title'); title.textContent = node.m.title; dot.append(title);
-      dot.addEventListener('mouseenter', () => light(node)); dot.addEventListener('mouseleave', () => light(null));
-      dot.addEventListener('focus', () => light(node)); dot.addEventListener('blur', () => light(null));
-      dot.addEventListener('click', () => select(node)); dot.addEventListener('keydown', (e) => { if (e.key === 'Enter') select(node); });
-      dots.set(node, dot);
-    });
-    let inked = -99;                                        // where the last name written ends
-    const ends = [];                                        // on a phone: the same for each line of names
-    if (narrow) for (const [x, node] of starts) {           // every name in full, on as many lines as that takes
-      const full = node.m.section || 'Not in the index', most = Math.floor(W / 7.6), text = full.length > most ? full.slice(0, most - 1) + '…' : full;
-      const wide = text.length * 7.6, from = clamp(x - 4, 0, Math.max(0, W - wide)), free = ends.findIndex((end) => end + 12 <= from), line = free < 0 ? ends.length : free;
-      ends[line] = from + wide;
-      const name = svg('text', { x: from, y: floor + 34 + line * 19, class: 'lobe', fill: node.color });
-      name.textContent = text; arcs.append(name);
-    }
-    if (ends.length > 1) arcs.setAttribute('viewBox', `0 0 ${W} ${floor + 44 + (ends.length - 1) * 19}`);
-    if (!narrow) starts.forEach(([x, node], i) => {                      // each name gets the room up to where the next section starts
-      const last = i + 1 === starts.length, room = (last ? W + 12 : starts[i + 1][0]) - x - 8, full = node.m.section || 'Not in the index';
-      const fit = Math.floor(room / 7.2), text = full.length <= fit ? full : fit >= 6 ? full.slice(0, fit - 1).trimEnd() + '…' : '';
-      // the last section has nothing to its right, so a name too long for it is set back from the right edge if that is clear
-      const fromRight = last && text !== full && W - full.length * 7.2 > inked + 16;
-      if (!text && !fromRight) return;
-      const name = svg('text', fromRight ? { x: W, y: floor + 34, class: 'lobe', fill: node.color, 'text-anchor': 'end' } : { x: x - 4, y: floor + 34, class: 'lobe', fill: node.color });
-      name.textContent = fromRight ? full : text; inked = fromRight ? W : x - 4 + text.length * 7.2;
-      const tip = svg('title'); tip.textContent = full; name.append(tip); arcs.append(name);
-    });
-    arcs.append(...dots.values());
-    const alone = all.filter((node) => !node.deg).length;
-    part('How they connect', `Each arc is a link from one memory to another. ${alone ? `${plural(alone, 'memory stands', 'memories stand')} alone, which is fine for a one-off fact.` : 'Every memory is tied to at least one other.'}`, arcs, caption);
-  }
-
-  // two short rankings side by side
-  const ranked = (title, why, rows, amount, unit) => {
-    const most = Math.max(1, ...rows.map(amount)), ul = el('ul');
-    for (const node of rows) {
-      const fill = el('span'); fill.style.width = `${(amount(node) / most) * 100}%`; fill.style.background = node.color;
-      ul.append(el('li', {}, el('div', { className: 'line' }, link(node), el('span', { className: 'sub', textContent: unit(amount(node)) })), el('span', { className: 'track' }, fill)));
-    }
-    return el('section', { className: 'part' }, el('h2', { textContent: title }), el('p', { className: 'why', textContent: why }), ul);
-  };
-  const hubs = [...all].filter((node) => node.deg).sort((a, b) => b.deg - a.deg || a.m.title.localeCompare(b.m.title)).slice(0, 5);
-  const long = [...all].sort((a, b) => words(b) - words(a)).slice(0, 5);
-  col.append(el('div', { className: 'pair' },
-    hubs.length ? ranked('Most connected', 'The ones the others lean on. If one is wrong, the mistake travels.', hubs, (node) => node.deg, (k) => plural(k, 'link', 'links')) : null,
-    ranked('Longest', 'Claude reads a whole memory when it opens one, so these cost the most.', long, words, (k) => plural(k, 'word', 'words'))));
-  sheet(col);
+  return part('When they were last touched', `One dot per memory, stacked ${weeks > 1 ? `by the latest date it mentions, ${weeks} weeks to a column` : 'in the week of the latest date it mentions'}. A ring marks one that may be out of date.`, rhythm);
 }
 // a draft of two notes as one: the first note's text, then any line of the second that the first does not already say
 function mergedText(first, second) {
@@ -2472,7 +2449,6 @@ async function load(quiet = false) {
   const sign = JSON.stringify(fresh, (key, value) => (key === 'checked' ? undefined : value));
   if (data && sign === stateSeen) return;
   if (quiet && data && (editing || inboxEdited() || /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))) return;   // never redraw under someone typing
-  if (data && fresh.memory_dir !== data.memory_dir) figuresShown = {};
   stateSeen = sign; data = fresh;
   const at = $('sheet').scrollTop;
   const was = selected;

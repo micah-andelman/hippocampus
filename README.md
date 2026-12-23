@@ -252,9 +252,9 @@ the timeline down to single days, and drag or swipe sideways to slide along it.
 
 ![The list view](docs/list.jpg)
 
-**Insights.** What the folder adds up to: the totals, how the memories divide
-by section and kind, a dot for each one in the week it was last dated, every
-link drawn as an arc, and the most connected and longest memories.
+**Insights.** How your memories have grown, how fresh each section is, a dot for
+each memory in the week it was last dated, and the ones the others lean on.
+Click any figure to see the memories behind it.
 
 ![The insights page](docs/insights.jpg)
 
