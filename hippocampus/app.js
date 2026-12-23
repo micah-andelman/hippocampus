@@ -2068,6 +2068,13 @@ function oneStrip() {
   else { upkeep.append($('tab-skills'), $('tab-inbox'), $('tab-health')); upkeep.after($('tour-open')); }
 }
 phone.addEventListener('change', oneStrip); oneStrip();
+// a dot at the strip's right edge while a number (Skills, Inbox, Health) waits out of sight there
+function markWaiting() {
+  const edge = strip.getBoundingClientRect().right - 24;    // the last bit is faded out
+  bar.classList.toggle('waiting', phone.matches && [...strip.querySelectorAll('.n')].some((n) => n.offsetParent && n.getBoundingClientRect().left > edge));
+}
+strip.addEventListener('scroll', markWaiting, { passive: true }); window.addEventListener('resize', markWaiting);
+new MutationObserver(markWaiting).observe(strip, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
 
 $('q').addEventListener('input', () => {
   const was = query; query = $('q').value.trim();

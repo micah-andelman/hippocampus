@@ -28,6 +28,10 @@ class PhoneHeaderTests(unittest.TestCase):
     def test_a_search_that_is_on_still_shows_when_the_box_is_folded(self):
         self.assertIn(".search:has(input:not(:placeholder-shown)) input { border-color: var(--copper); }", STYLE)
 
+    def test_a_number_waiting_off_the_strip_shows_a_dot(self):
+        self.assertIn("bar.classList.toggle('waiting', phone.matches && [...strip.querySelectorAll('.n')]", APP)
+        self.assertIn(".bar.waiting::after {", STYLE)
+
 
 if __name__ == "__main__":
     unittest.main()

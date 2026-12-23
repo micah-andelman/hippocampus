@@ -487,6 +487,7 @@ body.signed-out :is(.legend, .hint, .tour, .toast) { margin-bottom: var(--notice
   .quit { order: 2; }
   .views { order: 3; position: relative; flex: 1 1 100%; overflow-x: auto; max-width: 100%; padding: 2px; scrollbar-width: none;
     mask-image: linear-gradient(90deg, #000 calc(100% - 44px), rgba(0, 0, 0, .25)); }
+  .bar.waiting::after { content: ''; position: absolute; top: 72px; right: 22px; width: 8px; height: 8px; border-radius: 50%; background: var(--copper); }
   .views::after { content: ''; flex: 0 0 30px; }            /* the last name can slide clear of the fade */
   .views.side { display: none; }                            /* its buttons are on the strip (app.js, oneStrip) */
   .views button { height: 38px; padding: 0 11px; }
