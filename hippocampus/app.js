@@ -16,7 +16,7 @@ const TOUR = [
   { view: 'timeline', title: 'Timeline', text: 'Each memory is placed by the latest date it mentions. A red ring marks one that may be out of date.' },
   { view: 'list', title: 'List', text: 'Everything in one table. Click a column heading to sort by it.' },
   { view: 'insights', title: 'Insights', text: 'What the folder adds up to: where the memories sit, how recent they are, which ones tie the rest together and which take the most room.' },
-  { view: 'sessions', title: 'Sessions', text: 'A line or two on what each recent session did, so you can find the one you mean. It fills in once you run the nightly read (hippocampus nightly).' },
+  { view: 'sessions', title: 'Sessions', text: 'A line or two on what each recent session did. Click one to read what was said. It fills in once you run the nightly read (hippocampus nightly).' },
   { view: 'brain', point: 'tools', title: 'Search and Health', text: 'Search filters as you type, and Enter also searches your past sessions. Click the glowing hippocampus for a summary of everything. Health lists what needs fixing.' },
 ];
 let tourStep = -1, tourOffered = false;
@@ -1398,8 +1398,9 @@ function renderList() {
   const tally = el('p', { className: 'tally' }, filtered ? `${rows.length} of ${plural(nodes.length, 'memory', 'memories')}` : plural(nodes.length, 'memory', 'memories'));
   if (filtered) tally.append(el('button', { className: 'link', textContent: 'Clear filters', onclick: () => {
     $('q').value = ''; query = ''; sectionFilter = null; kindFilter = null; whenFilter = flagFilter = ''; applyFilters(); renderLegend(); } }));
+  kinds.after(tally);                                      // on the same line as the kinds
   const keep = document.activeElement && document.activeElement.getAttribute && document.activeElement.closest('.filters') ? document.activeElement.getAttribute('aria-label') : null;
-  sheet(el('h1', { className: 'list-title', textContent: 'List' }), filters, tally, rows.length ? el('table', {}, el('thead', {}, head), body)
+  sheet(el('h1', { className: 'list-title', textContent: 'List' }), filters, rows.length ? el('table', {}, el('thead', {}, head), body)
                                 : el('p', { className: 'empty', textContent: 'No memories match. Loosen a filter, or clear them all.' }));
   if (keep) { const again = document.querySelector(`.filters select[aria-label="${keep}"]`); if (again) again.focus(); }
 }
@@ -1910,7 +1911,7 @@ let sessionQuery = '';
 function renderSessions() {
   const rows = data.summaries || [];
   const col = el('div', { className: 'col sessions' }, pageHead('Sessions',
-    rows.length ? `What Claude worked on in the last 30 days, ${plural(rows.length, 'session', 'sessions')}. Written by the nightly read; click one to search inside it.`
+    rows.length ? `What Claude worked on in the last 30 days, ${plural(rows.length, 'session', 'sessions')}. Written by the nightly read; click one to read it.`
       : 'A line or two on what each recent session did.'));
   if (!rows.length) {
     col.append(el('p', { className: 'empty', textContent: 'No summaries yet. Run "hippocampus nightly" (or schedule it) and each finished session gets a short summary here.' }));
@@ -2392,7 +2393,9 @@ function setViewQuiet() {
   if (view === 'insights') renderInsights();
   if (view === 'sessions') renderSessions();
   renderLegend();
+const TIP = $('q-tip').textContent, SEARCHED = 'Past sessions were searched too. Click one to read it';
   $('hint').textContent = HINTS[view] || '';
+  $('q-tip').textContent = TIP;
 }
 
 let wasNarrow = window.innerWidth <= 760;
@@ -2406,6 +2409,7 @@ const bar = document.querySelector('.bar'), measureBar = () => document.document
 if (window.ResizeObserver) new ResizeObserver(measureBar).observe(bar); else window.addEventListener('resize', measureBar);
 measureBar();
 setInterval(() => { if (!signedOut) fetch('/api/ping').catch(() => {}); }, 30000);
+    const words = wantedWords(query);
 // opened as its own window (/?app) there is no title bar, so the page offers the way out; F11 brings the title bar back
 if (new URLSearchParams(location.search).has('app')) {
   $('quit').hidden = false; $('quit').onclick = () => window.close();
@@ -2414,6 +2418,7 @@ if (new URLSearchParams(location.search).has('app')) {
   const fit = () => {
     if (!/^Win/.test(navigator.platform)) return;
     // the window has an unseen border for resizing on three sides; that much goes past the screen edges too
+    $('q-tip').textContent = SEARCHED;
     const edge = Math.max(0, Math.round((outerWidth - innerWidth) / 2 * devicePixelRatio));
     const bar = Math.round((outerHeight - innerHeight) * devicePixelRatio) - edge;
     if (bar > 0) post('/api/fit', { bar, edge }).catch(() => {});
