@@ -289,6 +289,18 @@ def list_in_index(paths: Paths, name: str, section: str = "") -> Path:
     return mem["path"]
 
 
+def unlist_missing(paths: Paths, file_name: str) -> None:
+    """Take a file that is no longer there out of MEMORY.md. MEMORY.md as it was is kept in holding."""
+    if file_name not in indexed_files(paths):
+        raise FileNotFoundError(f"MEMORY.md does not list '{file_name}'")
+    if (paths.memory_dir / file_name).exists():
+        raise ValueError(f"'{file_name}' is in the folder, so its line in MEMORY.md is right")
+    if not is_plain_file(paths.index_file):
+        raise ValueError("MEMORY.md is a link to another file; refusing to write through it")
+    shutil.copy2(str(paths.index_file), str(_holding_path(paths.replaced_dir, "MEMORY")))
+    remove_index_line(paths, file_name)
+
+
 def _title_from(name: str) -> str:
     return name.replace("-", " ").strip().capitalize()
 

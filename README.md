@@ -286,9 +286,12 @@ run it.
 **Health.** How much of `MEMORY.md` Claude actually loads, and the memories
 that look out of date, disagree with each other, overlap, or are never read.
 A memory that only looks old gets a **Still true** button, which records that
-you checked it today. The settings live at the bottom: the approval step,
-importing your claude.ai conversations, and (in remote mode) the cloud copy's
-state and whether session summaries are shared with it.
+you checked it today; every other finding has a button that settles it. In
+remote mode it also shows the cloud copy's state.
+
+**Settings.** Behind the gear in the top bar: the approval step, importing your
+claude.ai conversations, and (in remote mode) whether session summaries are
+shared with the cloud copy.
 
 ![The health report](docs/health.jpg)
 
@@ -309,7 +312,7 @@ keeps; the list and the holding folders are only there.
 - What Claude finds with the search tools becomes part of that chat and goes to the model, like anything else you show it. By itself Hippocampus sends nothing: the only network traffic is the page talking to the app on your own machine.
 - **Optional, off unless you run it: `hippocampus nightly`.** The nightly read does four things with your own `claude` command, run headless with no tools and without saving a session, so the text goes where your Claude Code chats already go and counts toward your plan's usage. It sorts finished sessions into repeat requests (from the start of the prompts you typed, up to 8 per session, in every session it has not sorted yet, however old); writes a one or two sentence summary of each session from the last 14 days (from your prompts and the opening of Claude's last reply); notes memories for things you said that a later session would need, each with a quote whose first 50 characters are checked against what you typed, and saved like any other memory (in the folder of the project the session ran in, or into the Inbox if you turned it on); and checks pairs of notes on the same subject for ones that disagree. Results stay in `~/.hippocampus`. Schedule it yourself if you want it nightly; Hippocampus never runs it on its own. `hippocampus patterns scan` still runs the first part alone.
 - **Optional: `hippocampus consolidate`.** It sends the full text of notes that look like one topic to your own `claude` command, in the same way, and merges the ones Claude says belong together. The replaced notes go to holding. `nightly` runs it too, unless the inbox is on.
-- **Your claude.ai conversations, if you import them.** claude.ai (which Claude Duet shares) can export your data: Settings, Privacy, Export data. `hippocampus import <the zip>` (or the box in Health) reads only the conversations from it and indexes them on this computer, so search finds what was said there too. The import uploads nothing, and the nightly read skips these chats. Import a newer export any time to add what is new.
+- **Your claude.ai conversations, if you import them.** claude.ai (which Claude Duet shares) can export your data: Settings, Privacy, Export data. `hippocampus import <the zip>` (or the box in Settings) reads only the conversations from it and indexes them on this computer, so search finds what was said there too. The import uploads nothing, and the nightly read skips these chats. Import a newer export any time to add what is new.
 - **Optional, off unless you set it up: remote mode for Claude Duet and claude.ai.** Those two run in the cloud, so they can't reach the app on your computer. If you want them to share your memories, [remote mode](remote/README.md) copies the notes of one memory folder, its `MEMORY.md` and its health report (never session transcripts) to a server on your own Cloudflare account. A note that matches a short list of patterns for passwords, keys and tokens is held back and listed in Health. The list misses many kinds of secret and does not cover `MEMORY.md`, session summaries or the health report, so keep secrets out of your notes. Session summaries go up only if you turn that on. Skip it and nothing above changes.
 - The index holds the text of the past sessions Claude Code still keeps. Claude Code deletes transcripts after 30 days by default (its `cleanupPeriodDays` setting), and at the next refresh their text leaves the index too. A summary the nightly read wrote stays. Type `/hippoignore` in a chat to keep that chat out, or use `hippocampus exclude` to keep a whole project out.
 - Hippocampus deletes a memory file only when you ask it to: open the memory, press Delete, check what will go, then confirm. That removes the file, its line in `MEMORY.md` and its old copies in holding, for good (in remote mode, from the cloud copy at the next upload). Rejected and replaced ones are otherwise moved, not removed. Claude's tools cannot delete.

@@ -99,6 +99,7 @@ button { font: inherit; color: inherit; }
 .help { height: 34px; padding: 0 12px; border: 0; border-radius: 999px; background: none; cursor: pointer; color: var(--fog); font-weight: 500;
   transition: color .15s, background .15s; }
 .help:hover { color: var(--paper); background: var(--lift); }
+.gear { display: grid; place-items: center; width: 34px; padding: 0; margin-left: -8px; }
 /* the app's own window has no title bar, so the page carries the one control it needs */
 .quit { display: grid; place-items: center; width: 34px; height: 34px; margin-right: -6px; padding: 0; border: 0; border-radius: 50%;
   background: none; color: var(--fog); cursor: pointer; transition: color .15s, background .15s; }
@@ -349,7 +350,6 @@ th:first-child { padding-left: 12px; }
 .group h2::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--copper); flex: none; }
 .group.serious h2::before { background: var(--alarm); }
 .group.fine h2::before { background: var(--ok); }
-.group.settings h2::before { display: none; }
 .group h2 .n { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 999px; font-size: 12px; font-weight: 500;
   color: var(--fog); background: var(--lift-2); font-variant-numeric: tabular-nums; }
 .group.serious h2 .n { color: #e39a8b; background: rgba(208, 112, 94, .14); }
@@ -367,7 +367,10 @@ th:first-child { padding-left: 12px; }
 .group .why { margin: 0 0 6px; }
 .group .why.last { margin: 14px 0 0; padding-top: 14px; border-top: 1px solid var(--hair); max-width: none; }
 .group ul { list-style: none; margin: 8px 0 0; padding: 0; }
-.group li { padding: 10px 0; border-top: 1px solid var(--hair); }
+.group li { padding: 18px 0; border-top: 1px solid var(--hair); }
+.health .group > ul:first-child { margin-top: 0; }
+.health .group > ul:first-child > li:first-child { padding-top: 0; border-top: 0; }
+.group li > .why { margin: 9px 0 0; font-size: 13px; }
 .group li:last-child { padding-bottom: 0; }
 .group li .sub { color: var(--fog); font-size: 13.5px; display: block; margin-top: 2px; }
 .group li .line { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
@@ -518,6 +521,7 @@ body.signed-out :is(.legend, .hint, .tour, .toast) { margin-bottom: var(--notice
   td.sec { white-space: normal; padding-left: 17px; text-indent: -17px; }
   .meter { grid-template-columns: 44px 1fr 96px; }
   .setting { gap: 14px; }
+  .group li .ask .btn, .group li .ask select { height: 40px; }
 }
 @media (max-width: 520px) {
   :root { --panel-w: 100vw; }

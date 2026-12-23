@@ -478,6 +478,10 @@ def make_handler(holder: dict, seen: dict | None = None):
                     target = store.list_in_index(paths, data["name"], str(data.get("section", "")))
                     changed()
                     return self._send(200, {"ok": True, "file": target.name})
+                if self.path == "/api/unlist":              # a line of MEMORY.md whose file is gone
+                    store.unlist_missing(paths, str(data["file"]))
+                    changed()
+                    return self._send(200, {"ok": True})
                 if self.path == "/api/restore":
                     target = store.restore(paths, data["name"], str(data.get("version", "")))
                     changed()

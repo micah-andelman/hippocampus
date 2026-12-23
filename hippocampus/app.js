@@ -1144,7 +1144,7 @@ async function deleteMemory(node) {
 /* Edit a memory in the panel. Only the description, the text and the title change; the old version is kept in holding. */
 let editing = null;
 function grow(area) { area.style.height = 'auto'; area.style.height = `${area.scrollHeight + 2}px`; }
-function editMemory(node) {
+function editMemory(node, start) {                         // start: 'desc' starts in the description instead of the text
   const m = node.m;
   const title = el('input', { className: 'f-title', value: m.title, disabled: !m.title_editable,
     title: m.title_editable ? '' : 'This title comes from a shared line in MEMORY.md; change it there' });
@@ -1197,7 +1197,8 @@ function editMemory(node) {
     field('Description', desc, 'One line: what Claude sees when deciding whether this memory matters.'),
     field('Text', body, 'Markdown. Link another memory with [[its-name]].'),
     el('div', { className: 'actions' }, save, cancel, el('span', { className: 'facts', textContent: 'Ctrl+S saves · Esc cancels' })));
-  grow(body); body.focus(); body.setSelectionRange(body.value.length, body.value.length);
+  grow(body);
+  if (start === 'desc') desc.focus(); else { body.focus(); body.setSelectionRange(body.value.length, body.value.length); }
 }
 /* Write a new memory by hand, for something to remember that never came up in a chat. It goes live at once. */
 const KINDS = [['user', 'About you'], ['feedback', 'How to work with you'], ['project', 'Project'], ['reference', 'Reference']];
@@ -1706,17 +1707,18 @@ function renderHealth() {
   const todo = needsYou(r, s);
   const col = el('div', { className: 'col health' }, pageHead(!r.total ? 'Health' : todo ? `${plural(todo, 'thing needs', 'things need')} you` : 'Nothing needs you',
     !r.total ? 'No memories to check yet.'
-      : todo ? `${r.total === 1 ? 'One memory' : r.total + ' memories'} checked. Each item below says what was found, why it matters and what to do about it.`
+      : todo ? `${r.total === 1 ? 'One memory' : r.total + ' memories'} checked. Each one below has a button that settles it.`
       : `${r.total === 1 ? 'One memory' : r.total + ' memories'} checked. What was looked at is listed below.`));
   const passed = [];                                       // the checks that found nothing, said in a line each
-  const AUTO = r.tidied ? 'auto' : '', later = [];                                        // found, but nothing the user has to do: folded away below
-  const group = (title, why, serious, rows, render, fine, handled) => {
+  const AUTO = r.tidied ? 'auto' : '', now = el('ul'), later = el('ul');              // later: found, but nothing the user has to do; folded away below
+  // each finding is one row: what it is, the buttons that settle it, and under the first of its kind why it matters
+  const group = (why, rows, render, fine, handled) => {
     if (!rows.length) { if (fine && r.total) passed.push(fine); return; }
-    const ul = el('ul');
-    for (const row of rows) ul.append(render(row));
-    (handled ? { append: (box) => later.push(box) } : col).append(el('section', { className: 'group' + (serious && !handled ? ' serious' : '') },
-      el('h2', {}, title, el('span', { className: 'n', textContent: String(rows.length) })),
-      el('p', { className: 'why' }, el('strong', { textContent: 'Why it matters: ' }), why), ul));
+    rows.forEach((row, i) => {
+      const li = render(row);
+      if (!i) li.append(el('p', { className: 'why', textContent: why }));
+      (handled ? later : now).append(li);
+    });
   };
   const nodeOf = (name) => byName.get(name) || nodes.find((n) => n.m.file === name || n.m.stem === name);
   const memoryLink = (name) => {
@@ -1731,19 +1733,22 @@ function renderHealth() {
     };
     return button;
   };
-  const open = (name, label = 'Open it') => { const node = nodeOf(name); return node ? el('button', { className: 'btn small', textContent: label, onclick: () => select(node) }) : null; };
+  const change = (name, label, field) => {                 // opens the memory ready to be changed, not only to be read
+    const node = nodeOf(name);
+    return node ? el('button', { className: 'btn small', textContent: label, onclick: () => { select(node); if (selected === node) editMemory(node, field); } }) : null;
+  };
   // one finding: what was found (a sentence), how it was noticed, the words in question, then the question and its answers
   const item = (what, how, quote, question, ...answers) => el('li', {}, el('div', { className: 'what' }, ...what),
     how ? el('span', { className: 'sub', textContent: how }) : null,
     quote ? el('blockquote', { className: 'claim', textContent: quote }) : null,
     el('div', { className: 'ask' }, el('span', { textContent: question }), ...answers.filter(Boolean)));
 
-  group('Notes that say different things', 'Claude treats both as fact, so which one it acts on depends on which it happens to read.', true, r.disagreements || [],
+  group('Claude treats both as fact, so which one it acts on depends on which it happens to read.', r.disagreements || [],
     (d) => item([memoryLink(d.a), ' and ', memoryLink(d.b), ' disagree.'], 'Found by the nightly read, which compares notes on the same subject.', d.what,
-      'Which one is right?', open(d.a, `Fix "${(nodeOf(d.a) || { m: { title: d.a } }).m.title}"`), open(d.b, `Fix "${(nodeOf(d.b) || { m: { title: d.b } }).m.title}"`),
+      'Which one is right?', change(d.a, `Fix "${(nodeOf(d.a) || { m: { title: d.a } }).m.title}"`), change(d.b, `Fix "${(nodeOf(d.b) || { m: { title: d.b } }).m.title}"`),
       act('Both are right', () => post('/api/disagreement', { key: d.key }), 'Dismissed. It comes back only if one of the two notes changes')),
     data.nightly_at ? `No notes disagree (compared by the nightly read ${ago(data.nightly_at)})` : null);
-  group('Memories Claude never reads', 'Claude only loads the memories MEMORY.md lists. These files are in the folder but not on the list.', true, r.not_in_index,
+  group('Claude only loads the memories MEMORY.md lists. This file is in the folder but not on the list.', r.not_in_index,
     (f) => {
       const node = nodeOf(f), places = data.index_sections || [];
       const section = el('select', { className: 'input' }, ...places.map((name) => el('option', { textContent: name })));
@@ -1752,15 +1757,15 @@ function renderHealth() {
       if (at >= 0) section.selectedIndex = at;
       return item([memoryLink(f), ' is not listed in MEMORY.md.'], '', '', places.length ? 'List it under' : 'List it, or open it and delete it if it is not wanted.',
         places.length ? section : null,
-        act('List it in MEMORY.md', () => post('/api/list', { name: f, section: places.length ? section.value : '' }), 'Listed in MEMORY.md. Claude can load it from the next session'),
-        open(f));
+        act('List it in MEMORY.md', () => post('/api/list', { name: f, section: places.length ? section.value : '' }), 'Listed in MEMORY.md. Claude can load it from the next session'));
     },
     `All ${r.total} memories are listed in MEMORY.md, so Claude can load each one`, AUTO);
-  group('MEMORY.md lists files that are gone', 'Claude is told a memory exists, goes to open it and finds nothing.', true, r.index_points_to_missing,
+  group('Claude is told a memory exists, goes to open it and finds nothing.', r.index_points_to_missing,
     (f) => item([el('strong', { textContent: f }), ' is listed in MEMORY.md, but there is no such file in the folder.'], '', '',
-      'Remove that line from MEMORY.md, or put the file back.'),
+      'Put the file back, or:',
+      act('Remove the line', () => post('/api/unlist', { file: f }), `Removed from MEMORY.md. The list as it was is kept in holding`)),
     'Every line of MEMORY.md points to a file that exists', AUTO);
-  group('Links that lead nowhere', 'A [[link]] tells Claude to go and read another memory. These name one that was renamed, deleted or never written.', true, r.broken_links,
+  group('A [[link]] tells Claude to go and read another memory. This one was renamed, deleted or never written.', r.broken_links,
     (f) => {
       const [from, to] = f.split(' -> [['), target = (to || '').replace(/\]\]$/, ''), node = nodeOf(from);
       // the check names the link by the words before any | or # and without spaces, so match [[ x ]], [[x|Words]] and [[x#part]] too
@@ -1771,14 +1776,14 @@ function renderHealth() {
         return post('/api/edit', { name: node.m.file, mtime: node.m.mtime, body });   // no description: only the text changes
       }, 'Link removed; the earlier version is in History') : null;
       return item([memoryLink(from), ' links to ', el('code', { textContent: `[[${target}]]` }), ', and no memory has that name.'], '', '',
-        'Write that memory, point the link at the right one, or:', unlink, open(from));
+        'Point it at the right one, or drop it:', unlink, change(from, 'Edit the link'));
     }, 'Every [[link]] between memories leads to a real one', AUTO);
   const staleRows = [], staleSeen = new Set();            // notes on one subject are asked about once
   for (const o of r.stale) {
     if (!o.subject) staleRows.push(o);
     else if (!staleSeen.has(o.subject)) { staleSeen.add(o.subject); staleRows.push({ subject: o.subject, notes: r.stale.filter((x) => x.subject === o.subject) }); }
   }
-  group('Still true?', 'Claude acts on these as fact today, and nothing in them is recent. If one is out of date, Claude is working from old information.', false, staleRows,
+  group('Claude acts on these as fact today. If one is out of date, Claude is working from old information.', staleRows,
     (o) => {
       if (o.notes) {
         const names = o.notes.map((x) => x.name), links = [];
@@ -1788,29 +1793,29 @@ function renderHealth() {
           'Is what they say still true, or is it finished history Claude can still rely on?',
           act('Yes, keep them all', async () => { for (const n of names) { const node = nodeOf(n); await post('/api/reviewed', { name: node ? node.m.file : n }); } },
             `Marked ${o.notes.length} notes as still true today`),
-          open(names[0], 'Open the first'));
+          change(names[0], 'Update the first'));
       }
       const node = nodeOf(o.name), marked = /marked stale/.test(o.why || '');
       const how = marked ? 'Asked because its own description calls it stale.'
         : `Asked because ${o.type || 'such'} notes are checked after ${o.limit_days} days, and the newest date in this one is ${node ? niceDate(node.m.newest) + ', ' : ''}${plural(o.age_days, 'day', 'days')} ago.`;
       return item([memoryLink(o.name), ' says:'], how, o.check || o.description, 'Is that still true?',
-        act('Yes, still true', () => post('/api/reviewed', { name: node ? node.m.file : o.name }), 'Marked as still true today'), open(o.name, 'No, update it'));
+        act('Yes, still true', () => post('/api/reviewed', { name: node ? node.m.file : o.name }), 'Marked as still true today'), change(o.name, 'No, update it'));
     }, 'Nothing looks out of date: every memory has a date recent enough for its kind', 'optional');
-  group('Two memories that say nearly the same thing', 'When two notes cover the same ground, one gets updated and the other is left behind, and then they disagree.', false, r.possible_overlaps,
+  group('When two notes cover the same ground, one gets updated and the other is left behind, and then they disagree.', r.possible_overlaps,
     (o) => {
       const a = nodeOf(o.a), b = nodeOf(o.b);
       const row = item([memoryLink(o.a), ' and ', memoryLink(o.b), o.why ? ' look like the same subject (' + o.why + ').' : ' have nearly the same name and description.'], '', '',
         'Merge them into one, or keep both if they really are separate.',
         a && b ? el('button', { className: 'btn small go', textContent: 'Merge them', onclick: () => mergeForm(row, a, b) }) : null,
-        act('Keep both', () => post('/api/keep-apart', { a: o.a, b: o.b }), 'Kept apart. The check will not ask about these two again'),
-        open(o.a, 'Open the first'), open(o.b, 'Open the second'));
+        act('Keep both', () => post('/api/keep-apart', { a: o.a, b: o.b }), 'Kept apart. The check will not ask about these two again'));
       return row;
     },
     'No two memories are near-copies of each other', AUTO);
-  group('Memories with no description', 'The description is the one line Claude sees when deciding whether to open a memory. Without it, the memory is unlikely to be read.', false, r.missing_description,
-    (f) => item([memoryLink(f), ' has no description.'], '', '', 'Open it and add a line saying what it holds.', open(f)),
+  group('The description is the one line Claude sees when deciding whether to open a memory. Without it, the memory is unlikely to be read.', r.missing_description,
+    (f) => item([memoryLink(f), ' has no description.'], '', '', 'Say in one line what it holds:', change(f, 'Write a description', 'desc')),
     'Every memory has a description');
 
+  if (now.children.length) col.append(el('section', { className: 'group' }, now));
   if (load_ && load_.state !== 'ok') {                     // how much of the index Claude Code actually reads
     const bar = (label, used, max, shown) => {
       const fill = el('span'); fill.style.width = `${Math.min(100, (used / max) * 100)}%`;
@@ -1822,7 +1827,10 @@ function renderHealth() {
     col.append(el('section', { className: `load ${load_.state}` }, el('h2', { textContent: load_.state === 'over' ? 'MEMORY.md is too long for Claude to read all of it' : 'MEMORY.md is nearly too long' }),
       el('p', { className: 'why', textContent: `Claude Code loads only the first ${load_.max_lines} lines or ${load_.max_bytes / 1000} KB of MEMORY.md when a session starts. ${verdict}` }),
       bar('Lines', load_.lines, load_.max_lines, `${load_.lines} of ${load_.max_lines}`),
-      bar('Size', load_.bytes, load_.max_bytes, `${(load_.bytes / 1000).toFixed(1)} of ${load_.max_bytes / 1000} KB`)));
+      bar('Size', load_.bytes, load_.max_bytes, `${(load_.bytes / 1000).toFixed(1)} of ${load_.max_bytes / 1000} KB`),
+      el('div', { className: 'ask' }, el('button', { className: 'btn small', textContent: 'Copy a request for Claude', onclick: () => copyText(
+        `My memory index, ${data.memory_dir}/MEMORY.md, is ${load_.state === 'over' ? 'over' : 'close to'} the ${load_.max_lines} lines or ${load_.max_bytes / 1000} KB that Claude Code loads. Shorten its one-line hooks so it fits with room to spare. Keep one line for every memory, and do not change the memories themselves.`,
+        'Copied. Paste it into Claude Code') }))));
   } else if (load_ && r.total) {
     passed.push(`MEMORY.md is short enough for Claude to read all of it (${load_.lines} of ${load_.max_lines} lines, ${(load_.bytes / 1000).toFixed(1)} of ${load_.max_bytes / 1000} KB)`);
   }
@@ -1840,18 +1848,24 @@ function renderHealth() {
     if (wrong) box.append(el('ul', {}, ...s.attention.map((text) => el('li', { textContent: text }))));
     col.append(box);
   }
-  if (later.length) col.append(el('details', { className: 'group tidy' },
-    el('summary', {}, el('h2', {}, 'Nothing you need to do', el('span', { className: 'n quiet', textContent: String(later.length) }))),
-    el('p', { className: 'why' }, el('strong', { textContent: 'Not in the count above. ' }),
-      r.tidied ? 'The nightly tidy-up merges notes that are one topic, lists missing notes in MEMORY.md and undoes broken links by itself. ' : '',
-      '"Still true?" is there for when you feel like going through old notes.'),
-    ...later));
+  if (later.children.length) col.append(el('details', { className: 'group tidy' },
+    el('summary', {}, el('h2', {}, 'Older notes, when you feel like it', el('span', { className: 'n quiet', textContent: String(later.children.length) }))),
+    el('p', { className: 'why' }, r.tidied ? 'Not in the count above. The nightly tidy-up merges notes that are one topic, lists missing notes in MEMORY.md and undoes broken links by itself.' : 'Not in the count above.'),
+    later));
   if (passed.length) col.append(el('section', { className: 'group fine passed' }, el('h2', {}, 'Checked and fine'),
     el('ul', {}, ...passed.map((text) => el('li', { textContent: text })))));
+  col.append(el('p', { className: 'why' }, el('button', { className: 'link', textContent: 'Settings', onclick: openSettings }), ' has the approval step, cloud sharing and the import of claude.ai chats'));
 
-  // settings: the few choices there are, in one place
+  sheet(col);
+}
+
+/* ---------- settings: the few choices there are, in the panel, behind the gear in the top bar ---------- */
+function openSettings() {
+  if (editing && editing.changed() && !confirmLeave()) return;
+  editing = null; selected = null; coreOpen = false;
+  const s = data.sync || {};
   const set = (body, done) => async (on) => { await post('/api/settings', body(on)); toast(done(on)); await load(); };
-  const settings = el('section', { className: 'group settings' }, el('h2', {}, 'Settings'),
+  const settings = el('section', { className: 'settings' },
     switchRow('Ask me before saving', 'On: memories Claude saves wait in the Inbox until you approve them. Off: they are saved straight away.',
       data.inbox_on, set((on) => ({ inbox: on }), (on) => (on ? 'Memories Claude saves now wait in the Inbox' : 'Memories Claude saves now go straight in'))));
   if (s.on) settings.append(switchRow('Share session summaries with cloud apps',
@@ -1867,7 +1881,7 @@ function renderHealth() {
       try {
         const out = await post('/api/import', { path: path.value });
         toast(`${out.added} added, ${out.updated} updated, ${out.unchanged} unchanged. Search now finds them`);
-        await load();
+        await load(); openSettings();
       } catch (err) { toast(err.message, true); }
       go.disabled = false; go.textContent = 'Import';             // load() leaves the page as it is when nothing changed
     };
@@ -1878,9 +1892,9 @@ function renderHealth() {
   settings.append(el('p', { className: 'why last', textContent: data.nightly_at
     ? `Nightly read last ran ${ago(data.nightly_at)}: session summaries, memories from what you said and the check for notes that disagree.`
     : 'Session summaries, memories from what you said and the check for notes that disagree come from the nightly read. Run "hippocampus nightly" to start it.' }));
-  col.append(settings);
-  sheet(col);
+  openPanel(el('h2', { textContent: 'Settings' }), settings);
 }
+$('settings-open').onclick = openSettings;
 
 /* ---------- sessions: a line or two on what each recent session did ---------- */
 let sessionQuery = '';
@@ -2064,8 +2078,8 @@ for (const button of document.querySelectorAll('.views button')) button.onclick 
 // on a phone the two sets of views and the tour are one strip that slides sideways, so the bar takes two rows and not four
 const phone = matchMedia('(max-width: 700px)'), [strip, upkeep] = document.querySelectorAll('.views');
 function oneStrip() {
-  if (phone.matches) strip.append($('tab-skills'), $('tab-inbox'), $('tab-health'), $('tour-open'));
-  else { upkeep.append($('tab-skills'), $('tab-inbox'), $('tab-health')); upkeep.after($('tour-open')); }
+  if (phone.matches) strip.append($('tab-skills'), $('tab-inbox'), $('tab-health'), $('tour-open'), $('settings-open'));
+  else { upkeep.append($('tab-skills'), $('tab-inbox'), $('tab-health')); upkeep.after($('tour-open'), $('settings-open')); }
 }
 phone.addEventListener('change', oneStrip); oneStrip();
 // a dot at the strip's right edge while a number (Skills, Inbox, Health) waits out of sight there
