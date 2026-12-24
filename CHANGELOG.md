@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.11
 
 - **Copy buttons answer for themselves.** The button you press says "Copied" for a moment, along with the message at the foot of the window.
 - Fixed: "Copy the request", shown when there are no memories yet, put a line of code in that message.
