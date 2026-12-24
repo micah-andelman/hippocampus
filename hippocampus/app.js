@@ -1192,7 +1192,7 @@ function editMemory(node, start) {                         // start: 'desc' star
       el('p', { className: 'warn', textContent: 'This memory was changed somewhere else while you were editing. Nothing was saved, and your text is still below. "Save mine over it" replaces the other version, which stays in History.' }),
       el('p', { className: 'facts', textContent: 'Lines marked − are only in the other version; lines marked + are only in yours.' }),
       diffView(theirs, `${desc.value}\n\n${body.value}`),
-      el('button', { className: 'link', textContent: 'Copy the other version', onclick: () => copyText(theirs, 'Copied the other version') }));
+      el('button', { className: 'link', textContent: 'Copy the other version', onclick: (e) => copyText(theirs, 'Copied the other version', e.currentTarget) }));
     if (clash) clash.replaceWith(box); else title.closest('.field').before(box);
     clash = box; box.focus({ preventScroll: true }); $('panel').scrollTop = 0;
     return true;
@@ -1815,9 +1815,9 @@ function renderHealth() {
       el('p', { className: 'why', textContent: `Claude Code loads only the first ${load_.max_lines} lines or ${load_.max_bytes / 1000} KB of MEMORY.md when a session starts. ${verdict}` }),
       bar('Lines', load_.lines, load_.max_lines, `${load_.lines} of ${load_.max_lines}`),
       bar('Size', load_.bytes, load_.max_bytes, `${(load_.bytes / 1000).toFixed(1)} of ${load_.max_bytes / 1000} KB`),
-      el('div', { className: 'ask' }, el('button', { className: 'btn small', textContent: 'Copy a request for Claude', onclick: () => copyText(
+      el('div', { className: 'ask' }, el('button', { className: 'btn small', textContent: 'Copy a request for Claude', onclick: (e) => copyText(
         `My memory index, ${data.memory_dir}/MEMORY.md, is ${load_.state === 'over' ? 'over' : 'close to'} the ${load_.max_lines} lines or ${load_.max_bytes / 1000} KB that Claude Code loads. Shorten its one-line hooks so it fits with room to spare. Keep one line for every memory, and do not change the memories themselves.`,
-        'Copied. Paste it into Claude Code') }))));
+        'Copied. Paste it into Claude Code', e.currentTarget) }))));
   } else if (load_ && r.total) {
     passed.push(`MEMORY.md is short enough for Claude to read all of it (${load_.lines} of ${load_.max_lines} lines, ${(load_.bytes / 1000).toFixed(1)} of ${load_.max_bytes / 1000} KB)`);
   }
@@ -2083,8 +2083,16 @@ function skillDraft(p, taken = []) {
     + (asked.length ? `## How it has been asked for\n\n${asked.map((x) => `- ${x}`).join('\n')}\n\n` : '')
     + '## Steps\n\n1. (what to read or look up first)\n2. (what to do with it)\n3. (what the result looks like, and where it goes)\n\n## Before saying it is done\n\n- (how to check the result)\n';
 }
-async function copyText(text, done) {
-  try { await navigator.clipboard.writeText(text); toast(done); } catch (err) { toast('Could not copy. Select the text and copy it instead', true); }
+/* the button that was pressed says so itself; the message at the foot says what to do next */
+function confirmCopy(button) {
+  if (!button || !button.isConnected) return;
+  clearTimeout(button.copyTimer);
+  if (!button.classList.contains('copied')) { button.copyLabel = button.textContent; button.style.minWidth = `${button.offsetWidth}px`; }
+  button.textContent = 'Copied'; button.classList.remove('copied'); void button.offsetWidth; button.classList.add('copied');
+  button.copyTimer = setTimeout(() => { button.textContent = button.copyLabel; button.classList.remove('copied'); button.style.minWidth = ''; }, 1600);
+}
+async function copyText(text, done, button) {
+  try { await navigator.clipboard.writeText(text); toast(done); confirmCopy(button); } catch (err) { toast('Could not copy. Select the text and copy it instead', true); }
 }
 function renderSkills() {
   if (!skillData) return sheet(el('div', { className: 'col skills' }, pageHead('Skills'), el('p', { className: 'empty', textContent: skillsFailed || 'Loading…' })));
@@ -2141,8 +2149,8 @@ function skillRow(s, wanted = [], where = '', inGroup = false) {     // where: t
             ` (${skillOrigin(other)}${other.count ? `, used ${other.count === 1 ? 'once' : other.count + ' times'}` : ''}), judging by ${a.same_name ? 'the name' : 'the words that describe them'}.`) : null; }),
         s.path ? el('p', { className: 'where', textContent: s.path }) : null,
         el('div', { className: 'row' },
-          s.typed ? el('button', { className: 'btn small go', textContent: `Copy /${s.command}`, onclick: () => copyText('/' + s.command, `Copied /${s.command}`) }) : null,
-          el('button', { className: 'btn small' + (s.typed ? '' : ' go'), textContent: 'Copy a request', title: words + '…', onclick: () => copyText(words, 'Copied. Paste it into Claude and finish the sentence') }))));
+          s.typed ? el('button', { className: 'btn small go', textContent: `Copy /${s.command}`, onclick: (e) => copyText('/' + s.command, `Copied /${s.command}`, e.currentTarget) }) : null,
+          el('button', { className: 'btn small' + (s.typed ? '' : ' go'), textContent: 'Copy a request', title: words + '…', onclick: (e) => copyText(words, 'Copied. Paste it into Claude and finish the sentence', e.currentTarget) }))));
     }
     head.setAttribute('aria-expanded', String(skillOpen === key));
   };
@@ -2219,7 +2227,7 @@ function findSkills(d, col) {
     const addable = d.available.filter((a) => !a.installed), extra = wanted.length && !skillFrom ? searchSkills(addable.map((a) => ({ ...a, plugin: a.category, source: '', command: a.name, enabled: true })), skillQuery) : [[], false];
     if (wanted.length && !skillFrom && extra[1]) {
       parts.push(el('h3', { textContent: `Plugins you could add (${extra[0].length})` }), el('div', { className: 'skill-list' }, ...extra[0].slice(0, 20).map((a) => el('div', { className: 'skill plain' },
-        el('div', { className: 'top' }, el('span', { className: 't' }, ...markWords(a.name, wanted)), el('button', { className: 'link', textContent: 'Copy install command', title: a.install, onclick: () => copyText(a.install, `Copied ${a.install}. Paste it into Claude Code`) })),
+        el('div', { className: 'top' }, el('span', { className: 't' }, ...markWords(a.name, wanted)), el('button', { className: 'link', textContent: 'Copy install command', title: a.install, onclick: (e) => copyText(a.install, `Copied ${a.install}. Paste it into Claude Code`, e.currentTarget) })),
         el('span', { className: 'd' }, ...markWords(a.description, wanted))))));
     } else if (!wanted.length && addable.length) parts.push(el('p', { className: 'note', textContent: `A search also looks through ${plural(addable.length, 'plugin', 'plugins')} you could add from your marketplaces.` }));
     list.replaceChildren(...parts);
@@ -2250,15 +2258,15 @@ function suggestSkills(d, col) {
     const text = skillDraft(p, d.installed.map((s) => s.name)), name = (text.match(/^name: (.*)$/m) || [])[1];
     const area = el('textarea', { value: text, spellcheck: false }); area.setAttribute('aria-label', `Draft of ${name}`);
     card.append(el('div', { className: 'draft' }, el('p', { className: 'note', textContent: 'A start, not a finished skill: the lines in brackets are the steps, which only you or Claude know. Nothing is saved until you do it.' }), area,
-      el('div', { className: 'row' }, el('button', { className: 'btn small go', textContent: 'Copy the draft', onclick: () => copyText(area.value, 'Copied the draft') }),
-        el('button', { className: 'btn small', textContent: 'Copy it for Claude to finish', onclick: () => copyText(`Finish this skill draft with me: ask me what you need to know about the steps, fill them in, then save it as ~/.claude/skills/${name}/SKILL.md\n\n${area.value}`, 'Copied. Paste it into Claude Code') }),
+      el('div', { className: 'row' }, el('button', { className: 'btn small go', textContent: 'Copy the draft', onclick: (e) => copyText(area.value, 'Copied the draft', e.currentTarget) }),
+        el('button', { className: 'btn small', textContent: 'Copy it for Claude to finish', onclick: (e) => copyText(`Finish this skill draft with me: ask me what you need to know about the steps, fill them in, then save it as ~/.claude/skills/${name}/SKILL.md\n\n${area.value}`, 'Copied. Paste it into Claude Code', e.currentTarget) }),
         el('span', { className: 'where', textContent: `Goes in ~/.claude/skills/${name}/SKILL.md` }))));
     area.focus({ preventScroll: true }); area.setSelectionRange(0, 0);
   };
   const repeatCard = (p) => {
     const buttons = p.status === 'open'
       ? [el('button', { className: 'btn go', textContent: 'Draft the skill', onclick: (e) => showDraft(p, e.target) }),
-         el('button', { className: 'btn', textContent: 'Copy request for Claude', title: 'Asks Claude to make the whole skill, steps included', onclick: () => copyText(skillRequest(p), 'Copied. Paste it into Claude Code to make the skill') }),
+         el('button', { className: 'btn', textContent: 'Copy request for Claude', title: 'Asks Claude to make the whole skill, steps included', onclick: (e) => copyText(skillRequest(p), 'Copied. Paste it into Claude Code to make the skill', e.currentTarget) }),
          el('button', { className: 'btn', textContent: 'I made it', onclick: () => setStatus(p, 'skill', `Marked ${p.name} as made`) }),
          el('button', { className: 'btn', textContent: 'Not useful', onclick: () => setStatus(p, 'dismissed', `Dismissed ${p.name}. Reopen it below any time`) })]
       : [el('button', { className: 'btn', textContent: 'Reopen', onclick: () => setStatus(p, 'open', `Reopened ${p.name}`) })];
@@ -2284,7 +2292,7 @@ function suggestSkills(d, col) {
     for (const p of notice) list.append(el('div', { className: 'skill plain' },
       el('div', { className: 'top' }, el('span', { className: 't', textContent: p.name }), el('span', { className: 'from', textContent: `${p.count} sessions${p.last ? ', last ' + niceDate(p.last.slice(0, 10)) : ''}` })),
       p.description ? el('span', { className: 'd', textContent: p.description }) : null,
-      el('div', { className: 'row' }, el('button', { className: 'link', textContent: 'Copy request for Claude', onclick: () => copyText(skillRequest(p), 'Copied. Paste it into Claude Code to make the skill') }),
+      el('div', { className: 'row' }, el('button', { className: 'link', textContent: 'Copy request for Claude', onclick: (e) => copyText(skillRequest(p), 'Copied. Paste it into Claude Code to make the skill', e.currentTarget) }),
         el('button', { className: 'link', textContent: 'I made it', onclick: () => setStatus(p, 'skill', `Marked ${p.name} as made`) }),
         el('button', { className: 'link', textContent: 'Not useful', onclick: () => setStatus(p, 'dismissed', `Dismissed ${p.name}. Reopen it below any time`) }))));
     col.append(list);
@@ -2489,8 +2497,7 @@ function renderWelcome() {
       way('Look around with made-up data.', 'Run "hippocampus demo" in a terminal to see every view filled in.'),
       el('li', {}, el('strong', { textContent: 'Bring over what Claude\'s chat app knows.' }),
         ' What the Claude desktop or web app remembers about you is kept by Claude, not in this folder. Paste this into a chat there and it is saved here, one memory per topic: ',
-        (() => { const copy = el('button', { className: 'btn small', textContent: 'Copy the request' });
-          copy.onclick = () => copyText(FIRST_MEMORIES, () => { copy.textContent = 'Copied. Paste it into a Claude chat'; }); return copy; })(),
+        el('button', { className: 'btn small', textContent: 'Copy the request', onclick: (e) => copyText(FIRST_MEMORIES, 'Copied. Paste it into a Claude chat', e.currentTarget) }),
         el('blockquote', { className: 'claim', textContent: FIRST_MEMORIES }))),
     (data.folders || []).length > 1 ? el('p', { className: 'note', textContent: 'Claude Code keeps memories per project. If yours are somewhere else, pick the folder from the menu at the top.' }) : null,
     el('h2', { textContent: 'What you will see once there are some' }),

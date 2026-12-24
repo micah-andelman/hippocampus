@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Copy buttons answer for themselves.** The button you press says "Copied" for a moment, along with the message at the foot of the window.
+- Fixed: "Copy the request", shown when there are no memories yet, put a line of code in that message.
+
 ## 0.3.10
 
 - **Insights is redrawn.** It shows how your memories have grown, how fresh each section is, and which ones the others lean on. Every figure opens the memories behind it. The arcs, the table of kinds and the list of longest memories are gone.

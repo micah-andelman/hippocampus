@@ -130,6 +130,10 @@ body.panel-open .hint { right: calc(var(--panel-w) + 26px); }
   font-weight: 500; white-space: nowrap; text-decoration: none; transition: background .15s, border-color .15s, filter .15s, transform .08s; }
 .btn:hover { background: var(--lift-2); border-color: rgba(255, 255, 255, .26); }
 .btn:active { transform: scale(.98); }
+/* a copy button answers for itself: one ring outwards while it reads "Copied" */
+.copied { animation: copied .5s ease-out; }
+.link.copied { text-align: left; text-decoration-color: transparent; border-radius: 4px; }
+@keyframes copied { from { box-shadow: 0 0 0 0 rgba(214, 171, 98, .55); } to { box-shadow: 0 0 0 9px rgba(214, 171, 98, 0); } }
 .btn.go { background: var(--copper); border-color: transparent; color: #1d1509; font-weight: 600; }
 .btn.go:hover { background: var(--copper); filter: brightness(1.09); }
 .btn.small { height: 28px; padding: 0 11px; font-size: 13.5px; border-radius: 7px; }
