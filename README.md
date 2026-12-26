@@ -21,7 +21,7 @@ one-line index of them into each session. Over time the folder fills up and you
 lose track of what is in it, what has gone stale, and what Claude never loads
 at all. Hippocampus is an app and a set of tools for Claude that fix that.
 
-**[Try it in your browser](https://hippocampus.meandelman.com/)** on made-up demo data (a fictional grad student, read-only), before installing anything.
+**[Try it in your browser](https://hippocampus.meandelman.com/)** on made-up demo data (a fictional grad student; your edits stay in your own tab), before installing anything.
 
 - Shows every memory three ways: a brain, a timeline and a plain list, with an Insights page that adds them up. Edit any memory, or write a new one, right in the app.
 - Gives Claude a search over your memories and the past sessions Claude Code still keeps (30 days by default), so "we decided this three weeks ago" is findable.
